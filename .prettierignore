@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+.turbo
+.next
+pnpm-lock.yaml
+
+# Hand-authored specification documents — not reformatted by Prettier.
+docs
+AGENTS.md
+CLAUDE.md

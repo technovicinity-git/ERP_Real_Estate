@@ -1,0 +1,14 @@
+{
+  "name": "@nexus/erp-worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "BullMQ worker — jobs, PDFs (Chromium), emails, SMS, imports",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  }
+}

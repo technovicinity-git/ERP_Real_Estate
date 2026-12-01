@@ -1,0 +1,20 @@
+{
+  "name": "@nexus/api-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Typed fetch wrapper, query-key factories, TanStack Query custom hooks",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  }
+}

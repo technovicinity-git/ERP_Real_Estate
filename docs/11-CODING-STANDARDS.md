@@ -33,6 +33,15 @@ modules/real-estate/
     unit/  api/  fixtures/
 ```
 
+### 2.1 Workspace conventions
+- pnpm workspace members: `apps/*`, `packages/*`, `modules/*`. `plugins/` is **not** a member (separate private build).
+- Package names: `@nexus/<dir>` for apps and packages (e.g. `@nexus/contracts`), `@nexus/module-<dir>` for modules (e.g. `@nexus/module-real-estate`). All packages are `private`.
+- ESM everywhere (`"type": "module"`, TS `module: NodeNext`). CommonJS appears only in release bundles (05 §2.1).
+- Library packages compile with `tsc -p tsconfig.build.json` to `dist/` and expose `exports` → `dist/index.js` + `.d.ts`; Turborepo builds dependencies first (`^build`).
+- Every package has the scripts `build`, `typecheck`, `lint`, `test`, `clean`; `tsconfig.json` extends the root `tsconfig.base.json`; one shared root `eslint.config.js` and `.prettierrc.json`.
+- Root dev tools only (TypeScript, ESLint, Prettier, Vitest, Turborepo); packages add their own runtime dependencies as tasks need them, always with exact versions.
+- `test/workspace.test.ts` enforces these conventions, the AGENTS.md §4 layout and the §7 version pins.
+
 ## 3. Frontend architecture (Next.js)
 
 ### 3.1 Stack

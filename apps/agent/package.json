@@ -1,0 +1,14 @@
+{
+  "name": "@nexus/agent",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runtime agent — license heartbeat, package/update polling, backups",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  }
+}
