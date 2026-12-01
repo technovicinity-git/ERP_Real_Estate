@@ -85,8 +85,20 @@ describe('compose.yaml ↔ .env.example', () => {
 });
 
 describe('.env.example connection URLs agree with the compose settings', () => {
-  it('DATABASE_URL points at the runtime database', () => {
+  it('DATABASE_URL uses the RLS-bound app role, never the owner (docs/06 §1)', () => {
     const url = new URL(envValue('DATABASE_URL'));
+    expect(url.username).toBe('nexus_api');
+    expect(url.username).not.toBe(envValue('POSTGRES_USER'));
+    expect(url.password).toBe(envValue('APP_DB_PASSWORD'));
+    expect(url.port).toBe(envValue('POSTGRES_PORT'));
+    expect(url.pathname).toBe(`/${envValue('POSTGRES_DB')}`);
+    expect(readText('infra/dev/postgres/init/20-app-role.sh')).toContain(
+      `CREATE ROLE ${url.username} LOGIN`,
+    );
+  });
+
+  it('MIGRATION_DATABASE_URL uses the owner on the runtime database', () => {
+    const url = new URL(envValue('MIGRATION_DATABASE_URL'));
     expect(url.username).toBe(envValue('POSTGRES_USER'));
     expect(url.password).toBe(envValue('POSTGRES_PASSWORD'));
     expect(url.port).toBe(envValue('POSTGRES_PORT'));

@@ -91,6 +91,7 @@ In addition to role-level SoD rules (§2.7), record-level checks:
 
 ## 4. Data protection
 - TLS everywhere (Caddy auto HTTPS on VPS).
+- The app connects to PostgreSQL as `nexus_api`: not a table owner, not a superuser, `NOBYPASSRLS`, no DDL rights — so tenant RLS always applies and a compromised app can't alter the schema (06 §1).
 - Secrets (SMTP, SMS, SSLCommerz) encrypted at rest with AES-256-GCM using a key from env/volume (`APP_ENC_KEY`), not in DB.
 - PII (NID, phone) masked wherever the role's field access is `mask` (§2.4).
 - File downloads via short-lived signed URLs, permission-checked.

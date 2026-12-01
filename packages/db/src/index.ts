@@ -1,2 +1,7 @@
-// @nexus/db — Drizzle schema, migrations, repository base
-export {};
+// @nexus/db — Drizzle schema, migrations, tenant scoping
+export * from './client.js';
+export * from './columns.js';
+export * from './ids.js';
+export * from './migrate.js';
+export * from './schema/index.js';
+export * from './tenant.js';

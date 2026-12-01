@@ -243,7 +243,9 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | Next.js | 16.4.x | React 19.x |
 | Express | 5.3.x | native async error handling |
 | Drizzle ORM / drizzle-kit | 0.45.4 / 0.31.11 | stable line; evaluate 1.0 when GA |
-| pg | 8.23.x | |
+| pg / @types/pg | 8.23.x / 8.23.x | |
+| uuid | 14.0.x | uuidv7 ids (`newId()` in `@nexus/db`) |
+| @testcontainers/postgresql | 12.2.x | real PostgreSQL in API/DB tests (§4) |
 | Zod | 4.6.x | `@asteasolutions/zod-to-openapi` 9.x |
 | TanStack Query | 5.108.x | |
 | Zustand | 5.1.x | |

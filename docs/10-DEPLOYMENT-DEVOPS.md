@@ -15,13 +15,13 @@
 
 | Service | Image | Host port(s) | Notes |
 |---|---|---|---|
-| `postgres` | `postgres:16.16` | 5432 | Databases `nexus` (runtime) and `nexus_control` (control plane, created by `infra/dev/postgres/init`) |
+| `postgres` | `postgres:16.16` | 5432 | Databases `nexus` (runtime) and `nexus_control` (control plane), and the app roles `nexus_app`/`nexus_api` (06 §1) — all created by `infra/dev/postgres/init`. Apps use `DATABASE_URL` (`nexus_api`); migrations use `MIGRATION_DATABASE_URL` (owner): `pnpm --filter @nexus/db db:migrate` |
 | `valkey` | `valkey/valkey:8.1` | 6379 | Password-protected, AOF persistence; apps connect with `redis://` URLs |
 | `mailpit` | `axllent/mailpit` | 1025 (SMTP), 8025 (UI) | Catches all outgoing email: http://localhost:8025 |
 | `s3` | `rustfs/rustfs` | 9000 (S3), 9001 (console) | S3-compatible storage; console http://localhost:9001. Replaces MinIO, which is discontinued |
 | `s3-init` | `amazon/aws-cli` | — | One-shot (profile `setup`): creates bucket `S3_BUCKET` if missing. Kept out of the default profile because `docker compose up --wait` fails on any exited container, even exit 0 |
 
-Exact image pins: `11-CODING-STANDARDS.md §7`. Commands: `pnpm dev:up` (starts, waits until every service is healthy, then runs `s3-init`), `pnpm dev:ps`, `pnpm dev:logs`, `pnpm dev:down`, `pnpm dev:reset` (**deletes all local data volumes**). `POSTGRES_*` values only apply when the data volume is first created — run `pnpm dev:reset` after changing them. CI runs the same stack (`dev-stack` job) on every PR.
+Exact image pins: `11-CODING-STANDARDS.md §7`. Commands: `pnpm dev:up` (starts, waits until every service is healthy, then runs `s3-init`), `pnpm dev:ps`, `pnpm dev:logs`, `pnpm dev:down`, `pnpm dev:reset` (**deletes all local data volumes**). `POSTGRES_*`/`APP_DB_PASSWORD` values and the init scripts only apply when the data volume is first created — run `pnpm dev:reset` after changing them (and once after pulling P0-04, which added the app roles). CI runs the same stack (`dev-stack` job) on every PR.
 
 ## 2. Client VPS requirements
 - Ubuntu 22.04/24.04 LTS, 4 vCPU, 8 GB RAM, 100 GB SSD minimum (≈50 users); 8 vCPU/16 GB for 150+ users.

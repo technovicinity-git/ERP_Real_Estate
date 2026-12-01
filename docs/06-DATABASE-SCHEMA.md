@@ -13,9 +13,16 @@ PostgreSQL 16+. Drizzle ORM schema lives in `packages/db` (core) and `modules/*/
 | Doc numbers | `doc_no text` unique per `(tenant_id, company_id, doc_type)` |
 | FKs | Always with index; `on delete restrict` for business data. **No FKs to tables of optional dependencies** (04 §3.3) — store a soft reference (`uuid` + index) validated in the service |
 | Soft delete | Queries filter `deleted_at is null`; unique indexes partial `where deleted_at is null` |
-| RLS | Enabled on all tenant tables: `using (tenant_id = current_setting('app.tenant_id')::uuid)` |
+| RLS | Enabled on all tenant tables via `tenantIsolation()` (`packages/db`): policy `tenant_isolation`, permissive, for all commands, `TO nexus_app`, `USING` and `WITH CHECK` `(tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)` (`tenants` uses `id`). **Fails closed**: with no tenant set nothing is visible and writes are rejected. The tenant is set only by `withTenant(ctx, fn)`, transaction-locally (`set_config(..., true)`), so it can't leak across pooled connections |
+| Roles | PostgreSQL skips RLS for owners and superusers, so the app never connects as one. **Migrator/owner** (`MIGRATION_DATABASE_URL`) runs migrations and owns all tables. **`nexus_app`** (NOLOGIN) gets `SELECT, INSERT, UPDATE, DELETE` via default privileges (migration `0000_app_role`), no DDL. **`nexus_api`** (LOGIN, member of `nexus_app`, `NOBYPASSRLS`) is what apps use (`DATABASE_URL`); created by `infra/dev/postgres/init/20-app-role.sh` in dev and by the installer in production |
 | Tenancy (V1) | One tenant per instance (02 §5). Platform tables without `tenant_id` (`feature_state`, `meta_*`, `license_state`) are instance-wide |
 | JSONB | `cf` GIN index (`jsonb_path_ops`) on large tables |
+
+### 1.1 Migrations
+- Schema in Drizzle (`packages/db/src/schema`, `modules/*/src/db/schema.ts`). `pnpm --filter <pkg> db:generate` writes SQL to `migrations/`; a human reviews it before commit. Things drizzle-kit can't express (roles, grants, functions) go in custom migrations (`drizzle-kit generate --custom`). `db:check` verifies schema and migrations are in sync.
+- `runMigrations({ connectionString, modules })` (`packages/db`) applies **core first, then each enabled module in dependency order**. Each folder has its own journal table `drizzle.__migrations_<key>`, so a disabled module's migrations never run and enabling it later just applies its folder (04 §3.3).
+- A session advisory lock serializes concurrent runners (e.g. two api replicas starting at once). Migrations always run as the owner, never as `nexus_api`.
+- Dev: `pnpm --filter @nexus/db db:migrate` (reads `MIGRATION_DATABASE_URL` from the root `.env`).
 
 ## 2. Core / platform tables
 
