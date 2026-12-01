@@ -5,15 +5,16 @@ PostgreSQL 16+. Drizzle ORM schema lives in `packages/db` (core) and `modules/*/
 ## 1. Conventions
 | Rule | Detail |
 |---|---|
-| Naming | `snake_case`; tables plural; module prefix: `acc_`, `re_`, `inv_`, `pur_`, `sal_`, `hr_`, `crm_`, `bd_`, custom `x_` |
-| PK | `id uuid` default `uuidv7()` (time-ordered; use `pg_uuidv7` extension or generate in app) |
+| Naming | `snake_case`; tables plural; module prefix: `acc_`, `re_`, `inv_`, `pur_`, `sal_`, `hr_`, `crm_`, `bd_`, `pay_`, custom `x_` |
+| PK | `id uuid`, **uuidv7 generated in the app** (time-ordered; PostgreSQL 16 has no native `uuidv7()` and we avoid custom extensions) |
 | Standard columns | `tenant_id uuid not null`, `company_id uuid` (company-scoped), `created_at timestamptz`, `created_by uuid`, `updated_at`, `updated_by`, `version int default 1`, `deleted_at timestamptz null`, `cf jsonb default '{}'` |
 | Money | `numeric(18,2)`; rates `numeric(18,6)`; qty `numeric(18,4)`; area `numeric(14,3)` |
 | Status | `text` with CHECK constraint or enum table; workflow state column `status` |
 | Doc numbers | `doc_no text` unique per `(tenant_id, company_id, doc_type)` |
-| FKs | Always with index; `on delete restrict` for business data |
+| FKs | Always with index; `on delete restrict` for business data. **No FKs to tables of optional dependencies** (04 §3.3) — store a soft reference (`uuid` + index) validated in the service |
 | Soft delete | Queries filter `deleted_at is null`; unique indexes partial `where deleted_at is null` |
 | RLS | Enabled on all tenant tables: `using (tenant_id = current_setting('app.tenant_id')::uuid)` |
+| Tenancy (V1) | One tenant per instance (02 §5). Platform tables without `tenant_id` (`feature_state`, `meta_*`, `license_state`) are instance-wide |
 | JSONB | `cf` GIN index (`jsonb_path_ops`) on large tables |
 
 ## 2. Core / platform tables
@@ -25,7 +26,8 @@ companies(id, tenant_id, code, name, legal_name, bin, tin, trade_license, addres
 branches(id, tenant_id, company_id, code, name, address jsonb, active)
 users(id, tenant_id, username, email, phone, full_name, password_hash, locale, tz,
       status[active|inactive|locked], mfa_enabled, mfa_secret_enc, last_login_at,
-      employee_id null, must_change_password)
+      employee_id null, manager_user_id null, must_change_password)
+  -- manager_user_id drives the `team` scope (09 §2.3); synced from HR when hr_payroll is enabled
 -- RBAC (see 09 §2)
 permissions_catalog(key pk, module, feature_key, entity, action, label jsonb, group_path, risk, supports_scope, supports_limit)
                                                        -- rebuilt at boot from ENABLED features only
@@ -79,7 +81,8 @@ message_log(id, tenant_id, channel[sms|email], to_addr, template_key, body, stat
 comments(id, tenant_id, entity, record_id, body, mentions uuid[], created_by, created_at)
 
 -- audit
-audit_log(id bigserial, tenant_id, company_id, user_id, action[create|update|delete|restore|transition|approve|print|export|login|logout|license],
+audit_log(id bigserial, tenant_id, company_id, user_id, action[create|update|delete|restore|transition|approve|post|reverse|print|export|import|
+          login|logout|view_as|rbac_change|settings_change|package_install|license],
           entity, record_id, before jsonb, after jsonb, diff jsonb, ip, user_agent, request_id, at)
   -- partitioned monthly by at; append-only (revoke UPDATE/DELETE from app role)
 
@@ -101,7 +104,7 @@ cost_centers(id, tenant_id, company_id, code, name, parent_id, type[project|depa
 ```
 
 ## 3. Module tables
-Defined in each module spec (`08-MODULES/*.md`). Summary:
+Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. This table is a non-exhaustive summary:
 
 | Module | Main tables |
 |---|---|

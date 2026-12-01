@@ -42,7 +42,10 @@ See `AGENTS.md §4`. Build tool: Turborepo. Package manager: pnpm. Each `modules
 export const moduleManifest: ModuleManifest = {
   key: 'real_estate',            // unique, snake_case
   version: '1.0.0',
-  dependsOn: ['core_admin', 'accounting'],
+  dependsOn: ['core_admin', 'accounting'],   // hard deps (04 §3.3 dependency table)
+  optionalDeps: ['crm', 'payments_sslcommerz'], // soft references only, no FKs (06 §1)
+  permissionPrefix: 're',        // permission key prefix (09 §2.1)
+  features: [...],               // feature tree with `owns` (04 §3.3)
   entities: [...],               // base EntityDefinitions (code-defined)
   permissions: [...],            // permission keys
   menus: [...],                  // default menu entries
@@ -50,7 +53,7 @@ export const moduleManifest: ModuleManifest = {
   printTemplates: [...],         // default templates
   reports: [...],                // standard reports
   settings: [...],               // module settings schema
-  migrations: './migrations',    // Drizzle migrations for this module
+  migrations: './db/migrations', // Drizzle migrations; run only if the module is enabled
   routes: (router, ctx) => {},   // Express routes for module-specific actions
   services: {...},               // public services for other modules
   eventHandlers: {...},          // domain event subscribers
@@ -59,6 +62,8 @@ export const moduleManifest: ModuleManifest = {
 ```
 
 At boot, `erp-api` loads **only modules that are both installed and licensed** (`license.hasModule(key)`), validates dependencies, runs migrations, registers routes/handlers.
+
+Source code is ESM TypeScript; release builds are bundled to CommonJS (required by bytenode, see 05 §2.1).
 
 ## 3. Layers inside erp-api
 
@@ -89,7 +94,7 @@ See `03-CUSTOMIZATION-ENGINE.md`. Summary:
 - erp-web fetches effective metadata (`GET /api/v1/meta/...`) and renders forms, lists, menus dynamically via `packages/ui` renderer. Specialized screens (e.g. unit availability grid, installment schedule) are coded React components that still read field metadata for labels/visibility/custom fields.
 
 ## 5. Tenancy & companies
-- **Tenant** = one customer organization. VPS install: exactly 1 tenant. SaaS: many.
+- **Tenant** = one customer organization. **V1: exactly 1 tenant per instance**, on VPS and SaaS alike (SaaS = one stack per client, 10 §1). Licenses and config packages are per instance. A shared multi-tenant cluster is post-V1 and would need per-tenant license, package and feature state.
 - Every business table has `tenant_id`. PostgreSQL **Row Level Security** enforces `tenant_id = current_setting('app.tenant_id')`. The repository sets this per transaction (`SET LOCAL app.tenant_id = ...`). Defense in depth, even in single-tenant installs.
 - **Company** = legal entity inside a tenant (a group can have several). Company-scoped tables have `company_id`. Users are granted access to a set of companies and branches.
 - **Branch** = office/site inside a company; used for numbering, permissions, reporting.
@@ -118,8 +123,8 @@ See `03-CUSTOMIZATION-ENGINE.md`. Summary:
 | Real tables for custom entities | Proper FKs, reporting performance, simpler SQL |
 | BullMQ | Reliable jobs, retries, schedules (reminders, reports) |
 | Outbox pattern | No lost events between DB commit and queue |
-| Handlebars + Playwright/Chromium for PDF | HTML/CSS templates editable in Studio; Bangla font support |
-| Next.js App Router | SSR for fast first load; React Server Components for metadata fetch |
+| Handlebars + Playwright/Chromium for PDF | HTML/CSS templates editable in Studio; Bangla font support. Runs only in the `erp-worker` image (Chromium cannot run in distroless) |
+| Next.js App Router | SSR for fast first load; React Server Components prefetch metadata via the server-side `serverHttp` client (forwards the session cookie) + `HydrationBoundary` |
 | Ed25519 | Small, fast, secure signatures for licenses/packages |
 
 ## 8. Versioning & compatibility

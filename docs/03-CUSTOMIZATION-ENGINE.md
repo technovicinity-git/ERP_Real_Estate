@@ -34,9 +34,12 @@ Overlays can **add** (fields, sections, entities, workflows) and **modify** (lab
 | `FeatureFlag` | `real_estate.rental` | Toggle sub-features |
 | `Setting` | `real_estate.late_fee_policy` | Typed module settings values |
 | `Translation` | `bn.unit.facing` | Label overrides |
-| `Role` (template) | `collection_officer` | Default roles + permissions |
+| `Role` (template) | `collection_officer` | Named bundle of permission keys offered to the client admin as a starting point |
 
 All are JSON documents validated by Zod schemas in `packages/core-metadata`.
+
+- **Labels**: metadata carries inline `I18nText` (`{ en, bn }`), overridable per client with `Translation` overlay operations. Coded UI (components, toasts, errors) uses translation keys via `t()` from `packages/i18n`.
+- **Access**: metadata never references role keys. Anything access-controlled references a permission key (`menu.<key>`, `form.<key>`, `view.<key>`, `report.<key>`, `dashboard.<key>`, `wf.<workflow>.<transition>`) — see 09 §2.1. Clients can rename, clone or delete roles without breaking vendor metadata.
 
 ## 3. Entity definition
 
@@ -104,13 +107,14 @@ type FieldDefinition = {
   precision?: number; currencyField?: string;
   defaultAccess?: 'hidden'|'read'|'edit'; // default for new roles; actual per-role field access is set by client admin (09 §2.4)
   sensitive?: boolean;            // PII → masking option offered in role editor
-  feature?: string;               // owning feature key; field disappears if feature deselected (04 §3.4)
+  feature?: string;               // owning feature key; field disappears if feature deselected (04 §3.3)
+  fieldGroup?: string;            // e.g. 'rental'; lets a feature/item own a group of fields (owns.fieldGroups)
   tracking?: boolean;             // show in change history
 };
 ```
 
 ### 4.1 Expressions (`Expr`)
-A safe, sandboxed expression language — **never `eval`**. Use a small parser (e.g. `expr-eval` style or JSONLogic). Decision: **JSONLogic** (portable, same evaluation on server and browser, easy to build visually in Studio).
+A safe, sandboxed expression language — **never `eval`**. Decision: **JSONLogic syntax** (portable, easy to build visually in Studio), evaluated by **our own evaluator in `packages/core-metadata`** — not `json-logic-js`, which is unmaintained and uses JS floats. The evaluator is isomorphic (same code on server and browser) and uses **decimal arithmetic (decimal.js)** for `money`/`decimal`/`percent` operands, so formulas obey the money rule (AGENTS §3 rule 5). Depth and size limits apply.
 
 ```json
 { "required": { "==": [{ "var": "payment_mode" }, "cheque"] } }
@@ -161,12 +165,12 @@ type FormDefinition = {
       }[];
     }[];
   };
-  actions?: { key: string; label: I18nText; action: string; visibleIf?: Expr; confirm?: I18nText }[];
-  roles?: string[];        // which roles use this form (else default)
+  actions?: { key: string; label: I18nText; action: string; permission?: string; visibleIf?: Expr; confirm?: I18nText }[];
+  permission?: string;     // e.g. 'form.unit.sales'; users holding it get this form (else the default form)
 };
 ```
 
-- Multiple forms per entity; selection by role or by record condition (e.g. different form for `unit_type = plot`).
+- Multiple forms per entity; selection by permission or by record condition (e.g. different form for `unit_type = plot`).
 - **Registered components** let coded widgets live inside metadata layouts (e.g. `re.InstallmentScheduleGrid`, `re.UnitPicker`, `acc.VoucherLines`). Components get `{ record, metadata, ctx }` props.
 
 ## 7. Views (lists)
@@ -179,7 +183,7 @@ type ViewDefinition = {
   sort: { field: string; dir: 'asc'|'desc' }[];
   groupBy?: string; kanbanField?: string;
   rowActions?: string[]; bulkActions?: string[];
-  roles?: string[];
+  permission?: string;        // e.g. 'view.unit.list.available'; absent = everyone with entity read
 };
 ```
 Users can save **personal views** (stored per user in runtime, not in package) — this is the only "customization" clients do themselves; it does not change structure.
@@ -193,16 +197,16 @@ type WorkflowDefinition = {
   initial: string;
   transitions: {
     key: string; from: string[]; to: string; label: I18nText;
-    allowedRoles?: string[];
+    // permission is implicit: `wf.<workflow key>.<transition key>` (09 §2.1)
     condition?: Expr;
     requireComment?: boolean;
     approval?: {
       steps: {
         name: I18nText;
-        approvers: { type: 'role'|'user'|'field'|'manager_of'; value: string }[];
+        approvers: { type: 'permission'|'user'|'field'|'manager_of'; value: string }[]; // 'permission' = any user holding it, within record scope
         rule: 'any'|'all';
         condition?: Expr;           // e.g. amount > 500000 → extra step
-        slaHours?: number; escalateTo?: { type: 'role'; value: string };
+        slaHours?: number; escalateTo?: { type: 'permission'|'user'|'manager_of'; value: string };
       }[];
     };
     effects?: Action[];             // run after success (see automation)
@@ -257,7 +261,7 @@ type ReportDefinition = {
   params: { key: string; type: FieldType; label: I18nText; default?: unknown }[];
   groupBy?: string[]; orderBy?: { expr: string; dir: 'asc'|'desc' }[];
   chart?: { type: 'bar'|'line'|'pie'; x: string; y: string[] };
-  roles: string[];
+  // access via permission `report.<key>` (09 §2.1)
 };
 ```
 - The report engine compiles definitions into **parameterized SQL** through a whitelisted query builder (entity/field paths resolved from metadata only; no free SQL from Studio).
@@ -267,8 +271,8 @@ type ReportDefinition = {
 
 ## 13. Merge algorithm (base + overlay)
 1. Load base manifests for installed + licensed modules.
-2. Apply overlay operations in order: `add`, `patch` (deep merge by key), `hide`, `reorder`.
-3. Overlays referencing unlicensed modules are ignored (and reported).
+2. Apply overlay operations in array order. Operations: `addField`, `patchField` (deep merge), `hideField`, `reorderFields`, `archiveField`; `addEntity`, `patchEntity`; `putForm`, `putView`, `putWorkflow`, `putAutomation`, `putReport`, `putDashboard`, `putMenu`, `putPrintTemplate`, `putNumberSeries`, `putNotificationTemplate`, `putRoleTemplate` (**`put*` = insert, or fully replace the object with that key**); `hide<Type>` (e.g. `hideReport`) for base objects; `setSetting`; `putTranslation`.
+3. Overlays referencing unlicensed modules/features are ignored (and reported). The **license is authoritative** for modules, features and disabled items; a package can never enable anything — the runtime uses license ∩ package.
 4. Validate: unique keys, referenced fields exist, system fields not removed, expression vars resolvable, lookups point to existing entities, workflows have reachable states.
 5. Compute hash → `effective_metadata_version`.
 6. Cache in Redis (`meta:{tenant}:{hash}`) and in-process LRU; web gets ETag.
@@ -291,7 +295,7 @@ Overlay JSON shape:
 
 ## 14. Plugins (the remaining 10–20%)
 - Plugin = signed JS bundle built from `plugins/<client>/<name>` using `packages/plugin-sdk`.
-- Can register: service hooks, workflow hooks, automation actions, form components (React, loaded as remote module), API routes under `/api/v1/plugins/<name>`, report data sources, payment gateway adapters.
+- Can register: service hooks, workflow hooks, automation actions, form components (**post-V1** — V1 plugins are server-side only, because the Next.js App Router has no reliable remote-module loading), API routes under `/api/v1/plugins/<name>`, report data sources, payment gateway adapters.
 - Runs in-process with a restricted context API (no direct DB handle; uses repository API with ctx). Plugins declare required permissions in manifest.
 - Signed by vendor key; runtime refuses unsigned plugins.
 - Rule: if two clients need the same plugin, promote it to a core feature with a feature flag.

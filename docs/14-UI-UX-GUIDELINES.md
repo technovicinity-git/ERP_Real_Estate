@@ -26,7 +26,7 @@ This document is binding. A task that adds or changes a screen is not done until
 | Color – brand | `--primary`, `--primary-foreground`, `--accent` (configurable per client via settings: logo color) |
 | Color – neutral | `--background`, `--surface`, `--surface-muted`, `--border`, `--foreground`, `--muted-foreground` |
 | Color – semantic | `--success`, `--warning`, `--danger`, `--info` (+ `-subtle` backgrounds) |
-| Status colors | `--status-available` (green), `--status-held` (amber), `--status-booked` (blue), `--status-sold` (violet), `--status-registered` (teal), `--status-handed-over` (slate), `--status-blocked` (red/grey) — used consistently in grids, badges, charts |
+| Status colors | `--status-available` (green), `--status-held` (amber), `--status-booked` (blue), `--status-sold` (violet), `--status-registered` (teal), `--status-handed-over` (slate), `--status-blocked` (red/grey), `--status-not-for-sale` (neutral grey, landowner units) — used consistently in grids, badges, charts |
 | Typography | Font: **Inter** (Latin) + **Hind Siliguri** or **Noto Sans Bengali** (Bangla), self-hosted. Sizes: 12/13/14 (body default)/16/18/20/24/30. Line-height 1.5 body (Bangla needs ≥ 1.6) |
 | Spacing | 4-px scale: 4, 8, 12, 16, 20, 24, 32, 40, 48 |
 | Radius | 6 (inputs/buttons), 10 (cards), 14 (dialogs) |

@@ -7,7 +7,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 |---|---|
 | Auth | Session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`) for web; `Authorization: Bearer <api_key>` for integrations |
 | CSRF | Double-submit token header `X-CSRF-Token` for cookie auth |
-| Company context | Header `X-Company-Id` (must be in user's allowed companies); default = user default |
+| Company context | Header `X-Company-Id` is **authoritative per request** (must be in user's allowed companies; lets browser tabs work in different companies); if absent → user's default company |
 | Locale | `Accept-Language: en|bn` |
 | IDs | UUID strings |
 | Money | strings (`"125000.00"`) to avoid float issues |
@@ -60,7 +60,7 @@ POST /auth/password/change
 POST /auth/password/forgot       (email/SMS OTP)
 POST /auth/password/reset
 GET  /auth/me                    → user, roles, companies, permissions, locale
-POST /auth/switch-company        {companyId}
+POST /auth/switch-company        {companyId}  → sets the user's default company only
 ```
 
 ### 4.2 Metadata

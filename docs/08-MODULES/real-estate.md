@@ -1,6 +1,6 @@
 # Module: Real Estate (`real_estate`)
 
-The flagship module. Depends on: `core_admin`, `accounting`, `crm` (optional), `payments_sslcommerz` (optional).
+The flagship module. Depends on: `core_admin`, `accounting`, `crm` (optional), `payments_sslcommerz` (optional), `inventory` (optional). Optional = soft references only, no FKs (06 §1).
 
 ## 1. Sub-features (feature flags)
 | Flag | Description |
@@ -32,13 +32,13 @@ Units allocated to landowners get `ownership = landowner` and are excluded from 
 - `re_floors`: building_id, level (−2..N), label.
 - `re_units` (key entity):
   `project_id, building_id, floor_id, code (e.g. A-5), unit_type[flat|duplex|penthouse|plot|shop|office|parking|storage], size_sft, size_katha (plot), bedrooms, bathrooms, balconies, facing[north|south|east|west|...], view, ownership[developer|landowner], base_rate_per_sft, base_price, parking_included, parking_price, utility_charge, other_charges jsonb, total_price (formula), status, plot_road_width, corner_plot bool, images, floor_plan_file`.
-- **Unit status machine**: `available → held → booked → sold → registered → handed_over`; also `blocked` (management), `not_for_sale` (landowner). Transitions only via services (never manual PATCH of status).
+- **Unit status machine**: `available → held → booked → sold`, then `registered` and `handed_over` in **either order** (in BD, handover often comes before registration); the sale tracks `registration_status` and `handover_status` separately and is closed when both are done. Also `blocked` (management), `not_for_sale` (landowner). Transitions only via services (never manual PATCH of status).
 
 ### 2.5 Price lists (`re_unit_price_lists`)
 Effective-dated rate per sft per project/building/floor/facing; premium rules (floor premium, corner premium, south-facing premium) as rule rows. Booking captures price snapshot.
 
 ### 2.6 Payment plan templates (`re_payment_plans`)
-Reusable: e.g. "Booking 20% + Down 10% + 36 monthly + 10% on handover".
+Reusable: e.g. "Booking 10% + Down 20% + 60% over 36 monthly + 10% on handover".
 ```json
 { "name": "Standard 36M",
   "items": [
@@ -55,7 +55,7 @@ Reusable: e.g. "Booking 20% + Down 10% + 36 monthly + 10% on handover".
 ## 3. Sales pipeline
 ```
 Lead (CRM) → Site visit → Hold (time-limited) → Booking → Sale Agreement → Schedule → Collections
-   → (Transfer | Cancellation/Refund) → Final payment → Registration → Handover → Closed
+   → (Transfer | Cancellation/Refund) → Final payment → Registration ⇄ Handover (either order) → Closed
 ```
 
 ### 3.1 Hold (`re_holds`)
@@ -117,7 +117,7 @@ Agent = party with role agent. Commission rules: % of sale price or per-sft, pay
 | Commission | Dr Commission Expense (project); Cr Agent Payable |
 | Landowner signing money/rent | Dr Land Development Cost (project WIP); Cr Cash/Bank |
 | VAT on sale | Per BD Compliance rates for apartment sizes (configurable table, rate by size slab) |
-Account mapping is a module **setting** (per company), so each client can map to its own COA.
+Account mappings are stored in `acc_account_mappings` (per company, per module key) and edited from the module's Settings screen, so each client can map to its own COA.
 
 ## 7. Screens (coded components inside metadata forms)
 - **Availability grid**: building × floor matrix, colored by status; filters; click → unit card → hold/book.

@@ -38,15 +38,15 @@ modules/real-estate/
 ### 3.1 Stack
 | Concern | Tool | Rule |
 |---|---|---|
-| Framework | Next.js 15 App Router | Server Components for layout/bootstrap; Client Components for interactive screens |
+| Framework | Next.js 16 App Router (React 19) | Server Components for layout/bootstrap; Client Components for interactive screens |
 | Server state (API data) | **TanStack Query v5** | The only way to fetch/mutate API data in the browser |
 | API access | **Custom hooks** in `packages/api-client` | Components call hooks, never `fetch`/`apiClient` directly |
 | Client state | **Zustand** | UI/session/preferences only; never a copy of server data |
 | Forms | react-hook-form + zod resolver (generated from metadata) | |
 | Tables | TanStack Table + TanStack Virtual | via `packages/ui` DataGrid |
-| Styling | Tailwind CSS + shadcn/ui primitives + `cva` variants + `cn()` | Design tokens as CSS variables |
-| Icons | **Reusable SVG components** in `packages/icons` | No inline `<svg>` in features, no extra icon libraries |
-| i18n | `packages/i18n` (`t('re.unit.facing')`) | No hard-coded labels |
+| Styling | Tailwind CSS 4 + shadcn/ui primitives + `cva` variants + `cn()` | Design tokens as CSS variables |
+| Icons | **Reusable SVG components** in `packages/icons` | No inline `<svg>` in features, no extra icon libraries. shadcn's default `lucide-react` imports are replaced with `packages/icons`; `lucide-react` is blocked by ESLint `no-restricted-imports` |
+| i18n | `packages/i18n` (`t('re.unit.facing')`) | No hard-coded labels. Metadata labels are inline `I18nText` (03 §2); `t()` keys are for coded UI |
 
 ### 3.2 Folder structure
 ```
@@ -66,6 +66,7 @@ apps/erp-web/
 packages/api-client/
   src/
     http.ts                    typed fetch wrapper (base URL, credentials, CSRF, X-Company-Id, Accept-Language, error → AppError)
+    server-http.ts             server-side client for Server Components (forwards session cookie + headers); prefetch only
     query-client.ts            QueryClient factory + defaults
     keys/                      query-key factories per resource
       entity.keys.ts  meta.keys.ts  real-estate.keys.ts  accounting.keys.ts ...
@@ -169,7 +170,7 @@ export const useSessionStore = create<SessionState>()(devtools((set) => ({
   setLocale: (locale) => set({ locale }),
 })));
 ```
-The `http` wrapper reads `companyId`/`locale` from the session store (`useSessionStore.getState()`) to set headers.
+The browser `http` wrapper gets `companyId`/`locale` through an injected getter (wired to the session store in `providers.tsx`), never by importing a global store directly — this keeps SSR request-safe.
 
 ### 3.5 Reusable SVG icons
 - Source SVGs in `packages/icons/svg/`, kebab-case (`money-receipt.svg`), 24×24 viewBox, `stroke="currentColor"`/`fill="currentColor"`, no hard-coded colors or sizes; optimized by SVGO.
@@ -218,3 +219,33 @@ Test data via factories (`test/fixtures`), never production data.
 
 ## 6. Definition of Done
 Code + tests passing + docs updated + i18n keys in EN & BN + permissions registered + feature ownership declared + audit covered + metadata validated + **UI checklists in 14 §12–13 passed** + reviewed.
+
+## 7. Toolchain versions (pinned)
+Verified 2026-12-01. Change a version only with approval, and update this table first.
+
+| Tool | Version | Notes |
+|---|---|---|
+| Node.js | 24.23.x (LTS "Krypton") | `.nvmrc` + `engines`. bytenode bytecode is tied to this version. Node 22 not used (EOL 2027-04-30) |
+| pnpm | 12.25.1 | `packageManager` field + corepack |
+| Turborepo | 2.11.x | dev dependency |
+| TypeScript | 6.0.x | Not 7.x: typescript-eslint supports TypeScript `<6.1` |
+| ESLint / typescript-eslint | 10.x / 8.74.x | |
+| Prettier | 3.10.x | |
+| Next.js | 16.4.x | React 19.x |
+| Express | 5.3.x | native async error handling |
+| Drizzle ORM / drizzle-kit | 0.45.4 / 0.31.11 | stable line; evaluate 1.0 when GA |
+| pg | 8.23.x | |
+| Zod | 4.6.x | `@asteasolutions/zod-to-openapi` 9.x |
+| TanStack Query | 5.108.x | |
+| Zustand | 5.1.x | |
+| Tailwind CSS | 4.3.x | CSS-first config |
+| shadcn CLI | 4.23.x | components are copied into `packages/ui` |
+| Vitest | 5.1.x | |
+| Playwright | 1.65.x | E2E + PDF rendering in `erp-worker` |
+| Storybook | 10.x | |
+| BullMQ | 6.x | |
+| Pino | 10.x | |
+| decimal.js | 10.6.x | |
+| PostgreSQL | 16 (image `postgres:16.16`) | uuidv7 generated in the app |
+| Valkey | 8.1 (image `valkey/valkey:8.1`) | Redis-compatible, BSD licence; BullMQ + cache |
+| Docker Engine / Compose (client VPS) | 24+ / v2+ | |

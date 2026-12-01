@@ -40,17 +40,18 @@ Everything a client sees (modules, forms, fields, workflows, print templates, re
 | Topic | Decision |
 |---|---|
 | Language | TypeScript everywhere (strict) |
-| Backend | Express.js (Node 22 LTS) |
-| Frontend | Next.js 15 (App Router), Tailwind CSS, shadcn/ui |
+| Toolchain versions | Pinned in `11-CODING-STANDARDS.md §7` |
+| Backend | Express 5 (Node 24 LTS) |
+| Frontend | Next.js 16 (App Router, React 19), Tailwind CSS 4, shadcn/ui |
 | Server state / API calls | TanStack Query v5, wrapped in custom hooks per resource |
 | Client state | Zustand (UI, session, preferences — not server data) |
 | Icons | Reusable SVG icon components (`packages/icons`, SVGR-generated) |
 | UI components | Shared reusable component library (`packages/ui`) |
-| Database | PostgreSQL 16+, Drizzle ORM + raw SQL where needed |
-| Queue/cache | Redis 7 + BullMQ |
+| Database | PostgreSQL 16, Drizzle ORM + raw SQL where needed |
+| Queue/cache | Valkey 8 (Redis-compatible, BSD licence) + BullMQ |
 | Monorepo | pnpm workspaces + Turborepo |
 | Deployment | Docker Compose (client VPS) / Kubernetes or Compose (SaaS) |
-| Tenancy | Single-tenant per VPS; multi-tenant capable (`tenant_id` + RLS) for SaaS |
+| Tenancy | V1: exactly one tenant per instance (VPS, and SaaS = one stack per client); `tenant_id` + RLS kept as defense in depth; shared multi-tenant cluster is post-V1 |
 | Multi-company | Yes, with consolidated reporting |
 | Languages | English + Bangla (i18n-ready for more) |
 | Currency | Multi-currency, base currency BDT by default |

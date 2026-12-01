@@ -30,11 +30,11 @@ We use **layers**. Each layer alone is weak; together they are strong.
 
 ### 2.1 Backend (erp-api, worker, agent)
 Pipeline in CI (never on client machines):
-1. `tsc` type-check → `esbuild` bundle into a single file per app (tree-shaken, minified, no source maps shipped).
+1. `tsc` type-check → `esbuild` bundle into a single **CommonJS** file per app (source is ESM; bytenode requires CJS) — tree-shaken, minified, no source maps shipped.
 2. **Obfuscation** with `javascript-obfuscator` on the bundle — high settings (control-flow flattening, string array encoding, dead code injection) **for `packages/licensing`, `core-metadata` merger, and package verifier**; medium settings for the rest (performance matters).
 3. **V8 bytecode** compilation using `bytenode` for the obfuscated bundle (source text is not present in the image; only `.jsc`). Pin Node version since bytecode is version-specific.
    - Alternative/addition: package as **Node.js Single Executable Application (SEA)** with the snapshot blob.
-4. Image: **distroless** or minimal Alpine, non-root user, no shell in production image (`gcr.io/distroless/nodejs22`), read-only root filesystem.
+4. Image: **distroless** (`gcr.io/distroless/nodejs24-*`) for `erp-api` and `agent`: non-root user, no shell, read-only root filesystem. `erp-worker` needs Chromium for PDFs, so it uses a slim Playwright-based image — still non-root, read-only rootfs, bytecode only.
 5. Strip: source maps, tests, `.d.ts`, comments, dev deps.
 6. Sign images with **cosign**; runtime agent verifies signatures before upgrading.
 
@@ -62,35 +62,37 @@ Pipeline in CI (never on client machines):
   "fingerprint": "sha256:9a1b...",       // bound at activation
   "edition": "standard",
   "modules": ["core_admin","accounting","real_estate","crm","purchase","inventory","hr_payroll","bd_compliance","payments_sslcommerz"],
-  "features": ["real_estate.rental","real_estate.landowner"],
+  "features": ["real_estate.apartment","real_estate.rental","real_estate.landowner","accounting.budgets"],  // full explicit list of every enabled feature
   "disabledItems": ["report:re.landowner_allocation", "print:re.allotment_letter_v1"],
-  "disabledModuleData": { "hr_payroll": "readonly" },
+  "disabledFeatureData": { "hr_payroll": "readonly", "real_estate.agents": "hidden" },
   "limits": { "namedUsers": 50, "companies": 3, "branches": 10 },
   "issuedAt": "2026-12-01T00:00:00Z",
   "notBefore": "2026-12-01T00:00:00Z",
   "expiresAt": "2027-12-01T00:00:00Z",
-  "heartbeat": { "intervalHours": 24, "graceDays": 14 },
+  "heartbeat": { "intervalHours": 24 },
+  "grace": { "expiryDays": 14, "heartbeatDays": 14 },
   "channel": "stable",
   "watermark": "wm_3c9e..."
 }
 ```
-Encoded as `base64url(payload).base64url(ed25519_signature)` with header `kid`. Runtime embeds the **public keys** (several `kid`s for rotation) inside the obfuscated licensing module.
+Encoded as a **compact JWS** (EdDSA): `base64url(header).base64url(payload).base64url(ed25519_signature)` with header `{ "alg": "EdDSA", "kid": "lic-2026-01" }` (`kid` is also kept in the payload). Runtime embeds the **public keys** (several `kid`s for rotation) inside the obfuscated licensing module.
 
 ### 3.2 Fingerprint
 `sha256(install_id + machine-id (/etc/machine-id) + DB system identifier (pg_control_system().system_identifier) + primary domain)`.
 - `install_id` is random UUID generated at first install, stored in DB and in a volume file.
+- In containers, `machine-id` is the **host's** `/etc/machine-id`, bind-mounted read-only into the `api` and `agent` containers by the installer — never the container's own id.
 - Tolerance: fingerprint mismatch on 1 factor (e.g. VPS migrated) → requires **re-activation online** (vendor can approve). Mismatch without re-activation → read-only mode after grace.
 
 ### 3.3 Enforcement points
 | Check | When | Failure behaviour |
 |---|---|---|
 | Signature valid | boot, every hour (in-memory) | Refuse to start / stop serving |
-| Not expired | boot, every request (cached) | After `expiresAt` + 14 days grace → **read-only mode** |
+| Not expired | boot, every request (cached) | After `expiresAt` + `grace.expiryDays` → **read-only mode** |
 | Module licensed | module load + route guard + metadata merge | Module not loaded; API 402 `MODULE_NOT_LICENSED` |
 | Named users ≤ limit | creating/activating users | Block new active users |
 | Companies ≤ limit | creating company | Block |
 | Fingerprint matches | boot + heartbeat | Grace then read-only |
-| Heartbeat recent | every hour | After `graceDays` with no successful heartbeat → read-only |
+| Heartbeat recent | every hour | After `grace.heartbeatDays` with no successful heartbeat → read-only |
 
 **Read-only mode**: users can log in, view, report, export; cannot create/edit/post. Banner shown to admins. **Never delete or encrypt client data.** This is enforceable and fair.
 
@@ -98,12 +100,13 @@ Guards are implemented in **multiple places** (boot, middleware, repository writ
 
 ## 4. Activation & heartbeat (L3)
 ```
-Installer ──POST /v1/activate {licenseKey, installId, fingerprintFactors(hashed), domain}──► License server
-          ◄── signed license (bound fingerprint) + registry pull token + agent token
+Installer ──POST /v1/activate {licenseKey, installId, fingerprintFactors(hashed), domain, agentPublicKey}──► License server
+          ◄── signed license (bound fingerprint + agent public key) + registry pull token
 Agent (every 24h) ──POST /v1/heartbeat {lid, installId, fingerprint, version, packageVersion,
                      activeUsers, namedUsers, companies, nonce, ts} signed with agent key ──►
           ◄── {status: ok|renewed|revoked|reactivate, newLicense?, packages?, releases?, serverTime}
 ```
+- The installer generates an **Ed25519 agent key pair** at install (private key in the `nexus-state` volume). The public key is bound to the license at activation; every heartbeat is signed with the private key.
 - Heartbeat responses are signed by the server and include `serverTime` (detects clock rollback). The runtime stores the max-seen trusted time; if system time goes backwards beyond tolerance, it uses the stored time.
 - Air-gapped clients (rare): offline activation via signed request/response files, shorter license term (e.g. 90 days), manual renewal.
 - Duplicate detection: same `lid` heartbeating from two fingerprints → server marks suspicious, alerts vendor, may refuse renewal.

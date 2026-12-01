@@ -43,13 +43,13 @@ Configurable by vendor team, **without code**, per client:
 | Forms | Layout (tabs, sections, columns), field order, labels (EN/BN), help text, conditional sections, child tables |
 | Custom entities | New master/transaction entities (e.g. "Site Visit", "Utility Connection") with own forms, lists, permissions |
 | Lists/views | Columns, filters, default sorting, saved views, kanban by status |
-| Workflows | States, transitions, approval chains (by role/amount/branch), SLA, notifications |
+| Workflows | States, transitions, approval chains (by permission/user/manager, amount, branch), SLA, notifications |
 | Automation | "When X happens and condition Y, do Z" (set field, create record, send email/SMS, call webhook) |
 | Numbering | Series formats per document type/company/branch/fiscal year (`INV-{BR}-{FY}-{#####}`) |
 | Print templates | Invoices, money receipts, allotment letters, agreements, payslips — HTML templates with variables, letterhead per company, BN/EN |
 | Reports | Query-builder reports (columns, groupings, filters, totals, charts), pivot, scheduled email |
-| Dashboards | Widgets (KPI, chart, list) per role |
-| Menus | Menu structure, labels, icons per role |
+| Dashboards | Widgets (KPI, chart, list); access via `dashboard.<key>` permissions |
+| Menus | Menu structure, labels, icons; visibility via `menu.<key>` permissions |
 | Notifications | Email/SMS templates and triggers |
 | Master data | Seed lists (unit types, payment terms, chart of accounts template) |
 | Localization | Default language, date/number formats, currency, fiscal year |
@@ -79,7 +79,7 @@ Not configurable without code (≈10–20%): new integrations, complex calculati
 | Performance | List pages < 1s p95 with 100k rows; form save < 500ms p95; reports async if > 5s |
 | Scale (per instance) | 300 concurrent users, 10M ledger rows |
 | Availability | SaaS 99.5%; VPS depends on client infra, with health monitoring |
-| Security | OWASP ASVS L2; encryption in transit (TLS); bcrypt/argon2 passwords; 2FA optional |
+| Security | OWASP ASVS L2; encryption in transit (TLS); argon2id passwords; 2FA optional |
 | Audit | Every create/update/delete/approve/print logged with before/after |
 | Backup | Daily automated DB backup with 14-day retention; restore tested by installer |
 | Localization | EN/BN UI, BN numerals optional in prints, BDT words ("Taka ... only") |

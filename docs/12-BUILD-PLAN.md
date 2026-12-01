@@ -9,17 +9,17 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 ## Phase 0 — Foundations
 | ID | Task | Size | Read | Acceptance criteria |
 |---|---|---|---|---|
-| P0-01 | Monorepo scaffold: pnpm, Turborepo, TS configs, ESLint/Prettier, Vitest, folders per AGENTS.md §4 | S | AGENTS, 11 | `pnpm build/lint/test` run across empty packages; CI workflow runs on PR |
-| P0-02 | Local dev compose: Postgres 16, Redis 7, Mailpit, MinIO; `.env.example` | S | 10 | `docker compose up` healthy; README dev section |
+| P0-01 | Monorepo scaffold: pnpm, Turborepo, TS configs, ESLint/Prettier, Vitest, folders per AGENTS.md §4; versions pinned per 11 §7 (`.nvmrc`, `engines`, `packageManager`) | S | AGENTS, 11 §7 | `pnpm build/lint/test` run across empty packages; CI workflow runs on PR |
+| P0-02 | Local dev compose: Postgres 16, Valkey 8.1, Mailpit, MinIO; `.env.example` | S | 10 | `docker compose up` healthy; README dev section |
 | P0-03 | `packages/contracts`: money (decimal.js), dates, AppError, pagination, Filter schema | S | 07 §1–3, 11 | Unit tests for money rounding, Filter parse/validation |
 | P0-04 | `packages/db`: Drizzle setup, standard columns helper, uuidv7, migration runner, RLS helper `withTenant(ctx, fn)` | M | 06 §1–2 | Migration creates core tables; test proves RLS blocks cross-tenant read |
 | P0-05 | erp-api skeleton: Express, pino, requestId, error handler, zod validation middleware, `/healthz` `/readyz`, ctx builder | M | 02 §3, 07 | API tests for error format & health |
-| P0-06 | erp-web skeleton: Next.js 15, Tailwind, shadcn/ui, i18n (en/bn) loader, `providers.tsx` (QueryClientProvider, theme, toaster) | M | 11 §3.1–3.2 | Renders in EN/BN toggle; Playwright smoke test |
+| P0-06 | erp-web skeleton: Next.js 16, Tailwind 4, shadcn/ui, i18n (en/bn) loader, `providers.tsx` (QueryClientProvider, theme, toaster) | M | 11 §3.1–3.2 | Renders in EN/BN toggle; Playwright smoke test |
 | P0-07 | `packages/icons`: SVGO + SVGR pipeline, `Icon` base/`IconProps`, `iconRegistry` + `DynamicIcon`, initial domain + UI icon set (11 §3.5) | M | 11 §3.5 | `pnpm icons:build` generates typed components; tree-shaking verified; Storybook icon gallery |
 | P0-08 | `packages/ui` foundation: tokens per 14 §2 (CSS vars, light/dark, density, status colors, Inter + Bangla font), `cn`, primitives (shadcn), composites (PageHeader, EmptyState, ErrorState, ConfirmDialog, StatusBadge, MoneyText, DateText, StatCard), layout (AppShell, Sidebar, Topbar, Breadcrumbs); Storybook | L | 11 §3.6 | Every component has story + test; no API calls inside package; BN text renders without overflow |
 | P0-09 | `packages/api-client`: `http` wrapper (CSRF, company/locale headers, Zod parsing, AppError), QueryClient defaults & global error toasts, key factory pattern, example hooks | M | 11 §3.3, 07 §1–2 | Unit tests with MSW: headers set, errors mapped, invalidation works |
 | P0-10 | `packages/stores`: Zustand helper, `ui`, `session`, `preferences`, `grid` stores; SSR-safe provider; company switch clears query cache | S | 11 §3.4 | Tests for store actions; switching company clears cache; no server data in stores (lint rule/review) |
-| P0-11 | App shell wiring: sidebar menu from metadata with `DynamicIcon`, company switcher using session store, language switch | S | 11 §3 | E2E: switch company & language |
+| P0-11 | App shell wiring: sidebar menu from a static fixture that conforms to the Menu schema (replaced by `/meta/bootstrap` in P2-11) with `DynamicIcon`, company switcher using session store, language switch | S | 11 §3 | E2E: switch company & language |
 | P0-12 | UX shell features: command palette (Ctrl+K), favorites & recent items, notifications bell, shortcuts sheet, toasts with undo, offline banner, permission-denied & 404 pages, client branding (logo/color with contrast check) | M | 14 §3, §6 | E2E keyboard-only navigation; axe clean |
 | P0-13 | Wireframes for complex screens (availability grid, booking wizard, sale 360°, receive payment, voucher entry, payroll run, Studio designers) reviewed before their build tasks | M | 14 §5, §14 | Wireframes stored in `/docs/wireframes` and approved |
 
@@ -29,7 +29,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | P1-01 | Tenants, companies, branches, users tables + seed super admin | S | 06 §2 | Seed creates tenant/company/admin |
 | P1-02 | Auth: login/logout/me, argon2id, sessions, lockout, CSRF | M | 09 §1, 07 §4.1 | API tests incl. lockout, session expiry |
 | P1-03 | MFA (TOTP) + password reset via email OTP | M | 09 §1 | Tests; Mailpit receives OTP |
-| P1-04 | RBAC engine: permission catalog from enabled features, roles, role permissions (scope, conditions, amount limit, time window), field access, user roles per company, data assignments, overrides (deny wins), delegation; `can()/scopeFilter()/fieldAccess()/canTransition()`; Redis cache + pub/sub invalidation | L | 09 §2 | Unit tests for every scope, deny-override, limits, per-company roles; field stripping in API/export/report; cache invalidates on change |
+| P1-04 | RBAC engine: permission catalog from enabled features (until P2-03/P3-05 exist, a dev license provider enables all features), roles, role permissions (scope, conditions, amount limit, time window), field access, user roles per company, data assignments, overrides (deny wins), delegation; `can()/scopeFilter()/fieldAccess()/canTransition()`; Redis cache + pub/sub invalidation | L | 09 §2 | Unit tests for every scope, deny-override, limits, per-company roles; field stripping in API/export/report; cache invalidates on change |
 | P1-04b | Access Control admin UI: roles list, permission matrix editor, field access grid, resources tab, workflow rights, user assignment, overrides, effective-permission viewer (with reasons), view-as, role compare/import/export, SoD rules, change history | L | 09 §2.6–2.7 | E2E: admin creates role, assigns user, user sees only allowed menus/records/fields; last Super Admin cannot be removed; SoD block works |
 | P1-05 | Repository base: tenant/company scoping, soft delete, optimistic lock, `cf` handling, audit write | L | 06, AGENTS §3 | Tests: version conflict 409, audit row with diff, soft delete hides rows |
 | P1-06 | Audit log partitioning + viewer API | M | 09 §6 | Monthly partitions auto-created; app role cannot UPDATE |
@@ -42,8 +42,8 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | ID | Task | Size | Read | AC |
 |---|---|---|---|---|
 | P2-01 | `core-metadata` Zod schemas for all metadata types | M | 03 §2–12 | Schemas exported; sample definitions validate |
-| P2-02 | JSONLogic expression evaluator with custom ops; isomorphic (server+browser) | M | 03 §4.1 | Parity tests; no eval; depth/size limits |
-| P2-03 | Module + feature manifest loader (`features[].owns`, dependsOn/conflicts), dependency resolution, filter by license features/disabledItems, per-feature data mode (active/readonly/hidden), per-module migrations | M | 02 §2, 04 §3.4 | Deselected HRM: no tables, routes, menus, permissions, reports; disabling feature with data → readonly, data intact |
+| P2-02 | Own JSONLogic-syntax evaluator with custom ops and decimal arithmetic; isomorphic (server+browser) | M | 03 §4.1 | Parity tests; money formulas exact (no floats); no eval; depth/size limits |
+| P2-03 | Module + feature manifest loader (`features[].owns`, dependsOn/conflicts), dependency resolution, filter by license features/disabledItems, per-feature data mode (active/readonly/hidden), per-module migrations | M | 02 §2, 04 §3.3 | Deselected HRM: no tables, routes, menus, permissions, reports; disabling feature with data → readonly, data intact |
 | P2-04 | Overlay merge algorithm + validation + hashing + cache | L | 03 §13 | Snapshot tests; invalid overlays produce readable errors |
 | P2-05 | Custom fields on base entities (`cf`), indexed/unique expression indexes | M | 03 §5 | Filter/sort on indexed cf field uses index (EXPLAIN test) |
 | P2-06 | DDL generator for custom entities/children (additive, archive, log, advisory lock) | L | 03 §5.1 | Create/alter/archive tests; SQL injection tests on identifiers |
@@ -64,7 +64,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 |---|---|---|---|---|
 | P3-01 | control-api + control-web scaffold, vendor auth with mandatory MFA | M | 04 §1, §7 | Login + MFA works |
 | P3-02 | Clients, instances, module/feature catalog (tree from manifests), subscriptions CRUD | M | 04 §2 | Screens + API tests |
-| P3-02b | Feature selection UI: checkbox tree (module → feature → sub-feature → item), edition presets, dependency auto-select/block, "what will be removed" panel, price total; saved to subscription → license + package | M | 04 §3.4 | Deselecting a dependency prompts; resulting license lists exact features; runtime reflects it after publish |
+| P3-02b | Feature selection UI: checkbox tree (module → feature → sub-feature → item), edition presets, dependency auto-select/block, "what will be removed" panel, price total; saved to subscription → license + package | M | 04 §3.3 | Deselecting a dependency prompts; resulting license lists exact features; runtime reflects it after publish |
 | P3-03 | Signing service abstraction (KMS-ready; local file key for dev) with `kid` | S | 05 §3, 04 §7 | Sign/verify tests; key rotation test |
 | P3-04 | License issue/revoke/renew; activation endpoint; heartbeat endpoint with signed responses; duplicate detection | L | 05 §3–4 | Activation binds fingerprint; duplicate fingerprint alert |
 | P3-05 | `packages/licensing` in runtime: verify, fingerprint, guards (boot/middleware/repo/worker), read-only mode, trusted time | L | 05 §3, §10 | Tests: expired → readonly after grace; module not licensed → 402; clock rollback handled |
@@ -74,7 +74,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | P3-09 | Studio UI: form designer (drag & drop, condition builder, preview) | L | 04 §3.1 (4) | Designer output validates and renders identically in runtime |
 | P3-10 | Studio UI: view, workflow designer (React Flow), automation builder | L | 04 §3.1 (5–7) | |
 | P3-11 | Studio UI: number series, print template editor (Monaco + live preview), report builder, dashboards, menus, roles, translations, settings | L | 04 §3.1 (8–15) | |
-| P3-12 | Package build/sign/publish/diff/rollback + starter templates + copy between instances | M | 04 §3.3, §4 | Publish → runtime applies → UI shows change; rollback works |
+| P3-12 | Package build/sign/publish/diff/rollback + starter templates + copy between instances | M | 04 §3.4, §4 | Publish → runtime applies → UI shows change; rollback works |
 | P3-13 | Runtime package apply: verify signature/instanceId/version, DDL, metadata activation, status report | M | 04 §4 | Tampered package rejected |
 | P3-14 | Release registry records + monitoring dashboard + alert rules | M | 04 §5–6 | Missing heartbeat alert fires |
 

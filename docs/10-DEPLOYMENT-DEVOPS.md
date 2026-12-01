@@ -3,7 +3,7 @@
 ## 1. Environments
 | Env | Purpose |
 |---|---|
-| local | Docker Compose: postgres, redis, mailpit, minio; apps run with `pnpm dev` |
+| local | Docker Compose: postgres 16, valkey 8.1, mailpit, minio; apps run with `pnpm dev` |
 | ci | Ephemeral DB for tests |
 | staging (vendor) | Control plane staging + demo runtime instances |
 | production control plane | Vendor cloud (e.g. a managed K8s or 2 VMs + managed Postgres) |
@@ -20,12 +20,11 @@
 services:
   proxy:    caddy:2         (TLS, reverse proxy, security headers)
   web:      registry.nexus.example/erp-web@sha256:...
-  api:      registry.nexus.example/erp-api@sha256:...
-  worker:   registry.nexus.example/erp-api@sha256:...  (command: worker)
-  agent:    registry.nexus.example/erp-agent@sha256:... (license heartbeat, updates, backups)
-  postgres: postgres:16 (volume pgdata; tuned config)
-  redis:    redis:7 (appendonly yes)
-  chromium: (inside worker image) for PDFs
+  api:      registry.nexus.example/erp-api@sha256:...    (distroless; host /etc/machine-id mounted :ro)
+  worker:   registry.nexus.example/erp-worker@sha256:... (Playwright/Chromium base, for PDFs)
+  agent:    registry.nexus.example/erp-agent@sha256:...  (license heartbeat, updates, backups; host /etc/machine-id mounted :ro)
+  postgres: postgres:16 (volume pgdata; tuned config; pinned by digest per release)
+  valkey:   valkey/valkey:8.1 (appendonly yes; Redis-compatible, BSD licence)
 volumes: pgdata, redisdata, files, backups, nexus-state (install_id, license)
 ```
 All containers: non-root, read-only rootfs (except volumes), restart unless-stopped, health checks, resource limits.

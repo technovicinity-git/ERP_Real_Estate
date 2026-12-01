@@ -14,6 +14,8 @@
 | Studio | Control Plane UI for building overlays |
 | Starter template | Reusable overlay for an industry segment |
 | Feature flag | Toggle for a sub-feature of a module, governed by license |
+| Data mode | State of a disabled feature that still has data: `readonly` or `hidden` |
+| Permission prefix | Short module prefix used in permission keys (`re`, `acc`, `hr`…), see 09 §2.1 |
 | Plugin | Signed client-specific code bundle using the plugin SDK |
 | Service hook | Coded business action that metadata (workflow/automation) can call |
 | Registered component | Coded React widget placeable in metadata forms |

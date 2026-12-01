@@ -1,12 +1,12 @@
 # Modules: Reports & Dashboards, BD Compliance, Payments (SSLCommerz)
 
 ## A. Reports & Dashboards (`reports`)
-Engine described in `03-CUSTOMIZATION-ENGINE.md §12`. This module provides the UI:
+**Always on** (cannot be deselected; the engine is core). Engine described in `03-CUSTOMIZATION-ENGINE.md §12`. This module provides the UI:
 - Report catalog by category, favorites, recent.
 - Report runner: parameter form (metadata), result grid (virtualized), group subtotals, chart, export XLSX/CSV/PDF, print with company letterhead.
 - Pivot view (client-side for ≤ 50k rows).
 - Scheduled reports (cron + recipients + format) via worker.
-- Dashboards per role: KPI cards, charts, lists; widget data from report definitions; refresh interval; date-range selector.
+- Dashboards (access via `dashboard.<key>` permission): KPI cards, charts, lists; widget data from report definitions; refresh interval; date-range selector.
 - Standard management dashboard (real estate): units available/booked/sold by project, bookings this month, collection this month vs target, overdue amount, cash & bank balance, top overdue customers, upcoming dues next 30 days.
 
 ## B. Bangladesh Compliance (`bd_compliance`)

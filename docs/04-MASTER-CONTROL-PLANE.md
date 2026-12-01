@@ -20,13 +20,15 @@ The vendor-only system. Hosted by you. Clients never get this code.
 | Vendor users | Roles: Owner, Admin, Consultant, Support, Finance |
 
 ## 2. Control Plane data model (main tables)
+Drizzle schema lives in `apps/control-api/src/db` (separate database and drizzle config from the runtime's `packages/db`).
 ```
 vendor_users(id, name, email, password_hash, role, mfa_secret, active)
 clients(id, code, name, legal_name, country, bin, tin, address, contacts jsonb, status)
 instances(id, client_id, name, kind[vps|saas], env[prod|staging|training],
           domain, runtime_version, package_version, channel, status,
           install_id, fingerprint_hash, last_heartbeat_at, created_at)
-modules(key, name, description, depends_on text[], min_runtime, price_monthly, active)
+modules(key, name, description, depends_on text[], optional_deps text[], permission_prefix,
+        min_runtime, price_monthly, always_on, active)
 features(key, module_key, name, default_enabled)
 subscriptions(id, client_id, plan, starts_on, ends_on, max_users, max_companies,
               modules text[], features text[], amount, currency, status)
@@ -50,7 +52,7 @@ audit_log(id, actor_id, action, entity, entity_id, before jsonb, after jsonb, at
 Opened per instance. Works on a **draft overlay**; nothing reaches the client until **Publish**.
 
 ### 3.1 Screens
-1. **Modules & Features** — feature tree with select/deselect per client (see §3.4), limited by the subscription.
+1. **Modules & Features** — feature tree with select/deselect per client (see §3.3), limited by the subscription.
 2. **Entities** — list of base + custom entities; create custom entity wizard.
 3. **Field editor** — per entity: base fields (rename label, hide, required, default, validation, conditional rules) and custom fields (add/edit/archive). Type-aware settings panel.
 4. **Form designer** — drag-and-drop tabs/sections/columns/fields/child tables/registered components; condition builder (visual JSONLogic); live preview with sample record; desktop/tablet preview.
@@ -60,9 +62,9 @@ Opened per instance. Works on a **draft overlay**; nothing reaches the client un
 8. **Number series** — format builder with preview.
 9. **Print template editor** — code editor (Monaco) for HTML/CSS + variable explorer + live PDF preview; start from base templates.
 10. **Report builder** — pick entity, joins via relationship tree, columns, filters, params, grouping, chart; preview against **sample data** (Studio never reads client production data).
-11. **Dashboards** — widget grid per role.
+11. **Dashboards** — widget grid; access via `dashboard.<key>` permission.
 12. **Menus** — tree editor.
-13. **Role templates** — default roles & permission matrix shipped with the package as a starting point. The client admin has full RBAC control afterwards (create/edit/clone roles, permissions, scopes, field access — see `09-SECURITY-RBAC.md §2`). Package updates never overwrite client-edited roles.
+13. **Role templates** — named bundles of permission keys shipped with the package as a starting point. The client admin has full RBAC control afterwards (create/edit/clone roles, permissions, scopes, field access — see `09-SECURITY-RBAC.md §2`). Package updates never overwrite client-edited roles.
 14. **Translations** — EN/BN label grid, missing-translation finder.
 15. **Settings** — module settings values (late fee policy, fiscal year, base currency...).
 16. **Diff & Publish** — diff vs last published package; validation report (errors block, warnings allowed); publish notes; schedule publish time.
@@ -70,7 +72,7 @@ Opened per instance. Works on a **draft overlay**; nothing reaches the client un
 ### 3.2 Validation (server-side, in control-api)
 Studio uses the **same `packages/core-metadata`** validator as the runtime, against the base metadata of the instance's **runtime version** (control-api stores base metadata snapshot for each release). Guarantees a package that publishes will load.
 
-### 3.4 Feature selection (select / deselect before delivery)
+### 3.3 Feature selection (select / deselect before delivery)
 
 Before delivering an ERP, the consultant picks exactly what the client gets — e.g. deselect **HRM** entirely, or keep HRM but deselect **Payroll**, or keep Real Estate but deselect **Rental** and **Agents**.
 
@@ -79,11 +81,28 @@ Before delivering an ERP, the consultant picks exactly what the client gets — 
 Module            hr_payroll                         ☐ (deselect whole HRM)
  └ Feature        hr_payroll.payroll                 ☐
     └ Sub-feature hr_payroll.payroll.pf              ☐
-       └ Item     report: hr.pf_ledger / print: payslip_bn / entity field group   ☐
+       └ Item     report: hr.pf_ledger / print: payslip_bn / field group (fieldGroup)   ☐
 ```
-- **Module**: Accounting, Real Estate, CRM, Purchase, Inventory, Sales, HR & Payroll, BD Compliance, Payments, Reports.
+- **Module**: Accounting, Real Estate, CRM, Purchase, Inventory, Sales, HR & Payroll, BD Compliance, Payments. (`core_admin` and `reports` are always on and cannot be deselected; the report engine is core.)
 - **Feature / Sub-feature**: e.g. `real_estate.rental`, `real_estate.landowner`, `real_estate.agents`, `real_estate.construction`, `purchase.work_orders`, `hr_payroll.attendance`, `hr_payroll.payroll`, `hr_payroll.payroll.pf`, `accounting.fixed_assets`, `accounting.budgets`, `accounting.multi_currency`, `bd_compliance.vds`.
 - **Items**: individual screens, reports, print templates, dashboard widgets, actions, field groups — for fine trimming.
+
+#### Module dependencies
+Hard dependencies must be enabled. Optional dependencies are soft references only (no FKs, 06 §1); integration code checks `license.hasModule()` / `hasFeature()` first.
+
+| Module | Hard deps | Optional deps |
+|---|---|---|
+| `core_admin` | — (always on) | — |
+| `reports` | `core_admin` (always on) | — |
+| `accounting` | `core_admin` | — |
+| `real_estate` | `core_admin`, `accounting` | `crm`, `payments_sslcommerz`, `inventory` (construction consumption) |
+| `crm` | `core_admin` | `real_estate` |
+| `inventory` | `core_admin`, `accounting` | `purchase` |
+| `purchase` | `core_admin`, `accounting`, `inventory` | `bd_compliance` |
+| `sales` | `core_admin`, `accounting` | `inventory`, `bd_compliance` |
+| `hr_payroll` | `core_admin`, `accounting` | — |
+| `bd_compliance` | `core_admin`, `accounting` | `purchase`, `sales`, `real_estate`, `hr_payroll` |
+| `payments_sslcommerz` | `core_admin`, `accounting` | `real_estate` |
 
 Every feature in the module manifests declares what it owns:
 ```ts
@@ -95,6 +114,7 @@ features: [{
   owns: {
     entities: ['real_estate.lease', 'real_estate.rent_invoice'],
     fields: { 'real_estate.unit': ['is_rentable', 'monthly_rent'] },
+    fieldGroups: { 'real_estate.unit': ['rental'] },
     menus: ['re.leases', 're.rent_invoices'],
     permissions: ['re.lease.*', 're.rent_invoice.*'],
     reports: ['re.rent_roll', 're.rent_arrears'],
@@ -111,7 +131,8 @@ features: [{
 - Tree with checkboxes, search, "expand all", price total live-updated, and a **"what will be removed"** panel (entities, menus, reports, permissions) for each deselection.
 - **Edition presets**: Starter / Standard / Enterprise, plus starter templates (Apartment Developer, Plot Developer, Rental Manager) as starting selections; then adjust per client.
 - Dependency handling: selecting a feature auto-selects what it depends on (shown); deselecting something others depend on asks to deselect dependents too, or blocks.
-- Selection is saved with the client's subscription → goes into the **signed license** (`modules`, `features`, `disabledItems`) and the **config package**.
+- Selection is saved with the client's subscription → goes into the **signed license** (`modules`, `features`, `disabledItems`, `disabledFeatureData`) and the **config package**.
+- The **license is authoritative**. `features` is a full explicit list of **every** enabled feature (no implicit defaults). A package can never enable anything; the runtime uses license ∩ package.
 
 #### What "deselected" means at runtime
 A deselected module/feature/item is **completely absent**, not just hidden:
@@ -119,9 +140,9 @@ A deselected module/feature/item is **completely absent**, not just hidden:
 |---|---|
 | Module loading | Deselected modules not loaded (no routes, jobs, event handlers) |
 | Metadata | Owned entities/fields/forms/views/menus/reports/templates/widgets removed from effective metadata |
-| RBAC | Owned permissions removed from the catalog → not visible in the client's role editor |
-| API | Routes return 404/`MODULE_NOT_LICENSED`; generic `/e/:entity` refuses owned entities |
-| DB | Tables of deselected modules are not created at first install (migrations run per enabled module) |
+| RBAC | Owned permissions removed from the catalog → not visible in the client's role editor. Exception: in `readonly` data mode the feature's `read`/`export`/`print` permissions stay |
+| API | Routes return 402 `MODULE_NOT_LICENSED`; generic `/e/:entity` refuses owned entities with the same error |
+| DB | Tables of deselected **modules** are not created (migrations run per enabled module). Tables are per module, not per feature: a deselected **feature** inside an enabled module may still have (empty) tables, but is absent from every other layer |
 | UI | Menus, buttons, tabs, dashboard widgets and fields owned by the feature are not rendered |
 | Integrations | Cross-module hooks skip disabled features (e.g. no payroll posting if payroll is off) |
 
@@ -129,10 +150,10 @@ The client cannot re-enable anything: the selection lives in the **signed** lice
 
 #### Changing after delivery
 - **Enable later** (client buys HRM next year): update subscription → new license + package → runtime runs that module's migrations and loads it; role templates for it are offered to the admin.
-- **Disable later**: if the feature already has data, the data is **kept** (never dropped). Choose: *read-only* (view/report/export allowed) or *hidden* (data retained, not shown). Re-enabling restores it.
+- **Disable later**: if the feature already has data, the data is **kept** (never dropped). Choose: *read-only* (view/report/export allowed) or *hidden* (data retained, not shown). Re-enabling restores it. Stored in the license as `disabledFeatureData: { "<moduleKey or featureKey>": "readonly" | "hidden" }`.
 - All changes audited in the control plane with who/when/why.
 
-### 3.5 Reuse
+### 3.4 Reuse
 - "Save as starter template" and "Apply starter template" (merge into draft).
 - Copy configuration from another instance (e.g. staging → production) with diff review.
 

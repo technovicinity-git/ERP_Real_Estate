@@ -11,7 +11,7 @@
 
 ## 2. Authorization model (fully admin-controllable RBAC)
 
-The **client Super Admin** controls access completely from the ERP admin panel: they create roles, tick permissions, set data scope, field access, amount limits and approval rights, and assign them to users. No code or vendor involvement is needed. The vendor only decides **which features exist** in that ERP (see `04-MASTER-CONTROL-PLANE.md §3.4`); RBAC then controls **who can do what** inside those features.
+The **client Super Admin** controls access completely from the ERP admin panel: they create roles, tick permissions, set data scope, field access, amount limits and approval rights, and assign them to users. No code or vendor involvement is needed. The vendor only decides **which features exist** in that ERP (see `04-MASTER-CONTROL-PLANE.md §3.3`); RBAC then controls **who can do what** inside those features.
 
 ```
 Feature selection (vendor, Master ERP, signed license)   → what EXISTS in this ERP
@@ -22,14 +22,15 @@ RBAC (client admin, ERP admin panel)                     → WHO can do WHAT, on
 ### 2.1 Permission catalog (auto-generated)
 - Every module/feature manifest declares its permissions. The runtime builds the **permission catalog** at boot from **enabled features only**. If HRM is deselected, no HRM permissions, menus, screens or reports appear anywhere, including the role editor.
 - Custom entities made in Studio automatically get standard permissions (`x.<entity>.read|create|update|delete|export|print`).
-- Key format: `<module>.<entity>.<action>`, e.g. `re.collection.create`.
+- Key format: `<prefix>.<entity>.<action>`, e.g. `re.collection.create`. `<prefix>` is the module's `permissionPrefix` from its manifest: `core_admin`→`core`, `accounting`→`acc`, `real_estate`→`re`, `crm`→`crm`, `purchase`→`pur`, `inventory`→`inv`, `sales`→`sal`, `hr_payroll`→`hr`, `bd_compliance`→`bd`, `payments_sslcommerz`→`pay`, `reports`→`rpt`, custom entities→`x`; vendor-locked platform keys use `system`. Permission lists for CRM, purchase, inventory, sales, BD compliance and payments are written when their build phase starts.
 - Standard actions: `read, create, update, delete, export, import, print, approve, post, cancel, reopen` + module actions (`re.unit.block`, `re.schedule.reschedule`, `acc.period.lock`, `hr.payroll.run`).
-- Non-entity resources are also permissions: `menu.<key>`, `report.<key>`, `dashboard.<key>`, `print.<template_key>`, `setting.<module>`, `wf.<workflow>.<transition>`.
+- Non-entity resources are also permissions: `menu.<key>`, `form.<key>`, `view.<key>`, `report.<key>`, `dashboard.<key>`, `print.<template_key>`, `setting.<module>`, `wf.<workflow>.<transition>`.
+- **Metadata never references role keys**: forms, views, workflows (transitions and approvers), reports, menus and dashboards reference these permission keys, so client role edits can't break vendor metadata.
 - Catalog entries carry: label EN/BN, group (module → entity), description, `risk: low|medium|high` (high = shown highlighted, e.g. delete, post, cancel, period lock), `supportsScope`, `supportsLimit`.
 
 ### 2.2 Roles
 - Admin can **create, clone, rename, deactivate, delete (if unused)** roles.
-- Vendor ships **role templates** in the config package (Sales Executive, Collection Officer, Accountant, Project Manager, HR Officer, Management, Auditor/Read-only). Clients use them as-is or clone and edit. Package updates never overwrite a client-edited role; new template permissions are offered as "suggested additions".
+- Vendor ships **role templates** in the config package (Sales Executive, Collection Officer, Accountant, Project Manager, HR Officer, Management, Auditor/Read-only) — named bundles of permission keys. Clients use them as-is or clone and edit. Package updates never overwrite a client-edited role; new template permissions are offered as "suggested additions".
 - Built-in `Super Admin` role: all permissions, cannot be edited or deleted; system ensures **at least one active Super Admin** always exists.
 - **Vendor-locked permissions** (few): e.g. `system.license.view_keys`, `system.package.apply`. These can't be granted by clients.
 
@@ -37,13 +38,13 @@ RBAC (client admin, ERP admin panel)                     → WHO can do WHAT, on
 | Setting | Example |
 |---|---|
 | **Allow** (checkbox) | `re.booking.create` ✓ |
-| **Data scope** | `own` / `team` (my subordinates) / `branch` / `project` / `company` / `all` |
+| **Data scope** | `own` / `team` (my subordinates via `users.manager_user_id`) / `branch` / `project` / `company` / `all` |
 | **Conditions** (optional, JSONLogic) | can edit booking only while `status = draft` |
 | **Amount limit** (optional) | approve discount up to 200,000 BDT; cancel collection up to 50,000 BDT; post voucher up to 1,000,000 BDT |
 | **Time window** (optional) | allowed only 9:00–20:00, or only within N days of document date (back-date control) |
 
 ### 2.4 Field-level access (per role, per entity)
-Each field: `hidden` / `read` / `edit`. Example: Sales Executive sees `unit.total_price` but `unit.cost_price` is hidden; only Accounts can edit `collection.deposit_account`. Also **PII masking** (`mask`): NID/phone shown as `*****1234`.
+Each field: `hidden` / `read` / `edit`. Example: Sales Executive sees `unit.total_price` but `unit.cost_price` is hidden; only Accounts can edit `collection.deposit_account`. Also **PII masking** (`mask`): NID/phone shown as `*****1234`. Masking is the **only** PII mechanism (no separate `pii.read` permission); fields with `sensitive: true` default to `mask` for new roles.
 Enforced in the API (unreadable fields stripped, `FIELD_FORBIDDEN` on writes, excluded from exports/reports/prints) and reflected in the UI.
 
 ### 2.5 Users
@@ -91,7 +92,7 @@ In addition to role-level SoD rules (§2.7), record-level checks:
 ## 4. Data protection
 - TLS everywhere (Caddy auto HTTPS on VPS).
 - Secrets (SMTP, SMS, SSLCommerz) encrypted at rest with AES-256-GCM using a key from env/volume (`APP_ENC_KEY`), not in DB.
-- PII (NID, phone) masked in lists for roles without `pii.read`.
+- PII (NID, phone) masked wherever the role's field access is `mask` (§2.4).
 - File downloads via short-lived signed URLs, permission-checked.
 - Backups encrypted (age/gpg) when sent offsite.
 - Data export for client always available (their right).
