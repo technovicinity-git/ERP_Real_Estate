@@ -10,11 +10,11 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | Company context | Header `X-Company-Id` is **authoritative per request** (must be in user's allowed companies; lets browser tabs work in different companies); if absent → user's default company |
 | Locale | `Accept-Language: en|bn` |
 | IDs | UUID strings |
-| Money | strings (`"125000.00"`) to avoid float issues |
-| Dates | `YYYY-MM-DD` for business dates; ISO-8601 UTC for timestamps |
-| Pagination | `?page=1&pageSize=50` (max 200) → `{ data, meta: { page, pageSize, total } }`; cursor pagination for ledgers/audit: `?cursor=` |
+| Money | strings (`"125000.00"`) to avoid float issues; always the currency's scale (2 for BDT); rounding is **half-up** (away from zero on .5). Schemas: `MoneyString` numeric(18,2), `RateString` (18,6), `QuantityString` (18,4) in `@nexus/contracts` |
+| Dates | `YYYY-MM-DD` for business dates (real calendar dates only); ISO-8601 UTC (`…Z`) for timestamps |
+| Pagination | `?page=1&pageSize=50` (default 50, max 200) → `{ data, meta: { page, pageSize, total } }`; cursor pagination for ledgers/audit: `?cursor=&limit=` → `{ data, meta: { nextCursor } }` (`null` on the last page) |
 | Filtering | `?filter=` URL-encoded JSON Filter (see §3) |
-| Sorting | `?sort=-created_at,doc_no` |
+| Sorting | `?sort=-created_at,doc_no` (`-` = descending; max 5 fields, no duplicates) |
 | Field selection | `?fields=id,doc_no,customer.name` |
 | Concurrency | Updates require `version`; mismatch → 409 `VERSION_CONFLICT` |
 | Idempotency | `Idempotency-Key` header on POST actions that post money (collections, payments) |
@@ -26,6 +26,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
   "details": [{ "path": "schedule[2].amount", "code": "too_small", "message": "Must be > 0" }],
   "requestId": "req_01J..." } }
 ```
+`details` is present for field-level errors; `rule` (e.g. `"period_locked"`) only for `BUSINESS_RULE`. Unexpected errors are always returned as `INTERNAL` with a generic message — internals never reach the client. Types: `AppError`, `ErrorResponseSchema` in `@nexus/contracts`.
 | HTTP | Codes |
 |---|---|
 | 400 | `VALIDATION_FAILED`, `BAD_REQUEST` |
@@ -47,7 +48,17 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
   { "or": [ { "field": "size_sft", "op": "gte", "value": 1200 }, { "field": "unit_type", "op": "eq", "value": "duplex" } ] }
 ]}
 ```
-Ops: `eq, ne, gt, gte, lt, lte, in, nin, like, ilike, between, is_null, not_null, contains (multiselect), date_rel ("this_month", "last_7_days")`. Field paths validated against metadata; relational paths (`customer.name`) allowed one level deep in lists.
+Ops and their `value`:
+| Op | Value |
+|---|---|
+| `eq, ne, gt, gte, lt, lte`, `contains` (multiselect) | one scalar (string, number or boolean; money as a string) |
+| `in, nin` | non-empty array of scalars (max 500) |
+| `like, ilike` | non-empty string |
+| `between` | `[from, to]` |
+| `is_null, not_null` | none (omit `value`) |
+| `date_rel` | `today, yesterday, this_week, last_week, this_month, last_month, this_quarter, last_quarter, this_year, last_year, last_7_days, last_30_days, last_90_days` |
+
+Field paths: `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$` — snake_case, relational paths (`customer.name`, `cf.facing`) one level deep. Each node is exactly one of a condition, `{ "and": [...] }` or `{ "or": [...] }` (non-empty; no extra keys). Limits: nesting depth ≤ 5, ≤ 50 conditions, raw JSON ≤ 10,000 characters. Invalid JSON or oversize → 400 `BAD_REQUEST`; invalid filter → 400 `VALIDATION_FAILED` with `details`. `@nexus/contracts` checks syntax (`FilterSchema`, `parseFilterParam`); field existence and read permission are checked against metadata and RBAC by the API.
 
 ## 4. Endpoint groups
 

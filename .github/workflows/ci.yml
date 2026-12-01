@@ -48,6 +48,13 @@ jobs:
       - name: Test
         run: pnpm test
 
+      # Business-date helpers must not depend on the server's time zone (docs/11 §1).
+      # UTC+14 shifts every local-midnight bug onto the wrong day.
+      - name: Test contracts under an extreme time zone
+        run: pnpm --filter @nexus/contracts test
+        env:
+          TZ: Pacific/Kiritimati
+
       - name: Build
         run: pnpm build
 

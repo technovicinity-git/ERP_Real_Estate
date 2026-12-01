@@ -7,8 +7,8 @@
 - Functions small (< 50 lines preferred); services are classes or factory functions with injected deps (`ctx`, repos).
 - No business logic in controllers or React components.
 - Errors: throw typed `AppError(code, message, details)`; global handler maps to HTTP.
-- Money: `decimal.js` via `packages/contracts/money.ts`; never `+` on numbers for money.
-- Dates: `date-fns` + `date-fns-tz`; never `new Date('YYYY-MM-DD')` for business dates (use helpers).
+- Money: `decimal.js` via `packages/contracts/money.ts` (`money()`, `roundMoney()`, `sumMoney()`, `toMoneyString()`); rounding is half-up; never `+` on numbers for money; money functions never accept `number`.
+- Dates: `date-fns` + `@date-fns/tz` via `packages/contracts/dates.ts` (`todayIn()`, `addDays()`, `addMonths()`, `daysBetween()`); business dates stay `'YYYY-MM-DD'` strings; never `new Date('YYYY-MM-DD')` for business dates. (`date-fns-tz` is not used: unmaintained since 2024; `@date-fns/tz` is the official date-fns v4 time-zone package.)
 - Logging: `ctx.log.info({ event: 'collection.created', id }, 'msg')`; never log passwords, tokens, NID.
 
 ## 2. Backend structure per module
@@ -254,7 +254,9 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | Storybook | 10.x | |
 | BullMQ | 6.x | |
 | Pino | 10.x | |
-| decimal.js | 10.6.x | |
+| decimal.js | 10.6.x | private clone in `@nexus/contracts`, half-up |
+| date-fns / @date-fns/tz | 4.4.x / 1.5.x | business-date helpers in `@nexus/contracts` |
+| @vitest/coverage-v8 | 5.1.x | must match Vitest's version |
 | PostgreSQL | 16 (image `postgres:16.16`) | uuidv7 generated in the app |
 | Valkey | 8.1 (image `valkey/valkey:8.1`) | Redis-compatible, BSD licence; BullMQ + cache |
 | Mailpit (dev only) | v1.34.1 (image `axllent/mailpit:v1.34.1`) | local SMTP catcher |
