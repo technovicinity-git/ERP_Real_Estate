@@ -82,7 +82,8 @@ PostgreSQL (Drizzle + raw SQL)
 ```
 
 Cross-cutting:
-- **Context object** (`ctx`) passed through every call: `{ tenantId, companyId, branchIds, user, permissions, locale, tz, requestId, tx }`.
+- **Context object** (`ctx`) passed through every call: `{ tenantId, companyId, branchIds, user, permissions, locale, tz, requestId, log, tx }`. Built per request in `apps/erp-api/src/context.ts`: `requestId`, `locale` (`Accept-Language`), `tz` (Asia/Dhaka), `companyId` (`X-Company-Id`, UUID-checked) and `log` (child logger bound to `requestId`) are filled by the pipeline; `tenantId`, `user`, `permissions`, `branchIds` by auth (P1-02); `tx` by the repository through `withTenant` (P1-05).
+- **Pipeline order** (`createApp`): request id → access log → `/healthz` `/readyz` → ctx → JSON body (1 MB) → `/api/v1` routes (modules register via `registerRoutes`) → JSON 404 → error handler (maps everything to the 07 §2 format; unknown errors → `INTERNAL`, details only in the log).
 - **Domain events** via outbox table → BullMQ → handlers (e.g. `real_estate.collection.received` → accounting posts journal).
 - **Generic entity API** (`/api/v1/e/:entity`) handles CRUD for every metadata-defined entity; modules add **action endpoints** for business operations (`POST /api/v1/real-estate/bookings/:id/confirm`).
 

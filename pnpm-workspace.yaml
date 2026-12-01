@@ -9,3 +9,15 @@ packages:
 engineStrict: true
 # Always write exact versions (no ^/~) when adding dependencies.
 saveExact: true
+
+# Dependency install scripts. pnpm 12 refuses to install (ERR_PNPM_IGNORED_BUILDS) while any
+# script is undecided, so every one is listed. Default to `false`: fewer scripts = smaller
+# supply-chain surface. Approve only what is proven necessary (`pnpm approve-builds <pkg>`).
+#   esbuild      — platform binary comes via optionalDependencies; script only re-checks it
+#   ssh2, cpu-features, protobufjs — optional native/helper bits of testcontainers' Docker
+#                  client; Docker over the local socket/pipe works without them
+allowBuilds:
+  cpu-features: false
+  esbuild: false
+  protobufjs: false
+  ssh2: false

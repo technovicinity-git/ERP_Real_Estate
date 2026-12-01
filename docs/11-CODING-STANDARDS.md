@@ -40,6 +40,7 @@ modules/real-estate/
 - Library packages compile with `tsc -p tsconfig.build.json` to `dist/` and expose `exports` → `dist/index.js` + `.d.ts`; Turborepo builds dependencies first (`^build`).
 - Every package has the scripts `build`, `typecheck`, `lint`, `test`, `clean`; `tsconfig.json` extends the root `tsconfig.base.json`; one shared root `eslint.config.js` and `.prettierrc.json`.
 - Root dev tools only (TypeScript, ESLint, Prettier, Vitest, Turborepo); packages add their own runtime dependencies as tasks need them, always with exact versions.
+- Dependency install scripts are **denied by default** (`allowBuilds` in `pnpm-workspace.yaml`). pnpm 12 refuses to install while any script is undecided, so a new dependency with an install script must be added there — `false` unless the script is proven necessary — or `pnpm install --frozen-lockfile` (CI) fails with `ERR_PNPM_IGNORED_BUILDS`.
 - `test/workspace.test.ts` enforces these conventions, the AGENTS.md §4 layout and the §7 version pins.
 
 ## 3. Frontend architecture (Next.js)
@@ -255,7 +256,9 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | Playwright | 1.65.x | E2E + PDF rendering in `erp-worker` |
 | Storybook | 10.x | |
 | BullMQ | 6.x | |
-| Pino | 10.x | |
+| Pino / pino-http | 10.4.x / 11.0.x | `quietReqLogger`: app log lines bind only `requestId` |
+| supertest | 7.3.x | API tests |
+| tsx | 4.23.x | `pnpm dev` watch mode for Node apps |
 | decimal.js | 10.6.x | private clone in `@nexus/contracts`, half-up |
 | date-fns / @date-fns/tz | 4.4.x / 1.5.x | business-date helpers in `@nexus/contracts` |
 | @vitest/coverage-v8 | 5.1.x | must match Vitest's version |

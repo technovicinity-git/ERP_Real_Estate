@@ -19,6 +19,8 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | Concurrency | Updates require `version`; mismatch → 409 `VERSION_CONFLICT` |
 | Idempotency | `Idempotency-Key` header on POST actions that post money (collections, payments) |
 | Rate limit | 300 req/min/user default; login 10/min/IP |
+| Request id | Every response has `X-Request-Id` (`req_<32 hex>`), also the `requestId` in error bodies and logs. A safe incoming `X-Request-Id` (`^[A-Za-z0-9_-]{8,64}$`, e.g. from the proxy) is reused |
+| Request body | JSON, max 1 MB. Malformed JSON → 400 `BAD_REQUEST` "Malformed JSON body"; too large → 400 `BAD_REQUEST` "Request body too large". Validation paths: body fields plain (`lines[1].amount`), others prefixed (`query.pageSize`, `params.id`) |
 
 ## 2. Error format
 ```json
@@ -181,8 +183,12 @@ GET  /public/pay/:token                    customer payment page (no login)
 ```
 
 ### 4.9 System (internal)
+`/healthz` and `/readyz` are served at the **root** (not under `/api/v1`), never logged in the access log, and don't depend on request headers. Check failure details go to the log, not the response. Checks today: `db`; `valkey` and `license` are added by P1-07 and P3-05.
 ```
-GET /healthz, GET /readyz
+GET /healthz    → 200 {"status":"ok"}  liveness; no dependency checks
+GET /readyz     → 200 {"status":"ready","checks":{"db":"ok"}}
+                  503 {"status":"not_ready","checks":{"db":"fail"}}   any check failed or timed out (2 s)
+                  503 {"status":"not_ready","reason":"shutting_down","checks":{}}  after SIGTERM
 POST /internal/packages/apply      (agent → api, local only, signed)
 POST /internal/license/refresh     (agent → api, local only)
 ```

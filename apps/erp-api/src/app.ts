@@ -1,0 +1,40 @@
+// The Express application (docs/02-ARCHITECTURE.md §3). Pipeline:
+//   request id → access log → /healthz /readyz → ctx → JSON body → /api/v1 → 404 → errors
+import express, { type Express, type Router } from 'express';
+import type { Logger } from 'pino';
+
+import { ctxMiddleware } from './context.js';
+import { healthRouter, type Readiness } from './health.js';
+import { errorHandler, notFound } from './middleware/errors.js';
+import { httpLogger } from './middleware/http-logger.js';
+import { requestId } from './middleware/request-id.js';
+
+export const API_PREFIX = '/api/v1';
+export const JSON_BODY_LIMIT = '1mb';
+
+export interface AppDeps {
+  logger: Logger;
+  readiness: Readiness;
+  /** Mounts routes under /api/v1 — the hook module manifests use (02 §2 `routes`). */
+  registerRoutes?: (router: Router) => void;
+}
+
+export function createApp(deps: AppDeps): Express {
+  const app = express();
+  app.disable('x-powered-by');
+
+  app.use(requestId());
+  app.use(httpLogger(deps.logger));
+  // Health first: probes must not depend on request headers or body parsing.
+  app.use(healthRouter(deps.readiness));
+  app.use(ctxMiddleware());
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
+
+  const api = express.Router();
+  deps.registerRoutes?.(api);
+  app.use(API_PREFIX, api);
+
+  app.use(notFound());
+  app.use(errorHandler());
+  return app;
+}
