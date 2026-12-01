@@ -3,12 +3,25 @@
 ## 1. Environments
 | Env | Purpose |
 |---|---|
-| local | Docker Compose: postgres 16, valkey 8.1, mailpit, minio; apps run with `pnpm dev` |
+| local | Docker Compose (`compose.yaml`): postgres 16, valkey 8.1, mailpit, rustfs (S3); apps run with `pnpm dev` — see §1.1 |
 | ci | Ephemeral DB for tests |
 | staging (vendor) | Control plane staging + demo runtime instances |
 | production control plane | Vendor cloud (e.g. a managed K8s or 2 VMs + managed Postgres) |
 | client VPS | Docker Compose stack installed by installer |
 | SaaS | Same images; one stack per client (simplest, safest) or shared multi-tenant cluster later |
+
+### 1.1 Local development
+`compose.yaml` at the repo root (project `nexus-dev`) runs only backing services; apps run on the host. Settings come from `.env` (copy `.env.example`); every variable has a matching default in `compose.yaml`, so it also starts without `.env`. All ports bind to `127.0.0.1`. Credentials are dev-only.
+
+| Service | Image | Host port(s) | Notes |
+|---|---|---|---|
+| `postgres` | `postgres:16.16` | 5432 | Databases `nexus` (runtime) and `nexus_control` (control plane, created by `infra/dev/postgres/init`) |
+| `valkey` | `valkey/valkey:8.1` | 6379 | Password-protected, AOF persistence; apps connect with `redis://` URLs |
+| `mailpit` | `axllent/mailpit` | 1025 (SMTP), 8025 (UI) | Catches all outgoing email: http://localhost:8025 |
+| `s3` | `rustfs/rustfs` | 9000 (S3), 9001 (console) | S3-compatible storage; console http://localhost:9001. Replaces MinIO, which is discontinued |
+| `s3-init` | `amazon/aws-cli` | — | One-shot (profile `setup`): creates bucket `S3_BUCKET` if missing. Kept out of the default profile because `docker compose up --wait` fails on any exited container, even exit 0 |
+
+Exact image pins: `11-CODING-STANDARDS.md §7`. Commands: `pnpm dev:up` (starts, waits until every service is healthy, then runs `s3-init`), `pnpm dev:ps`, `pnpm dev:logs`, `pnpm dev:down`, `pnpm dev:reset` (**deletes all local data volumes**). `POSTGRES_*` values only apply when the data volume is first created — run `pnpm dev:reset` after changing them. CI runs the same stack (`dev-stack` job) on every PR.
 
 ## 2. Client VPS requirements
 - Ubuntu 22.04/24.04 LTS, 4 vCPU, 8 GB RAM, 100 GB SSD minimum (≈50 users); 8 vCPU/16 GB for 150+ users.

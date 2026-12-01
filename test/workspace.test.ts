@@ -1,13 +1,14 @@
 // Workspace contract tests (P0-01). They keep the monorepo scaffold in sync with the
 // docs that define it: AGENTS.md §4 (repository map) and docs/11-CODING-STANDARDS.md
 // §1 + §7 (standards and pinned toolchain versions).
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
-const ROOT = resolve(import.meta.dirname, '..');
+import { pinsFromDocs, readJson, readText, ROOT, satisfiesPin } from './helpers.js';
+
 const GROUPS = ['apps', 'packages', 'modules'] as const;
 type Group = (typeof GROUPS)[number];
 
@@ -20,9 +21,6 @@ type PackageJson = {
   scripts?: Record<string, string>;
   devDependencies?: Record<string, string>;
 };
-
-const readText = (rel: string): string => readFileSync(join(ROOT, rel), 'utf8');
-const readJson = <T>(rel: string): T => JSON.parse(readText(rel)) as T;
 
 /** Folders listed under apps/, packages/ and modules/ in the AGENTS.md §4 code block. */
 function repoMapFromAgents(): Record<Group, string[]> {
@@ -55,26 +53,6 @@ function packagesOnDisk(group: Group): string[] {
   return readdirSync(dir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && existsSync(join(dir, d.name, 'package.json')))
     .map((d) => d.name);
-}
-
-/** Version pins from the docs/11 §7 table, keyed by the "Tool" column. */
-function pinsFromDocs(): Map<string, string> {
-  const section =
-    readText('docs/11-CODING-STANDARDS.md').split('## 7. Toolchain versions')[1] ?? '';
-  const pins = new Map<string, string>();
-  for (const line of section.split('\n')) {
-    const cells = line.split('|').map((c) => c.trim());
-    if (cells.length >= 4 && cells[1] && cells[2] && !cells[1].startsWith('---')) {
-      pins.set(cells[1], cells[2]);
-    }
-  }
-  return pins;
-}
-
-/** "6.0.x" matches 6.0.3; "12.25.1" matches only itself; "10.x" matches 10.16.0. */
-function satisfiesPin(version: string, pin: string): boolean {
-  const wanted = pin.split(' ')[0] ?? '';
-  return wanted.endsWith('.x') ? version.startsWith(wanted.slice(0, -1)) : version === wanted;
 }
 
 describe('repository layout (AGENTS.md §4)', () => {

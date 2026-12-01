@@ -14,7 +14,35 @@ Metadata-driven, licensable ERP for real estate companies. Monorepo with the ven
 | Node | 24.23.0 (see `.nvmrc`; e.g. `nvm install 24.23.0`)     |
 | pnpm | 12.25.1 (`corepack enable` or `npm i -g pnpm@12.25.1`) |
 
+| Docker | Docker Desktop / Engine 24+ with Compose v2 (local services only) |
+
 All pinned versions: [`docs/11-CODING-STANDARDS.md §7`](docs/11-CODING-STANDARDS.md).
+
+## Local development
+
+Backing services run in Docker; the apps run on your machine.
+
+```sh
+cp .env.example .env  # optional — compose.yaml has the same defaults
+pnpm install
+pnpm dev:up           # start Postgres, Valkey, Mailpit, RustFS; waits until all are healthy
+pnpm dev:ps           # status
+pnpm dev:logs         # follow logs
+pnpm dev:down         # stop (data is kept)
+pnpm dev:reset        # stop AND delete all local data volumes
+```
+
+| Service       | Address                                                                            |
+| ------------- | ---------------------------------------------------------------------------------- |
+| PostgreSQL 16 | `localhost:5432` — databases `nexus` (runtime) and `nexus_control` (control plane) |
+| Valkey 8.1    | `localhost:6379` (Redis protocol, password in `.env`)                              |
+| Mailpit       | SMTP `localhost:1025`, inbox UI http://localhost:8025                              |
+| RustFS (S3)   | API http://localhost:9000, console http://localhost:9001, bucket `nexus-files`     |
+
+Credentials are in `.env.example` and are for local development only. If a port is
+taken, change it in `.env` (e.g. `POSTGRES_PORT=5433`) and also in the matching connection
+URL in section 2 of `.env` (e.g. `DATABASE_URL`).
+Details: [`docs/10-DEPLOYMENT-DEVOPS.md §1.1`](docs/10-DEPLOYMENT-DEVOPS.md).
 
 ## Commands
 

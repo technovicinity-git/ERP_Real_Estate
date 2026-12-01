@@ -10,7 +10,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | ID | Task | Size | Read | Acceptance criteria |
 |---|---|---|---|---|
 | P0-01 | Monorepo scaffold: pnpm, Turborepo, TS configs, ESLint/Prettier, Vitest, folders per AGENTS.md §4; versions pinned per 11 §7 (`.nvmrc`, `engines`, `packageManager`) | S | AGENTS, 11 §7 | `pnpm build/lint/test` run across empty packages; CI workflow runs on PR |
-| P0-02 | Local dev compose: Postgres 16, Valkey 8.1, Mailpit, MinIO; `.env.example` | S | 10 | `docker compose up` healthy; README dev section |
+| P0-02 | Local dev compose: Postgres 16, Valkey 8.1, Mailpit, RustFS (S3; MinIO is discontinued); `.env.example` | S | 10 §1.1 | `docker compose up` healthy; README dev section |
 | P0-03 | `packages/contracts`: money (decimal.js), dates, AppError, pagination, Filter schema | S | 07 §1–3, 11 | Unit tests for money rounding, Filter parse/validation |
 | P0-04 | `packages/db`: Drizzle setup, standard columns helper, uuidv7, migration runner, RLS helper `withTenant(ctx, fn)` | M | 06 §1–2 | Migration creates core tables; test proves RLS blocks cross-tenant read |
 | P0-05 | erp-api skeleton: Express, pino, requestId, error handler, zod validation middleware, `/healthz` `/readyz`, ctx builder | M | 02 §3, 07 | API tests for error format & health |

@@ -257,4 +257,8 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | decimal.js | 10.6.x | |
 | PostgreSQL | 16 (image `postgres:16.16`) | uuidv7 generated in the app |
 | Valkey | 8.1 (image `valkey/valkey:8.1`) | Redis-compatible, BSD licence; BullMQ + cache |
+| Mailpit (dev only) | v1.34.1 (image `axllent/mailpit:v1.34.1`) | local SMTP catcher |
+| RustFS (dev only) | 1.0.7 (image `rustfs/rustfs:1.0.7`) | local S3-compatible storage; replaces MinIO (discontinued 2025) |
+| AWS CLI (dev only) | 2.43.0 (image `amazon/aws-cli:2.43.0`) | creates the local bucket |
+| yaml | 2.9.x | parses `compose.yaml` in contract tests |
 | Docker Engine / Compose (client VPS) | 24+ / v2+ | |
