@@ -1,0 +1,188 @@
+# 07 — API Specification (ERP Runtime)
+
+Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contracts` and exported as OpenAPI 3.1 (via `zod-to-openapi`) at `/api/v1/openapi.json` (admin-only in production).
+
+## 1. Conventions
+| Topic | Rule |
+|---|---|
+| Auth | Session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`) for web; `Authorization: Bearer <api_key>` for integrations |
+| CSRF | Double-submit token header `X-CSRF-Token` for cookie auth |
+| Company context | Header `X-Company-Id` (must be in user's allowed companies); default = user default |
+| Locale | `Accept-Language: en|bn` |
+| IDs | UUID strings |
+| Money | strings (`"125000.00"`) to avoid float issues |
+| Dates | `YYYY-MM-DD` for business dates; ISO-8601 UTC for timestamps |
+| Pagination | `?page=1&pageSize=50` (max 200) → `{ data, meta: { page, pageSize, total } }`; cursor pagination for ledgers/audit: `?cursor=` |
+| Filtering | `?filter=` URL-encoded JSON Filter (see §3) |
+| Sorting | `?sort=-created_at,doc_no` |
+| Field selection | `?fields=id,doc_no,customer.name` |
+| Concurrency | Updates require `version`; mismatch → 409 `VERSION_CONFLICT` |
+| Idempotency | `Idempotency-Key` header on POST actions that post money (collections, payments) |
+| Rate limit | 300 req/min/user default; login 10/min/IP |
+
+## 2. Error format
+```json
+{ "error": { "code": "VALIDATION_FAILED", "message": "Some fields are invalid",
+  "details": [{ "path": "schedule[2].amount", "code": "too_small", "message": "Must be > 0" }],
+  "requestId": "req_01J..." } }
+```
+| HTTP | Codes |
+|---|---|
+| 400 | `VALIDATION_FAILED`, `BAD_REQUEST` |
+| 401 | `UNAUTHENTICATED`, `SESSION_EXPIRED` |
+| 402 | `LICENSE_READONLY`, `MODULE_NOT_LICENSED`, `LIMIT_REACHED` |
+| 403 | `FORBIDDEN`, `FIELD_FORBIDDEN` |
+| 404 | `NOT_FOUND` |
+| 409 | `VERSION_CONFLICT`, `DUPLICATE`, `INVALID_STATE` (workflow), `UNIT_NOT_AVAILABLE` |
+| 422 | `BUSINESS_RULE` (with `rule` key, e.g. `period_locked`) |
+| 429 | `RATE_LIMITED` |
+| 500 | `INTERNAL` |
+
+## 3. Filter language
+```json
+{ "and": [
+  { "field": "status", "op": "in", "value": ["available","held"] },
+  { "field": "project_id", "op": "eq", "value": "..." },
+  { "field": "cf.facing", "op": "eq", "value": "south" },
+  { "or": [ { "field": "size_sft", "op": "gte", "value": 1200 }, { "field": "unit_type", "op": "eq", "value": "duplex" } ] }
+]}
+```
+Ops: `eq, ne, gt, gte, lt, lte, in, nin, like, ilike, between, is_null, not_null, contains (multiselect), date_rel ("this_month", "last_7_days")`. Field paths validated against metadata; relational paths (`customer.name`) allowed one level deep in lists.
+
+## 4. Endpoint groups
+
+### 4.1 Auth & session
+```
+POST /auth/login                 {username, password} → {user, mfaRequired?}
+POST /auth/mfa/verify            {code}
+POST /auth/logout
+POST /auth/password/change
+POST /auth/password/forgot       (email/SMS OTP)
+POST /auth/password/reset
+GET  /auth/me                    → user, roles, companies, permissions, locale
+POST /auth/switch-company        {companyId}
+```
+
+### 4.2 Metadata
+```
+GET /meta/bootstrap              → menus, entities summary, translations hash, feature flags, license status (ETag)
+GET /meta/entities/:key          → effective EntityDefinition (filtered by user's field permissions)
+GET /meta/forms/:entity?mode=edit&recordId=   → resolved form for user/record
+GET /meta/views/:entity          → available views (+ user's saved views)
+GET /meta/translations/:locale
+POST/PUT/DELETE /meta/user-views/:id      (personal views only)
+```
+
+### 4.3 Generic entity CRUD (all metadata entities)
+```
+GET    /e/:entity                 list (filter/sort/page/fields)
+GET    /e/:entity/:id             read (with children: ?include=lines,attachments)
+POST   /e/:entity                 create (draft for transactional docs)
+PATCH  /e/:entity/:id             update {version, ...changes}
+DELETE /e/:entity/:id             soft delete (if allowed by workflow state)
+POST   /e/:entity/:id/restore
+POST   /e/:entity/:id/transition  {transition, comment?}  → workflow
+GET    /e/:entity/:id/history     audit + workflow history
+GET    /e/:entity/:id/attachments / POST (multipart)
+POST   /e/:entity/:id/comments
+GET    /e/:entity/lookup?q=       → [{id, title, subtitle}] for lookup fields
+POST   /e/:entity/import          (XLSX/CSV, async job) → jobId
+GET    /e/:entity/export?format=xlsx&filter=  (async if > 5k rows)
+POST   /e/:entity/bulk            {action, ids[]}
+```
+Module services can register **hooks** for generic CRUD on their entities (beforeCreate, validate, afterCreate...), so module rules apply even through the generic API.
+
+### 4.4 Workflow & approvals
+```
+GET  /approvals?status=pending
+POST /approvals/:id/approve      {comment}
+POST /approvals/:id/reject       {comment}
+POST /approvals/delegations      {toUserId, from, to}
+```
+
+### 4.5 Print & reports
+```
+GET  /print/templates?entity=
+POST /print                      {template, entity, recordId, locale} → {jobId} or PDF stream if fast
+GET  /reports                    list available
+POST /reports/:key/run           {params, format: json|xlsx|pdf|csv} → data or jobId
+POST /reports/:key/schedule      {cron, params, recipients}
+GET  /dashboards/:key            → widget data
+GET  /jobs/:id                   → {status, progress, resultFileId, error}
+GET  /files/:id                  (signed, permission-checked download)
+```
+
+### 4.6 Admin (client super admin)
+```
+/admin/users, /admin/companies, /admin/branches,
+# Access control (see 09 §2)
+GET    /admin/rbac/catalog                         permission tree (enabled features only)
+GET|POST /admin/rbac/roles                         list / create (optionally {cloneFrom})
+GET|PATCH|DELETE /admin/rbac/roles/:id             incl. permissions[], fieldAccess[], resources
+GET    /admin/rbac/roles/:id/compare/:otherId
+POST   /admin/rbac/roles/import  |  GET /admin/rbac/roles/export
+PUT    /admin/users/:id/roles                      [{roleId, companyId?}]
+PUT    /admin/users/:id/assignments                projects/branches/warehouses/departments
+POST|DELETE /admin/users/:id/overrides             allow/deny with expiry
+POST   /admin/delegations
+GET    /admin/users/:id/effective-permissions      with "granted by" explanation
+POST   /admin/users/:id/view-as                    read-only simulation session (audited)
+GET|POST|PATCH /admin/rbac/sod-rules
+GET    /admin/rbac/history
+GET    /admin/features                             enabled features & data modes (read-only for client)
+/admin/number-series (view; edit only if feature flag), /admin/settings,
+/admin/audit-log, /admin/license (status, limits, last heartbeat),
+/admin/system (version, package version, backups status, check-updates)
+/admin/integrations/sms, /admin/integrations/email, /admin/integrations/sslcommerz
+```
+
+### 4.7 Module action endpoints (examples; full list in module docs)
+```
+# Real estate
+GET  /real-estate/projects/:id/availability          unit grid with status
+POST /real-estate/units/:id/hold                     {customerId, hours}
+POST /real-estate/bookings                           create booking from hold
+POST /real-estate/bookings/:id/convert-to-sale
+POST /real-estate/sales/:id/schedule/generate        {planId|custom}
+POST /real-estate/sales/:id/schedule/reschedule
+POST /real-estate/collections                        (Idempotency-Key)
+POST /real-estate/collections/:id/cancel             (reversal)
+POST /real-estate/sales/:id/cancel                   {refundPolicy, deductions}
+POST /real-estate/sales/:id/transfer                 {newApplicants, fee}
+POST /real-estate/sales/:id/handover
+GET  /real-estate/sales/:id/statement
+POST /real-estate/payment-links                      SSLCommerz link for dues
+
+# Accounting
+POST /accounting/vouchers/:id/post
+POST /accounting/vouchers/:id/reverse
+GET  /accounting/ledger?accountId=&from=&to=
+GET  /accounting/trial-balance?asOf=
+POST /accounting/periods/:id/lock
+POST /accounting/bank-reconciliations
+```
+
+### 4.8 Webhooks / public endpoints
+```
+POST /public/payments/sslcommerz/ipn       (IPN; validate with SSLCommerz validation API; idempotent)
+GET  /public/payments/sslcommerz/success|fail|cancel  (redirect handlers)
+GET  /public/pay/:token                    customer payment page (no login)
+```
+
+### 4.9 System (internal)
+```
+GET /healthz, GET /readyz
+POST /internal/packages/apply      (agent → api, local only, signed)
+POST /internal/license/refresh     (agent → api, local only)
+```
+
+## 5. Control Plane API (vendor)
+Separate app (`control-api`), base `/cp/v1`, vendor auth with MFA.
+```
+/clients, /instances, /modules, /subscriptions, /licenses (issue/revoke/renew),
+/studio/:instanceId/draft (GET/PUT), /studio/:instanceId/validate, /studio/:instanceId/publish,
+/packages/:instanceId, /releases, /plugins, /monitoring/heartbeats
+# Public endpoints used by client agents:
+POST /v1/activate, POST /v1/heartbeat, GET /v1/packages/:instanceId/:version,
+GET /v1/releases/:channel/latest
+```

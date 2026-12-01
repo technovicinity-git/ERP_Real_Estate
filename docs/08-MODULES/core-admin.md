@@ -1,0 +1,21 @@
+# Module: Core / Admin (`core_admin`)
+
+Always installed. Provides platform screens to client super admins.
+
+## Features
+- **Companies & branches**: legal info, logos, letterheads, BIN/TIN, base currency, fiscal year start.
+- **Users**: create/deactivate (counts against license named-user limit), reset password, force MFA, company/branch access, project access (for real estate scoping), link to employee.
+- **Access Control (full RBAC)**: client admin creates/clones/edits roles, permission matrix with data scope, amount limits and conditions, field-level access (hidden/read/edit/mask), menu/report/dashboard/print access, workflow approval rights, per-company role assignment, user overrides and delegation, effective-permission viewer, "view as user", SoD rules, change history. Vendor role templates are starting points only. Full spec: `09-SECURITY-RBAC.md §2`.
+- **Features page (read-only)**: shows which modules/features are enabled in this ERP (from the signed license).
+- **Settings**: per module settings exposed as typed forms (schema from metadata `Setting` definitions); some settings locked to vendor (Studio only).
+- **Master data**: parties, currencies & rates, UoM, tax codes, payment terms, cost centers, BD geography.
+- **Number series**: view; edit if flag enabled.
+- **Integrations**: SMS gateway (provider adapter: generic HTTP, SSL Wireless, BulkSMSBD...), SMTP, SSLCommerz credentials (store encrypted).
+- **Audit log viewer**: filter by user, entity, action, date; before/after diff.
+- **System page**: runtime version, package version, license status/limits/expiry, last heartbeat, backups status, "check for updates", maintenance mode.
+- **Imports**: XLSX/CSV import wizard for any entity (template download, column mapping, validation preview, error file).
+- **Notifications center**, **approval inbox**, **global search** (Postgres full-text across title/search fields of entities user can read).
+- **User preferences**: language EN/BN, theme, saved views, dashboard default.
+
+## Permissions
+`core.user.*`, `core.role.read|create|update|delete|assign`, `core.rbac.override`, `core.rbac.view_as`, `core.rbac.sod`, `core.company.*`, `core.settings.*`, `core.audit.read`, `core.import.*`, `core.system.read|update`.

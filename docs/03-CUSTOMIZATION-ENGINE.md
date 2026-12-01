@@ -1,0 +1,303 @@
+# 03 — Customization Engine (Metadata System)
+
+This is the heart of the product. Build it **before** business modules, and build every module on top of it.
+
+## 1. Principle
+> Code defines **capabilities**. Metadata defines **what each client sees and how it behaves**.
+
+```
+Base metadata (module manifests, in code, versioned with runtime)
+        +
+Overlay metadata (client config package, from Studio)
+        =
+Effective metadata (merged, validated, cached)  → drives API + UI
+```
+
+Overlays can **add** (fields, sections, entities, workflows) and **modify** (labels, order, required, hidden, defaults). They can **not** delete base fields that business logic depends on (marked `system: true`); they can only hide them.
+
+## 2. Metadata object types
+
+| Type | Key example | Purpose |
+|---|---|---|
+| `Entity` | `real_estate.unit` | Table-backed business object |
+| `Field` | `unit.facing` | Column (base) or custom field (cf) |
+| `Form` | `unit.default` | Layout of create/edit/view |
+| `View` | `unit.list.available` | List/grid/kanban configuration |
+| `Workflow` | `booking.approval` | States, transitions, approvals |
+| `Automation` | `sale.on_create.sms` | Event → condition → actions |
+| `NumberSeries` | `money_receipt` | Document numbering |
+| `PrintTemplate` | `money_receipt.default` | HTML document template |
+| `Report` | `collection.monthly` | Query definition |
+| `Dashboard` | `mgmt.home` | Widgets per role |
+| `Menu` | `main` | Navigation tree |
+| `NotificationTemplate` | `installment_due_sms` | SMS/email text |
+| `FeatureFlag` | `real_estate.rental` | Toggle sub-features |
+| `Setting` | `real_estate.late_fee_policy` | Typed module settings values |
+| `Translation` | `bn.unit.facing` | Label overrides |
+| `Role` (template) | `collection_officer` | Default roles + permissions |
+
+All are JSON documents validated by Zod schemas in `packages/core-metadata`.
+
+## 3. Entity definition
+
+```ts
+type EntityDefinition = {
+  key: string;                 // "real_estate.unit"
+  module: string;              // "real_estate"
+  table: string;               // "re_units" (base) or "x_site_visit" (custom)
+  label: I18nText;             // { en: "Unit", bn: "ইউনিট" }
+  labelPlural: I18nText;
+  scope: 'tenant' | 'company'; // company-scoped adds company_id
+  kind: 'master' | 'transaction' | 'child' | 'setting';
+  titleField: string;          // shown in lookups
+  searchFields: string[];
+  fields: FieldDefinition[];
+  children?: { key: string; entity: string; parentField: string }[];
+  isCustom: boolean;           // created in Studio
+  system?: boolean;            // cannot be hidden entirely
+  numberSeries?: string;       // auto-number field
+  workflow?: string;           // default workflow key
+  auditLevel: 'none' | 'changes' | 'full';
+  permissionsKey: string;      // "real_estate.unit"
+  hooks?: string[];            // registered server hooks by key (code)
+};
+```
+
+## 4. Field definition
+
+```ts
+type FieldType =
+  | 'text' | 'textarea' | 'richtext' | 'email' | 'phone' | 'url'
+  | 'int' | 'decimal' | 'money' | 'percent'
+  | 'date' | 'datetime' | 'time'
+  | 'boolean' | 'select' | 'multiselect'
+  | 'lookup'        // FK to another entity
+  | 'multilookup'
+  | 'file' | 'image' | 'files'
+  | 'formula'       // computed, read-only (expression)
+  | 'rollup'        // aggregate from children (sum/count/min/max)
+  | 'table'         // child table (another entity, kind=child)
+  | 'json' | 'geo' | 'nid' | 'signature';
+
+type FieldDefinition = {
+  key: string;                    // snake_case
+  type: FieldType;
+  label: I18nText;
+  help?: I18nText;
+  storage: 'column' | 'cf';       // base fields = column; custom = cf (jsonb)
+  system?: boolean;               // used by code; cannot be removed
+  required?: boolean | Expr;      // can be conditional
+  readOnly?: boolean | Expr;
+  hidden?: boolean | Expr;
+  default?: unknown | Expr;
+  unique?: boolean;               // enforced via unique index (column or expression index on cf)
+  indexed?: boolean;              // cf: creates expression index / generated column
+  options?: { value: string; label: I18nText; color?: string }[]; // select
+  optionsSource?: { entity: string; filter?: Filter };           // dynamic select
+  lookup?: { entity: string; filter?: Filter; displayField?: string };
+  validation?: {
+    min?: number; max?: number; minLength?: number; maxLength?: number;
+    pattern?: string; custom?: Expr; message?: I18nText;
+  };
+  formula?: Expr;                 // for formula
+  rollup?: { child: string; field: string; op: 'sum'|'count'|'min'|'max'|'avg' };
+  precision?: number; currencyField?: string;
+  defaultAccess?: 'hidden'|'read'|'edit'; // default for new roles; actual per-role field access is set by client admin (09 §2.4)
+  sensitive?: boolean;            // PII → masking option offered in role editor
+  feature?: string;               // owning feature key; field disappears if feature deselected (04 §3.4)
+  tracking?: boolean;             // show in change history
+};
+```
+
+### 4.1 Expressions (`Expr`)
+A safe, sandboxed expression language — **never `eval`**. Use a small parser (e.g. `expr-eval` style or JSONLogic). Decision: **JSONLogic** (portable, same evaluation on server and browser, easy to build visually in Studio).
+
+```json
+{ "required": { "==": [{ "var": "payment_mode" }, "cheque"] } }
+{ "formula": { "*": [{ "var": "area_sft" }, { "var": "rate_per_sft" }] } }
+```
+
+Available vars: current record fields, `parent.*`, `user.*`, `company.*`, `today`, `settings.*`. Custom operators: `round`, `daysBetween`, `addMonths`, `lookup`, `sum` (child table).
+
+**Server is authoritative**: all expressions are re-evaluated on the server at save; client-side evaluation is for UX only.
+
+## 5. Storage strategy
+
+| Case | Storage |
+|---|---|
+| Base field | Real column (Drizzle schema in module) |
+| Custom field on base entity | `cf jsonb` column, key = field key |
+| Custom field needing filter/sort performance | `cf` + `indexed: true` → runtime creates expression index `CREATE INDEX ... ((cf->>'key'))`; for numeric/date uses typed expression |
+| Custom field `unique` | Unique expression index scoped by tenant/company |
+| Custom entity | Real table `x_<key>` created by runtime DDL generator, standard columns + typed columns for its fields |
+| Custom child table | Real table `x_<key>` with `parent_id` |
+| Files | `files` table + object storage; field stores file id(s) |
+
+### 5.1 DDL generator rules (custom entities)
+- Runs only during **package install** in a transaction, with advisory lock.
+- Only **additive** changes automatically: create table, add column, add index.
+- Type change / delete column → field is **archived** (column renamed `zz_<key>_<ts>`) not dropped; data kept.
+- Every generated DDL statement is recorded in `meta_ddl_log`.
+- Identifier whitelist: `^[a-z][a-z0-9_]{1,40}$`, prefix `x_` enforced. Never interpolate unvalidated strings into SQL.
+
+## 6. Forms
+
+```ts
+type FormDefinition = {
+  key: string; entity: string;
+  mode: ('create'|'edit'|'view')[];
+  layout: {
+    tabs: {
+      key: string; label: I18nText; visibleIf?: Expr;
+      sections: {
+        key: string; label?: I18nText; columns: 1|2|3|4; collapsible?: boolean;
+        visibleIf?: Expr;
+        items: (
+          | { field: string; colSpan?: number; overrides?: Partial<FieldDefinition> }
+          | { component: string; props?: object }   // registered coded widget
+          | { childTable: string; columns: string[]; editable: boolean }
+          | { html: I18nText }                        // static note
+        )[];
+      }[];
+    }[];
+  };
+  actions?: { key: string; label: I18nText; action: string; visibleIf?: Expr; confirm?: I18nText }[];
+  roles?: string[];        // which roles use this form (else default)
+};
+```
+
+- Multiple forms per entity; selection by role or by record condition (e.g. different form for `unit_type = plot`).
+- **Registered components** let coded widgets live inside metadata layouts (e.g. `re.InstallmentScheduleGrid`, `re.UnitPicker`, `acc.VoucherLines`). Components get `{ record, metadata, ctx }` props.
+
+## 7. Views (lists)
+```ts
+type ViewDefinition = {
+  key: string; entity: string; type: 'table'|'kanban'|'calendar'|'tree'|'grid-map';
+  columns: { field: string; width?: number; aggregate?: 'sum'|'count'|'avg' }[];
+  filters: Filter;            // default filter
+  quickFilters: string[];     // fields shown as filter chips
+  sort: { field: string; dir: 'asc'|'desc' }[];
+  groupBy?: string; kanbanField?: string;
+  rowActions?: string[]; bulkActions?: string[];
+  roles?: string[];
+};
+```
+Users can save **personal views** (stored per user in runtime, not in package) — this is the only "customization" clients do themselves; it does not change structure.
+
+## 8. Workflows & approvals
+
+```ts
+type WorkflowDefinition = {
+  key: string; entity: string; stateField: string; // e.g. "status"
+  states: { key: string; label: I18nText; color: string; editable: boolean; final?: boolean }[];
+  initial: string;
+  transitions: {
+    key: string; from: string[]; to: string; label: I18nText;
+    allowedRoles?: string[];
+    condition?: Expr;
+    requireComment?: boolean;
+    approval?: {
+      steps: {
+        name: I18nText;
+        approvers: { type: 'role'|'user'|'field'|'manager_of'; value: string }[];
+        rule: 'any'|'all';
+        condition?: Expr;           // e.g. amount > 500000 → extra step
+        slaHours?: number; escalateTo?: { type: 'role'; value: string };
+      }[];
+    };
+    effects?: Action[];             // run after success (see automation)
+    serviceHook?: string;           // coded business action, e.g. "real_estate.booking.confirm"
+  }[];
+};
+```
+
+- `serviceHook` connects metadata workflow to coded logic (e.g. confirming a booking locks the unit, generates schedule, posts accounting). Hooks are registered by modules; Studio only picks from the list.
+- Approval inbox: `/approvals` shows pending items for the user; email/in-app notifications; delegation while on leave.
+
+## 9. Automations
+```ts
+type Automation = {
+  key: string; enabled: boolean;
+  trigger:
+    | { type: 'record'; entity: string; on: 'create'|'update'|'delete'|'transition'; transition?: string; fieldsChanged?: string[] }
+    | { type: 'schedule'; cron: string; entity: string; filter: Filter }   // e.g. daily due reminders
+    | { type: 'event'; event: string };                                    // domain event
+  condition?: Expr;
+  actions: Action[];
+};
+type Action =
+  | { type: 'set_field'; field: string; value: Expr }
+  | { type: 'create_record'; entity: string; values: Record<string, Expr> }
+  | { type: 'send_email'; template: string; to: Expr }
+  | { type: 'send_sms'; template: string; to: Expr }
+  | { type: 'notify'; users: Expr; message: I18nText }
+  | { type: 'webhook'; url: string; secretRef: string; payload: Expr }
+  | { type: 'run_hook'; hook: string; params?: object };
+```
+Run async via BullMQ with retry; logged in `automation_runs`. Loop protection: max depth 3.
+
+## 10. Number series
+Format tokens: `{PREFIX}`, `{CO}` company code, `{BR}` branch code, `{PRJ}` project code, `{FY}` fiscal year, `{YYYY}`, `{YY}`, `{MM}`, `{#####}` padded counter. Reset policy: never / yearly / fiscal-yearly / monthly. Counters in `number_series_counters` incremented with `SELECT ... FOR UPDATE` inside the document transaction (gap-free for posted docs; drafts get temporary number `DRAFT-xxxx`).
+
+## 11. Print templates
+- Handlebars HTML + CSS (A4/Letter/custom, margins, header/footer, page numbers).
+- Helpers: `money`, `amountInWords` (EN + BN "টাকা ... মাত্র"), `date`, `bnDigits`, `qr`, `barcode`, `t` (translate), `ifEq`, `each`.
+- Assets: company logo, letterhead, signatures (file ids).
+- Rendering: worker uses headless Chromium (Playwright) → PDF; cache by `(template version, record version)`.
+- Studio has live preview against sample data.
+- Templates are sandboxed: no JS execution in templates; CSP disallows scripts.
+
+## 12. Reports
+```ts
+type ReportDefinition = {
+  key: string; label: I18nText; category: string;
+  source: { entity: string; joins?: { path: string; type: 'inner'|'left' }[] } | { sqlView: string };
+  columns: { expr: string; label: I18nText; format?: string; aggregate?: string }[];
+  filters: { field: string; op: string; param?: string; required?: boolean }[];
+  params: { key: string; type: FieldType; label: I18nText; default?: unknown }[];
+  groupBy?: string[]; orderBy?: { expr: string; dir: 'asc'|'desc' }[];
+  chart?: { type: 'bar'|'line'|'pie'; x: string; y: string[] };
+  roles: string[];
+};
+```
+- The report engine compiles definitions into **parameterized SQL** through a whitelisted query builder (entity/field paths resolved from metadata only; no free SQL from Studio).
+- `sqlView` reports: vendor-written SQL views shipped in modules (complex financial statements).
+- Exports: XLSX, CSV, PDF. Scheduled reports via email.
+- RBAC row filters always applied.
+
+## 13. Merge algorithm (base + overlay)
+1. Load base manifests for installed + licensed modules.
+2. Apply overlay operations in order: `add`, `patch` (deep merge by key), `hide`, `reorder`.
+3. Overlays referencing unlicensed modules are ignored (and reported).
+4. Validate: unique keys, referenced fields exist, system fields not removed, expression vars resolvable, lookups point to existing entities, workflows have reachable states.
+5. Compute hash → `effective_metadata_version`.
+6. Cache in Redis (`meta:{tenant}:{hash}`) and in-process LRU; web gets ETag.
+
+Overlay JSON shape:
+```json
+{
+  "packageVersion": 12,
+  "requiresRuntime": ">=1.2.0 <2.0.0",
+  "operations": [
+    { "op": "addField", "entity": "real_estate.customer", "field": { "key": "nid_verified", "type": "boolean", "storage": "cf", "label": {"en":"NID Verified","bn":"এনআইডি যাচাইকৃত"} } },
+    { "op": "patchField", "entity": "real_estate.unit", "field": "facing", "patch": { "required": true } },
+    { "op": "hideField", "entity": "real_estate.unit", "field": "view_type" },
+    { "op": "putForm", "form": { "...": "..." } },
+    { "op": "putWorkflow", "workflow": { "...": "..." } },
+    { "op": "addEntity", "entity": { "...": "..." } }
+  ]
+}
+```
+
+## 14. Plugins (the remaining 10–20%)
+- Plugin = signed JS bundle built from `plugins/<client>/<name>` using `packages/plugin-sdk`.
+- Can register: service hooks, workflow hooks, automation actions, form components (React, loaded as remote module), API routes under `/api/v1/plugins/<name>`, report data sources, payment gateway adapters.
+- Runs in-process with a restricted context API (no direct DB handle; uses repository API with ctx). Plugins declare required permissions in manifest.
+- Signed by vendor key; runtime refuses unsigned plugins.
+- Rule: if two clients need the same plugin, promote it to a core feature with a feature flag.
+
+## 15. Testing the engine
+- Snapshot tests for merge results.
+- Property tests for expression evaluator (server vs browser parity).
+- DDL generator tests on a temp DB (create, add column, archive).
+- Contract test: every module's base metadata validates.

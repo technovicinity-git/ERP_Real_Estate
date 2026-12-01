@@ -1,0 +1,135 @@
+# 02 — System Architecture
+
+## 1. Big picture
+
+```
+                        VENDOR CLOUD (you)
+┌──────────────────────────────────────────────────────────────┐
+│  control-web (Next.js)  ──►  control-api (Express)           │
+│   • Client registry          • Module catalog                 │
+│   • Studio (customize)       • Package builder + signer       │
+│   • Releases                 • License server (sign/verify)   │
+│   • Monitoring               • Release/update server          │
+│                              • Telemetry/heartbeat intake     │
+│                 PostgreSQL (control)  +  Object storage       │
+└───────────────▲───────────────────────────▲──────────────────┘
+                │ HTTPS (mTLS optional)     │
+     heartbeat, license refresh,       pull signed releases
+     package download                  (Docker images) + packages
+                │                           │
+┌───────────────┴───────────────────────────┴──────────────────┐
+│               CLIENT VPS  (or SaaS cluster)                   │
+│  Caddy/Nginx (TLS) ─► erp-web (Next.js) ─► erp-api (Express)  │
+│                                             │   │   │         │
+│                                   PostgreSQL  Redis  Files    │
+│                                   (client data)     (local/S3)│
+│  worker (BullMQ: reports, PDFs, emails, SMS, imports)         │
+│  agent (license heartbeat, update check, backups)             │
+└───────────────────────────────────────────────────────────────┘
+```
+
+The **same Docker images** run for every client. What differs:
+1. **License file** (signed) — what they bought.
+2. **Config package** (signed) — how their ERP looks and behaves.
+3. **Optional plugin bundle** (signed) — client-specific code.
+4. **Their data.**
+
+## 2. Monorepo layout
+See `AGENTS.md §4`. Build tool: Turborepo. Package manager: pnpm. Each `modules/*` package exports:
+
+```ts
+// modules/<name>/src/index.ts
+export const moduleManifest: ModuleManifest = {
+  key: 'real_estate',            // unique, snake_case
+  version: '1.0.0',
+  dependsOn: ['core_admin', 'accounting'],
+  entities: [...],               // base EntityDefinitions (code-defined)
+  permissions: [...],            // permission keys
+  menus: [...],                  // default menu entries
+  workflows: [...],              // default workflow definitions
+  printTemplates: [...],         // default templates
+  reports: [...],                // standard reports
+  settings: [...],               // module settings schema
+  migrations: './migrations',    // Drizzle migrations for this module
+  routes: (router, ctx) => {},   // Express routes for module-specific actions
+  services: {...},               // public services for other modules
+  eventHandlers: {...},          // domain event subscribers
+  jobs: {...},                   // BullMQ job processors
+};
+```
+
+At boot, `erp-api` loads **only modules that are both installed and licensed** (`license.hasModule(key)`), validates dependencies, runs migrations, registers routes/handlers.
+
+## 3. Layers inside erp-api
+
+```
+HTTP (Express router)  →  middleware: requestId, auth, tenant/company context,
+                           license guard, rate limit, zod validation
+        ↓
+Controller (thin)      →  maps HTTP ↔ service call
+        ↓
+Service (business)     →  rules, workflow transitions, posting, events
+        ↓
+Repository (data)      →  tenant/company scoping, RBAC row filters,
+                           custom fields (cf), optimistic lock, audit
+        ↓
+PostgreSQL (Drizzle + raw SQL)
+```
+
+Cross-cutting:
+- **Context object** (`ctx`) passed through every call: `{ tenantId, companyId, branchIds, user, permissions, locale, tz, requestId, tx }`.
+- **Domain events** via outbox table → BullMQ → handlers (e.g. `real_estate.collection.received` → accounting posts journal).
+- **Generic entity API** (`/api/v1/e/:entity`) handles CRUD for every metadata-defined entity; modules add **action endpoints** for business operations (`POST /api/v1/real-estate/bookings/:id/confirm`).
+
+## 4. Metadata-driven runtime
+See `03-CUSTOMIZATION-ENGINE.md`. Summary:
+- **Base metadata** comes from module manifests (code).
+- **Overlay metadata** comes from the client's config package (Studio).
+- At boot / package install, they are **merged** into the **effective metadata**, cached in Redis and memory, versioned.
+- erp-web fetches effective metadata (`GET /api/v1/meta/...`) and renders forms, lists, menus dynamically via `packages/ui` renderer. Specialized screens (e.g. unit availability grid, installment schedule) are coded React components that still read field metadata for labels/visibility/custom fields.
+
+## 5. Tenancy & companies
+- **Tenant** = one customer organization. VPS install: exactly 1 tenant. SaaS: many.
+- Every business table has `tenant_id`. PostgreSQL **Row Level Security** enforces `tenant_id = current_setting('app.tenant_id')`. The repository sets this per transaction (`SET LOCAL app.tenant_id = ...`). Defense in depth, even in single-tenant installs.
+- **Company** = legal entity inside a tenant (a group can have several). Company-scoped tables have `company_id`. Users are granted access to a set of companies and branches.
+- **Branch** = office/site inside a company; used for numbering, permissions, reporting.
+- **Consolidation**: reports can span multiple companies the user can access; inter-company eliminations later.
+
+## 6. Data flow examples
+
+### 6.1 Installment collection
+1. Collection officer opens a sale → "Receive payment" → form (metadata-rendered) → `POST /real-estate/collections`.
+2. Service validates against schedule, allocates to dues (oldest first, or per config), calculates late fee.
+3. Transaction: insert collection + allocations, update schedule lines, outbox event `collection.received`.
+4. Worker: accounting handler creates journal (Dr Cash/Bank, Cr Customer receivable / Advance), print job renders money receipt PDF, SMS job notifies customer.
+
+### 6.2 Studio change → client
+1. Consultant adds custom field `nid_verified` to `customer` in Studio (control-web).
+2. Studio validates against base metadata of the client's runtime version.
+3. Consultant clicks **Publish** → package builder creates `config-package v12` (JSON bundle), signs it (Ed25519), stores it.
+4. Client agent polls (or admin clicks "Check updates") → downloads package → verifies signature → runtime applies: generates DDL if needed (only for custom entities / indexed fields), reloads metadata cache.
+5. Users see the new field after refresh. Package history allows rollback.
+
+## 7. Technology choices & reasons
+| Choice | Reason |
+|---|---|
+| Drizzle | Type-safe, SQL-close, good with JSONB and dynamic SQL; migrations as SQL files |
+| JSONB `cf` column for custom fields | No DDL per custom field; GIN index; generated columns for frequently-filtered fields |
+| Real tables for custom entities | Proper FKs, reporting performance, simpler SQL |
+| BullMQ | Reliable jobs, retries, schedules (reminders, reports) |
+| Outbox pattern | No lost events between DB commit and queue |
+| Handlebars + Playwright/Chromium for PDF | HTML/CSS templates editable in Studio; Bangla font support |
+| Next.js App Router | SSR for fast first load; React Server Components for metadata fetch |
+| Ed25519 | Small, fast, secure signatures for licenses/packages |
+
+## 8. Versioning & compatibility
+- **Runtime version** (semver) — the code. Released by vendor, same for everyone.
+- **Metadata schema version** — the format of config packages. Studio targets the client's runtime version; package declares `requiresRuntime: ">=1.4.0 <2.0.0"`.
+- **Config package version** — per client, monotonic integer.
+- Upgrades: runtime first, then packages re-validated. Breaking metadata changes require an automatic migration script in the runtime.
+
+## 9. Observability
+- Pino JSON logs with `requestId`, `tenantId`, `userId`.
+- `/healthz` (liveness), `/readyz` (DB/Redis/license).
+- Agent sends heartbeat with: version, package version, active users count, DB size, error counts, disk usage (no business data).
+- SaaS: Prometheus + Grafana + Loki; VPS: local logs with rotation + heartbeat summary.

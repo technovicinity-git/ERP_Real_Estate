@@ -1,0 +1,168 @@
+# 05 — Licensing & Code Protection
+
+## 0. Honest framing
+If software runs on a machine where the client has root access, **no technical measure is unbreakable**. The goal is:
+1. Make copying/reselling **expensive and pointless** (more effort than buying).
+2. Make misuse **detectable and traceable** to the client who leaked it.
+3. Make it **legally actionable** (contract + evidence).
+4. Keep the most valuable parts **out of the client's hands** where possible.
+
+We use **layers**. Each layer alone is weak; together they are strong.
+
+| Layer | What | Section |
+|---|---|---|
+| L1 | Never ship source code; ship compiled, bundled, minified, obfuscated artifacts inside private Docker images | §2 |
+| L2 | Signed license bound to the instance, verified at boot and periodically | §3 |
+| L3 | Online activation + heartbeat with grace period | §4 |
+| L4 | Signed config packages & plugins — features only exist if vendor signed them | §5 |
+| L5 | Tamper detection & integrity checks | §6 |
+| L6 | Per-client watermarking to trace leaks | §7 |
+| L7 | Server-side dependence (vendor services the runtime needs) | §8 |
+| L8 | Legal: EULA, contract clauses, escrow | §9 |
+
+## 1. What each client gets
+- Docker images pulled from **your private registry** with an instance-specific pull token (revocable).
+- `license.lic` (signed JSON) and `install_id`.
+- Config package(s), signed.
+- No git access, no source, no build tooling, no Control Plane.
+
+## 2. Build hardening (L1)
+
+### 2.1 Backend (erp-api, worker, agent)
+Pipeline in CI (never on client machines):
+1. `tsc` type-check → `esbuild` bundle into a single file per app (tree-shaken, minified, no source maps shipped).
+2. **Obfuscation** with `javascript-obfuscator` on the bundle — high settings (control-flow flattening, string array encoding, dead code injection) **for `packages/licensing`, `core-metadata` merger, and package verifier**; medium settings for the rest (performance matters).
+3. **V8 bytecode** compilation using `bytenode` for the obfuscated bundle (source text is not present in the image; only `.jsc`). Pin Node version since bytecode is version-specific.
+   - Alternative/addition: package as **Node.js Single Executable Application (SEA)** with the snapshot blob.
+4. Image: **distroless** or minimal Alpine, non-root user, no shell in production image (`gcr.io/distroless/nodejs22`), read-only root filesystem.
+5. Strip: source maps, tests, `.d.ts`, comments, dev deps.
+6. Sign images with **cosign**; runtime agent verifies signatures before upgrading.
+
+### 2.2 Frontend (erp-web)
+- Browser code is always visible to the user — accept it. Rule: **no business logic or secrets in the browser**; it is just a metadata renderer. Real rules live in the API.
+- Next.js `output: 'standalone'`, `productionBrowserSourceMaps: false`, minified; server chunks obfuscated (medium).
+- The UI without the licensed API is useless.
+
+### 2.3 Database
+- Business data belongs to the client — do **not** encrypt their data to lock them in (legal and ethical risk). They must always be able to export their data.
+- Protect **your IP** in the DB: system metadata tables contain the effective metadata which is derived from signed packages; tampering is detected (§6).
+- Complex SQL (functions/views) is fine to ship; it is low-value IP compared to the platform.
+
+## 3. License file (L2)
+
+### 3.1 Format
+```json
+{
+  "lid": "lic_01J...",
+  "kid": "lic-2026-01",
+  "clientId": "cl_01J...",
+  "clientName": "ABC Properties Ltd.",
+  "instanceId": "in_01J...",
+  "installId": "inst_7f3c...",
+  "fingerprint": "sha256:9a1b...",       // bound at activation
+  "edition": "standard",
+  "modules": ["core_admin","accounting","real_estate","crm","purchase","inventory","hr_payroll","bd_compliance","payments_sslcommerz"],
+  "features": ["real_estate.rental","real_estate.landowner"],
+  "disabledItems": ["report:re.landowner_allocation", "print:re.allotment_letter_v1"],
+  "disabledModuleData": { "hr_payroll": "readonly" },
+  "limits": { "namedUsers": 50, "companies": 3, "branches": 10 },
+  "issuedAt": "2026-12-01T00:00:00Z",
+  "notBefore": "2026-12-01T00:00:00Z",
+  "expiresAt": "2027-12-01T00:00:00Z",
+  "heartbeat": { "intervalHours": 24, "graceDays": 14 },
+  "channel": "stable",
+  "watermark": "wm_3c9e..."
+}
+```
+Encoded as `base64url(payload).base64url(ed25519_signature)` with header `kid`. Runtime embeds the **public keys** (several `kid`s for rotation) inside the obfuscated licensing module.
+
+### 3.2 Fingerprint
+`sha256(install_id + machine-id (/etc/machine-id) + DB system identifier (pg_control_system().system_identifier) + primary domain)`.
+- `install_id` is random UUID generated at first install, stored in DB and in a volume file.
+- Tolerance: fingerprint mismatch on 1 factor (e.g. VPS migrated) → requires **re-activation online** (vendor can approve). Mismatch without re-activation → read-only mode after grace.
+
+### 3.3 Enforcement points
+| Check | When | Failure behaviour |
+|---|---|---|
+| Signature valid | boot, every hour (in-memory) | Refuse to start / stop serving |
+| Not expired | boot, every request (cached) | After `expiresAt` + 14 days grace → **read-only mode** |
+| Module licensed | module load + route guard + metadata merge | Module not loaded; API 402 `MODULE_NOT_LICENSED` |
+| Named users ≤ limit | creating/activating users | Block new active users |
+| Companies ≤ limit | creating company | Block |
+| Fingerprint matches | boot + heartbeat | Grace then read-only |
+| Heartbeat recent | every hour | After `graceDays` with no successful heartbeat → read-only |
+
+**Read-only mode**: users can log in, view, report, export; cannot create/edit/post. Banner shown to admins. **Never delete or encrypt client data.** This is enforceable and fair.
+
+Guards are implemented in **multiple places** (boot, middleware, repository write path, worker job start) so removing one check is not enough.
+
+## 4. Activation & heartbeat (L3)
+```
+Installer ──POST /v1/activate {licenseKey, installId, fingerprintFactors(hashed), domain}──► License server
+          ◄── signed license (bound fingerprint) + registry pull token + agent token
+Agent (every 24h) ──POST /v1/heartbeat {lid, installId, fingerprint, version, packageVersion,
+                     activeUsers, namedUsers, companies, nonce, ts} signed with agent key ──►
+          ◄── {status: ok|renewed|revoked|reactivate, newLicense?, packages?, releases?, serverTime}
+```
+- Heartbeat responses are signed by the server and include `serverTime` (detects clock rollback). The runtime stores the max-seen trusted time; if system time goes backwards beyond tolerance, it uses the stored time.
+- Air-gapped clients (rare): offline activation via signed request/response files, shorter license term (e.g. 90 days), manual renewal.
+- Duplicate detection: same `lid` heartbeating from two fingerprints → server marks suspicious, alerts vendor, may refuse renewal.
+
+## 5. Signed packages & plugins (L4)
+- Config packages, plugins and release manifests are signed with separate keys.
+- Runtime **refuses** unsigned/modified overlays. Since all customization comes from your Studio, a pirate copy cannot be customized for a new client without your signing key — this alone kills most resale value.
+- Package includes `instanceId`; a package for client A will not install on client B.
+
+## 6. Tamper detection (L5)
+- At build time, compute hashes of critical bundles; embed a signed manifest in the image. At boot the runtime verifies its own files against the manifest (bundle self-check), and the agent re-checks periodically.
+- `meta_effective` table stores `hash` + signature of the package that produced it; on boot, recompute and compare. DB tampering with metadata → refuse metadata, reload from last valid package.
+- License state cached in DB is HMAC'd with a key derived from license + install id.
+- Detection events are reported in heartbeat (`integrity: failed`) rather than crashing immediately (avoid giving attackers a clear signal), and lead to read-only after a delay.
+
+## 7. Watermarking (L6)
+- Each client build/license carries a unique `watermark`. The runtime embeds it in: HTTP response header hash (`X-Nexus-Build`), generated PDFs metadata, HTML meta tag, and in subtle, stable form in the JS bundle served to that client (per-instance build hash).
+- If a copy appears elsewhere, the watermark identifies the source client → contract enforcement.
+
+## 8. Server-side dependence (L7)
+Services that live only on vendor cloud and are called by runtime (optional but recommended):
+- License heartbeat & renewal (required).
+- Package & release distribution (required for updates).
+- Value services: SMS gateway relay, BD holiday/tax-rate updates, currency rates, PDF letterhead fonts, backup offsite storage. A pirate copy loses these.
+
+Avoid making core daily operations depend on vendor uptime (grace period covers outages).
+
+## 9. Legal layer (L8)
+Include in contract / EULA (get a Bangladeshi lawyer to draft):
+- License, not sale. Non-transferable; no sublicensing/resale; no reverse engineering, decompiling, or circumvention of license controls.
+- Software deployed on client VPS remains vendor IP; client grants vendor right to receive heartbeat telemetry (list exactly what is sent; no business data).
+- Remedies: liquidated damages for unauthorized copies; termination; injunction.
+- Data ownership: client owns their data; vendor provides export on termination (good faith builds trust and legal standing).
+- Source code escrow option for large clients (code with an escrow agent, released only if vendor goes out of business) — wins enterprise deals without exposing code.
+- Copyright registration of the software in Bangladesh (Copyright Office) to strengthen enforcement.
+- Staff/developer NDAs and IP assignment agreements (important when other developers join).
+
+## 10. Implementation package `packages/licensing`
+```ts
+export interface LicenseService {
+  load(): Promise<void>;                     // read + verify file + DB state
+  assertActive(mode?: 'read'|'write'): void; // throws LicenseError
+  hasModule(key: string): boolean;
+  hasFeature(key: string): boolean;
+  limit(key: 'namedUsers'|'companies'|'branches'): number;
+  status(): { state: 'active'|'grace'|'readonly'|'invalid'; reason?: string; expiresAt: Date };
+  onChange(cb: (s) => void): void;
+}
+```
+Middlewares: `licenseGuard('write')` on all mutating routes; `moduleGuard('real_estate')` on module routers. Worker checks before each job. Repository `write()` asserts again.
+
+## 11. Threat checklist
+| Threat | Mitigation |
+|---|---|
+| Copy Docker images to another server | Fingerprint binding, activation, duplicate heartbeat detection, watermark |
+| Patch out license check | Obfuscation + bytecode + multiple check sites + integrity self-check + signed packages needed for customization anyway |
+| Enable unpaid modules via DB edit | Modules come from signed license, not DB; metadata from signed packages |
+| Block heartbeat (firewall) | Grace → read-only |
+| Roll back system clock | Trusted time from signed server responses, monotonic stored time |
+| Resell to another company | Cannot customize without Studio signing keys; watermark trace; contract |
+| Insider (your developer) leaks source | Access control, NDAs, signing keys in KMS (developers cannot sign), audit |
+| Steal signing keys | KMS/HSM, separate keys per purpose, rotation via `kid` |

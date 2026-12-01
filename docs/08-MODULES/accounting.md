@@ -1,0 +1,41 @@
+# Module: Accounting (`accounting`)
+
+Depends on: `core_admin`. Every other module posts through this module's public service.
+
+## 1. Features
+- Chart of accounts (tree, 5 types: asset, liability, equity, income, expense; group vs ledger accounts; control accounts for AR/AP/Advance; account codes configurable length).
+- COA templates: "Real Estate BD" (seeded), "General Trading".
+- Fiscal years (BD default July–June, configurable) and periods with lock.
+- Vouchers: Journal (JV), Payment (PV), Receipt (RV), Contra (CV), Debit Note, Credit Note, Opening. Multi-line, party per line, cost center / project per line, narration, attachments.
+- Multi-currency: transaction currency + base amount; exchange gain/loss on settlement.
+- Party sub-ledgers (customer, supplier, landowner, agent, employee, contractor).
+- Bank accounts, cheque books, cheque register (issued/received; pending, cleared, bounced, cancelled), PDC (post-dated cheques).
+- Bank reconciliation (manual matching + statement CSV import).
+- Budgets by account × cost center × period; budget vs actual; optional budget check on PO/PV (warn/block).
+- Fixed assets (light): asset register, depreciation (straight-line / reducing), monthly depreciation job.
+- Year-end closing: transfer P&L to retained earnings; opening balances.
+- Inter-company (later).
+
+## 2. Entities
+`acc_accounts, acc_fiscal_years, acc_periods, acc_vouchers, acc_voucher_lines, acc_ledger_entries, acc_bank_accounts, acc_cheque_books, acc_cheques, acc_bank_reconciliations, acc_budgets, acc_assets, acc_depreciation_runs, acc_account_mappings (module posting maps)`.
+
+## 3. Public service
+```ts
+interface AccountingPublic {
+  post(draft: VoucherDraft, ctx): Promise<{ voucherId: string; docNo: string }>;
+  reverse(voucherId: string, reason: string, ctx): Promise<{ reversalId: string }>;
+  mapping(company: string, key: string): Promise<AccountId>; // e.g. 're.customer_advance'
+  partyBalance(partyId: string, asOf?: Date, ctx): Promise<Decimal>;
+}
+```
+`VoucherDraft` includes `sourceEntity`, `sourceId`, `postingDate`, `lines[]`. Service validates balance, period open, accounts are ledger (not group), and party required on control accounts.
+
+## 4. Workflow
+Voucher: `draft → submitted → approved → posted` (approval steps configurable; small amounts may auto-approve). `posted → reversed` only via reversal voucher.
+
+## 5. Reports
+Day book, cash book, bank book, general ledger, party ledger, trial balance (period/as-of, with opening/movement/closing), profit & loss, balance sheet, cash flow (indirect), receivables/payables aging, project (cost center) P&L and cost report, budget vs actual, cheque register, voucher register, fixed asset register.
+Financial statements as vendor SQL views + report definitions (format configurable via Studio's "statement layout" — account group mapping to lines).
+
+## 6. Permissions
+`acc.account.*`, `acc.voucher.create|approve|post|reverse`, `acc.period.lock`, `acc.bank.reconcile`, `acc.report.*`, `acc.budget.*`.

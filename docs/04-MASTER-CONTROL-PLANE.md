@@ -1,0 +1,166 @@
+# 04 — Master ERP (Control Plane)
+
+The vendor-only system. Hosted by you. Clients never get this code.
+
+## 1. Functions
+| Area | Features |
+|---|---|
+| Clients | Client profile (company, contacts, trade license, BIN), contract dates, sales owner, notes |
+| Instances | Each client has 1..n instances (production, staging/training). Type: `vps` or `saas`. Domain, runtime version, package version, last heartbeat, status |
+| Module catalog | All modules + sub-features (feature flags), dependencies, prices, minimum runtime version |
+| Subscriptions | Plan, modules, user limits, company limits, start/end, renewal, invoices (simple billing), payment status |
+| Licenses | Generate, sign, revoke, renew; activation history; fingerprint resets |
+| Studio | Visual customization per instance (see §3) |
+| Templates library | Reusable "starter configurations": e.g. *Apartment Developer BD*, *Plot Developer BD*, *Rental Manager* |
+| Packages | Build, diff, sign, publish, rollback config packages |
+| Releases | Runtime versions, changelog, channels (`stable`, `beta`), rollout to instances |
+| Plugins | Client plugin builds, signing, assignment |
+| Monitoring | Heartbeats, errors, disk/DB size, version drift, license anomalies |
+| Support | Tickets (simple), remote access requests (with client consent token), audit |
+| Vendor users | Roles: Owner, Admin, Consultant, Support, Finance |
+
+## 2. Control Plane data model (main tables)
+```
+vendor_users(id, name, email, password_hash, role, mfa_secret, active)
+clients(id, code, name, legal_name, country, bin, tin, address, contacts jsonb, status)
+instances(id, client_id, name, kind[vps|saas], env[prod|staging|training],
+          domain, runtime_version, package_version, channel, status,
+          install_id, fingerprint_hash, last_heartbeat_at, created_at)
+modules(key, name, description, depends_on text[], min_runtime, price_monthly, active)
+features(key, module_key, name, default_enabled)
+subscriptions(id, client_id, plan, starts_on, ends_on, max_users, max_companies,
+              modules text[], features text[], amount, currency, status)
+licenses(id, instance_id, subscription_id, payload jsonb, signature, issued_at,
+         expires_at, revoked_at, revoke_reason)
+license_activations(id, license_id, fingerprint_hash, ip, at, result)
+heartbeats(id, instance_id, at, version, package_version, active_users,
+           named_users, companies, db_size_mb, disk_free_mb, errors_24h, ip, signature_ok)
+starter_templates(id, key, name, description, overlay jsonb, version)
+config_drafts(id, instance_id, overlay jsonb, base_runtime_version, updated_by, updated_at)
+config_packages(id, instance_id, version, overlay jsonb, hash, signature,
+                requires_runtime, published_by, published_at, notes, status)
+releases(id, version, channel, changelog, image_digests jsonb, min_db_version,
+         released_at, yanked)
+plugins(id, client_id, key, version, bundle_url, hash, signature)
+audit_log(id, actor_id, action, entity, entity_id, before jsonb, after jsonb, at, ip)
+```
+
+## 3. Studio (customization UI)
+
+Opened per instance. Works on a **draft overlay**; nothing reaches the client until **Publish**.
+
+### 3.1 Screens
+1. **Modules & Features** — feature tree with select/deselect per client (see §3.4), limited by the subscription.
+2. **Entities** — list of base + custom entities; create custom entity wizard.
+3. **Field editor** — per entity: base fields (rename label, hide, required, default, validation, conditional rules) and custom fields (add/edit/archive). Type-aware settings panel.
+4. **Form designer** — drag-and-drop tabs/sections/columns/fields/child tables/registered components; condition builder (visual JSONLogic); live preview with sample record; desktop/tablet preview.
+5. **List/View designer** — columns, filters, sort, kanban.
+6. **Workflow designer** — state diagram (React Flow), transitions, approval steps, conditions, hooks picker.
+7. **Automation builder** — trigger → condition → actions.
+8. **Number series** — format builder with preview.
+9. **Print template editor** — code editor (Monaco) for HTML/CSS + variable explorer + live PDF preview; start from base templates.
+10. **Report builder** — pick entity, joins via relationship tree, columns, filters, params, grouping, chart; preview against **sample data** (Studio never reads client production data).
+11. **Dashboards** — widget grid per role.
+12. **Menus** — tree editor.
+13. **Role templates** — default roles & permission matrix shipped with the package as a starting point. The client admin has full RBAC control afterwards (create/edit/clone roles, permissions, scopes, field access — see `09-SECURITY-RBAC.md §2`). Package updates never overwrite client-edited roles.
+14. **Translations** — EN/BN label grid, missing-translation finder.
+15. **Settings** — module settings values (late fee policy, fiscal year, base currency...).
+16. **Diff & Publish** — diff vs last published package; validation report (errors block, warnings allowed); publish notes; schedule publish time.
+
+### 3.2 Validation (server-side, in control-api)
+Studio uses the **same `packages/core-metadata`** validator as the runtime, against the base metadata of the instance's **runtime version** (control-api stores base metadata snapshot for each release). Guarantees a package that publishes will load.
+
+### 3.4 Feature selection (select / deselect before delivery)
+
+Before delivering an ERP, the consultant picks exactly what the client gets — e.g. deselect **HRM** entirely, or keep HRM but deselect **Payroll**, or keep Real Estate but deselect **Rental** and **Agents**.
+
+#### Feature tree (4 levels)
+```
+Module            hr_payroll                         ☐ (deselect whole HRM)
+ └ Feature        hr_payroll.payroll                 ☐
+    └ Sub-feature hr_payroll.payroll.pf              ☐
+       └ Item     report: hr.pf_ledger / print: payslip_bn / entity field group   ☐
+```
+- **Module**: Accounting, Real Estate, CRM, Purchase, Inventory, Sales, HR & Payroll, BD Compliance, Payments, Reports.
+- **Feature / Sub-feature**: e.g. `real_estate.rental`, `real_estate.landowner`, `real_estate.agents`, `real_estate.construction`, `purchase.work_orders`, `hr_payroll.attendance`, `hr_payroll.payroll`, `hr_payroll.payroll.pf`, `accounting.fixed_assets`, `accounting.budgets`, `accounting.multi_currency`, `bd_compliance.vds`.
+- **Items**: individual screens, reports, print templates, dashboard widgets, actions, field groups — for fine trimming.
+
+Every feature in the module manifests declares what it owns:
+```ts
+features: [{
+  key: 'real_estate.rental',
+  label: { en: 'Rental & Lease', bn: 'ভাড়া ও লিজ' },
+  dependsOn: ['real_estate', 'accounting'],
+  conflictsWith: [],
+  owns: {
+    entities: ['real_estate.lease', 'real_estate.rent_invoice'],
+    fields: { 'real_estate.unit': ['is_rentable', 'monthly_rent'] },
+    menus: ['re.leases', 're.rent_invoices'],
+    permissions: ['re.lease.*', 're.rent_invoice.*'],
+    reports: ['re.rent_roll', 're.rent_arrears'],
+    printTemplates: ['re.lease_agreement', 're.rent_invoice'],
+    workflows: ['re.lease.approval'], automations: ['re.rent_invoice.monthly'],
+    jobs: ['re.generate_rent_invoices'], routes: ['/real-estate/leases*'],
+    settings: ['real_estate.rental.*'], dashboardWidgets: ['re.rent_collection_kpi'],
+  },
+  pricing: { monthly: 1500 },      // optional, for subscription calculation
+}]
+```
+
+#### Studio UI
+- Tree with checkboxes, search, "expand all", price total live-updated, and a **"what will be removed"** panel (entities, menus, reports, permissions) for each deselection.
+- **Edition presets**: Starter / Standard / Enterprise, plus starter templates (Apartment Developer, Plot Developer, Rental Manager) as starting selections; then adjust per client.
+- Dependency handling: selecting a feature auto-selects what it depends on (shown); deselecting something others depend on asks to deselect dependents too, or blocks.
+- Selection is saved with the client's subscription → goes into the **signed license** (`modules`, `features`, `disabledItems`) and the **config package**.
+
+#### What "deselected" means at runtime
+A deselected module/feature/item is **completely absent**, not just hidden:
+| Layer | Effect |
+|---|---|
+| Module loading | Deselected modules not loaded (no routes, jobs, event handlers) |
+| Metadata | Owned entities/fields/forms/views/menus/reports/templates/widgets removed from effective metadata |
+| RBAC | Owned permissions removed from the catalog → not visible in the client's role editor |
+| API | Routes return 404/`MODULE_NOT_LICENSED`; generic `/e/:entity` refuses owned entities |
+| DB | Tables of deselected modules are not created at first install (migrations run per enabled module) |
+| UI | Menus, buttons, tabs, dashboard widgets and fields owned by the feature are not rendered |
+| Integrations | Cross-module hooks skip disabled features (e.g. no payroll posting if payroll is off) |
+
+The client cannot re-enable anything: the selection lives in the **signed** license and package.
+
+#### Changing after delivery
+- **Enable later** (client buys HRM next year): update subscription → new license + package → runtime runs that module's migrations and loads it; role templates for it are offered to the admin.
+- **Disable later**: if the feature already has data, the data is **kept** (never dropped). Choose: *read-only* (view/report/export allowed) or *hidden* (data retained, not shown). Re-enabling restores it.
+- All changes audited in the control plane with who/when/why.
+
+### 3.5 Reuse
+- "Save as starter template" and "Apply starter template" (merge into draft).
+- Copy configuration from another instance (e.g. staging → production) with diff review.
+
+## 4. Package publish flow
+```
+draft overlay ──validate──► build JSON {meta, overlay, requiresRuntime, instanceId, version}
+     ──hash (SHA-256)──► sign (Ed25519, package signing key in KMS/HSM)
+     ──store──► config_packages (status=published) + object storage
+     ──notify──► instance (SaaS: direct; VPS: agent picks up on next poll / push via websocket if connected)
+```
+Runtime verifies: signature valid, `instanceId` matches its license, `version` > installed, runtime satisfies `requiresRuntime`. Applies in a transaction; on failure rolls back and reports status to control plane.
+
+Rollback = publish a previous package content as a new version.
+
+## 5. Release management
+- CI builds Docker images per release, pushes to **private registry** (requires instance token issued with license).
+- Release record has image digests (pinned by sha256).
+- Rollout: choose instances or channel; VPS agent downloads, runs DB backup, pulls images, runs migrations, health-checks, switches; automatic rollback on failed health check.
+- Clients may be allowed a maintenance window setting.
+
+## 6. Monitoring rules (alerts)
+- No heartbeat for 48h → warning; 7 days → contact client.
+- Same license fingerprint mismatch / two instances using one license → alert (possible copy).
+- Named users > licensed → alert + runtime enforces.
+- Version drift > 2 minor versions → reminder.
+- Disk free < 10% / backup failed → alert.
+
+## 7. Security of the Control Plane
+- Only vendor staff; MFA mandatory; IP allowlist optional.
+- Signing keys never in DB or env in plain text: use cloud KMS (AWS KMS / GCP KMS) or at minimum an offline signing service with keys in an encrypted vault. Separate keys: `license-signing`, `package-signing`, `plugin-signing`, `release-signing`. Rotation supported via `kid` (key id) in signed payloads; runtime embeds a public key set.
+- Full audit of every Studio publish and license action.

@@ -1,0 +1,233 @@
+# 14 — UI/UX Guidelines & Production Feature Standard
+
+Goal: an ERP that a collection officer with basic computer skills can use on day one, and a power-user accountant can use all day without touching the mouse. Every screen must be **complete** — no "happy path only" screens reach production.
+
+This document is binding. A task that adds or changes a screen is not done until it passes the checklists in §12 and §13.
+
+---
+
+## 1. UX principles
+1. **Clarity over density, then density on demand.** Default comfortable layout; "compact" density toggle for power users.
+2. **One primary action per screen**, visually obvious. Secondary actions grouped in a menu.
+3. **Speak the user's language.** Real estate terms (Booking, Installment, Money Receipt, Handover), not database terms. EN and BN equally polished.
+4. **Never lose user work.** Autosave drafts, warn on unsaved changes, recover after session expiry.
+5. **Prevent errors before reporting them.** Smart defaults, constrained inputs, inline validation, confirmations only for destructive or money actions.
+6. **Show status everywhere.** Every document shows its state (Draft, Pending approval, Posted…) with color + text, and what happens next.
+7. **Fast.** Perceived response < 100 ms (optimistic UI / skeletons), real response targets in 01 §7.
+8. **Consistent.** Same patterns for every module — learn once, use everywhere. That consistency comes free from the metadata renderer + `packages/ui`.
+9. **Accessible.** WCAG 2.2 AA.
+10. **Forgiving.** Undo for non-financial actions (toast with "Undo"), soft delete + restore, reversals for financial ones.
+
+## 2. Design system (lives in `packages/ui`)
+
+### 2.1 Tokens (CSS variables, light + dark)
+| Group | Tokens |
+|---|---|
+| Color – brand | `--primary`, `--primary-foreground`, `--accent` (configurable per client via settings: logo color) |
+| Color – neutral | `--background`, `--surface`, `--surface-muted`, `--border`, `--foreground`, `--muted-foreground` |
+| Color – semantic | `--success`, `--warning`, `--danger`, `--info` (+ `-subtle` backgrounds) |
+| Status colors | `--status-available` (green), `--status-held` (amber), `--status-booked` (blue), `--status-sold` (violet), `--status-registered` (teal), `--status-handed-over` (slate), `--status-blocked` (red/grey) — used consistently in grids, badges, charts |
+| Typography | Font: **Inter** (Latin) + **Hind Siliguri** or **Noto Sans Bengali** (Bangla), self-hosted. Sizes: 12/13/14 (body default)/16/18/20/24/30. Line-height 1.5 body (Bangla needs ≥ 1.6) |
+| Spacing | 4-px scale: 4, 8, 12, 16, 20, 24, 32, 40, 48 |
+| Radius | 6 (inputs/buttons), 10 (cards), 14 (dialogs) |
+| Elevation | 3 shadow levels only |
+| Motion | 150 ms (micro), 200 ms (panels); respect `prefers-reduced-motion` |
+| Breakpoints | sm 640, md 768, lg 1024, xl 1280, 2xl 1536 |
+
+Numbers: tabular figures (`font-variant-numeric: tabular-nums`) in tables and money columns; right-aligned.
+
+### 2.2 Theming
+- Light (default) and dark mode; per-user setting + system default.
+- Client branding from settings: logo, primary color (auto-checked for AA contrast; adjusted if failing), login page image.
+- Density: comfortable / compact (row height 44 → 34 px).
+
+## 3. Layout & navigation
+
+### 3.1 App shell
+```
+┌───────────────────────────────────────────────────────────────────────┐
+│ ☰ Logo  [Company ▾] [Branch ▾]    🔍 Search (Ctrl+K)    + New ▾  🔔 ✓ 👤 │  Topbar
+├──────────┬────────────────────────────────────────────────────────────┤
+│ Sidebar  │ Breadcrumbs: Real Estate / Sales / SL-2026-0042              │
+│ ★ Favs   │ ┌ Page header: title, status badge, primary action, ⋯ ┐     │
+│ Modules  │ │                                                       │     │
+│  ▸ RE    │ │  Content                                              │     │
+│  ▸ Acc   │ │                                                       │     │
+│ Recent   │ └───────────────────────────────────────────────────────┘     │
+└──────────┴────────────────────────────────────────────────────────────┘
+```
+- **Sidebar**: module groups (from metadata menus, filtered by RBAC + features), collapsible to icons, favorites (pin any menu/report/record), recent items. Remembers state (Zustand `ui.store`).
+- **Topbar**: company/branch switcher, **command palette** (Ctrl+K: navigate, search records, run actions like "New collection"), quick-create menu, notifications, approval inbox count, user menu (profile, language EN/BN, theme, density, shortcuts, logout).
+- **Breadcrumbs** always; page title = document number or record title.
+- **Tabs for multiple open records?** No browser-in-browser tabs; instead open in new browser tab (middle-click supported everywhere — all navigation uses real links).
+- Role-based **home dashboard** as landing page.
+
+### 3.2 Responsive behaviour
+| Width | Behaviour |
+|---|---|
+| ≥ 1280 | Full layout; forms up to 3–4 columns; side panels |
+| 1024–1279 | Sidebar collapsed to icons; forms 2–3 columns |
+| 768–1023 (tablet) | Sidebar as drawer; forms 2 columns; tables horizontally scrollable with sticky first column |
+| < 768 (phone) | Usable for key field tasks: availability lookup, hold unit, record collection, approvals, dashboards. Forms 1 column; tables become card lists; sticky bottom action bar |
+No native mobile app, but these mobile flows must be tested (Playwright mobile viewport).
+
+## 4. Screen patterns
+Every screen is one of these patterns. Do not invent new layouts without updating this doc.
+
+### 4.1 List page
+- Header: title, record count, primary "New", ⋯ (Import, Export, Print list).
+- **Saved views** as tabs (e.g. "All", "Overdue", "My sales"); personal views + shared defaults.
+- **Search** (debounced 300 ms, searches title/search fields, highlights matches).
+- **Filter bar**: quick filter chips + "More filters" panel; active filters shown as removable chips; "Clear all".
+- **Table**: sortable columns, resizable/reorderable/hideable columns (persisted per user), sticky header and first column, row hover actions (View, Edit, ⋯), checkbox selection with bulk action bar, column totals for money, status badges, relative dates with exact on hover.
+- Pagination with page size (25/50/100) and "x–y of N"; or infinite scroll for logs.
+- Alternate views where useful: kanban (CRM leads), calendar (dues, site visits), grid (unit availability).
+- States: skeleton rows while loading, empty state with illustration + explanation + primary action ("No bookings yet — Create booking"), "No results for filters" with clear-filters button, error state with retry.
+- Row click → detail page; Ctrl/Cmd-click → new tab.
+
+### 4.2 Detail / document page
+- Header: number/title, status badge, key facts (customer, unit, amount, due), primary action for current state (e.g. "Submit for approval", "Receive payment"), ⋯ (Print, Duplicate, Cancel, History…).
+- **Status stepper** for workflow documents (Draft → Pending → Approved → Posted) showing who/when.
+- Tabs: Details | Lines/Schedule | Payments | Documents | Activity (comments + history + audit) — tabs hidden when empty and not applicable.
+- Right side panel (≥ xl): summary card (totals, outstanding, next due), related records, quick actions.
+- Read mode by default for posted/approved docs; Edit button only when editable by state + permission (otherwise show *why* it's locked: "Posted vouchers can't be edited — create a reversal").
+
+### 4.3 Form (create/edit)
+- Layout from metadata: tabs → sections → columns; labels above fields; required marked with `*` and announced to screen readers.
+- Logical tab order; first field autofocus; Enter moves to next field in data-entry grids; **Ctrl+S save, Ctrl+Enter save & submit, Esc cancel** (with unsaved-changes confirm).
+- **Inline validation** on blur, plus summary at top on submit with links that jump to the field (and switch tab). Server errors mapped to fields.
+- Smart inputs:
+  - Money: formatted while typing (1,25,000.00 lakh-style grouping option), amount in words preview under large amounts.
+  - Dates: typeable (`dd/mm/yyyy`) + picker; shortcuts (Today, +30 days).
+  - Lookups: searchable async select showing title + subtitle (e.g. "Rahim Uddin — 017xxxxxxxx — A-5"), "+ Create new" inline when permitted.
+  - Phone (BD format validation), NID (10/13/17 digits), email.
+  - Select with ≤ 5 options → radio/segmented; more → dropdown with search.
+  - File upload: drag & drop, preview, progress, size/type validation.
+- Child tables (lines): add row with keyboard, duplicate row, delete row, totals footer, paste from Excel.
+- Conditional fields appear/disappear smoothly without layout jump.
+- **Autosave draft** locally every 10 s for long forms; restore prompt after crash/expiry.
+- Concurrency: on 409 VERSION_CONFLICT show "Someone else changed this record" with diff + options (reload / overwrite if allowed).
+- Long processes (e.g. booking) use a **wizard/stepper** with progress, back/next, review step before final submit.
+
+### 4.4 Dashboard
+KPI cards (value, comparison vs previous period, sparkline), charts (consistent status colors, tooltips, click-through to filtered list), "Needs attention" lists (overdue dues, pending approvals, expiring holds). Date range selector and company filter at top. Widgets load independently with skeletons.
+
+### 4.5 Report page
+Parameter panel (remember last used) → Run → result table with group subtotals, grand totals, drill-down links, chart toggle, export (XLSX/PDF/CSV), print with letterhead, schedule. Long reports run async with progress and notification when ready.
+
+### 4.6 Settings page
+Grouped sections with left nav, explanation text for each setting, "changed" indicators, save bar sticky at bottom, reset to default.
+
+## 5. Key real-estate screens (UX specifics)
+
+| Screen | Must have |
+|---|---|
+| **Unit availability grid** | Building tabs; floors as rows, units as cells colored by status with legend & counts; filters (type, size, facing, price range, status); hover card (size, price, facing, status, holder); click → side panel with actions (Hold, Book, Block, View sale) per permission; print/export; zoom for large projects; mobile: list by floor |
+| **Booking wizard** | Steps: Unit → Customer(s) (search or create, NID/phone duplicate check) → Price & discount (live total, discount approval warning) → Payment plan (choose template, preview schedule, edit) → Documents → Review & confirm. Draft can be resumed |
+| **Sale 360°** | Header with unit, customers, total, paid, outstanding, overdue (red), next due; tabs: Schedule (paid/partial/overdue colors, progress bar), Collections, Documents, Agreement, Transfers, Timeline; actions: Receive payment, Send reminder, Print statement, Reschedule, Cancel |
+| **Receive payment** | Search by unit code / customer name / phone / sale no; shows dues with suggested allocation; amount field defaults to total due; mode-specific fields (cheque no/bank/date only when cheque); live allocation preview; after save: success panel with MR number, Print, Send SMS, New collection — optimized for < 30 s per receipt |
+| **Due & overdue board** | Aging buckets as tabs with totals, officer filter, call log quick entry, bulk SMS with preview & count, export |
+| **Voucher entry** | Spreadsheet-like lines, account search by code or name, auto-balance hint ("Difference: 5,000 Dr"), keyboard-only entry, templates for recurring vouchers |
+| **Approval inbox** | Grouped by type, key facts visible without opening, approve/reject inline with comment, bulk approve (when allowed), mobile-friendly |
+
+## 6. Feedback & communication
+| Situation | Pattern |
+|---|---|
+| Success | Toast (bottom-right, 4 s) with link to record; undo when possible |
+| Destructive / money actions | Confirm dialog stating consequence ("This will reverse MR-0042 and its accounting entries"), danger button, type-to-confirm for bulk/irreversible |
+| Validation error | Inline + summary; never only a toast |
+| Server/network error | Friendly message + retry + request ID ("Error ref: req_01J…") for support |
+| Offline/connection lost | Top banner; disable save; auto-retry on reconnect |
+| License read-only / grace | Persistent banner for admins with days left; users see clear "read-only mode" message on blocked actions |
+| Permission denied | Hide unavailable actions; if a link is opened directly, show "You don't have access to this — contact your administrator" page |
+| Long jobs (import, report, payroll) | Progress indicator + notification on completion + downloadable result/error file |
+| Background notifications | Bell with unread count; in-app + optional email; deep links |
+
+Microcopy rules: sentence case, verbs on buttons ("Receive payment", not "Submit"), no technical jargon or error codes as main text, BN translations reviewed by a native speaker.
+
+## 7. Localization UX
+- Language switch instant (no reload), persisted per user.
+- Bangla: proper font, line-height, no truncation (test longest strings), optional Bangla digits in UI and prints, Bangla amount in words.
+- Number format option: international (1,250,000) or South-Asian (12,50,000) — default South-Asian for BDT.
+- Dates: `dd MMM yyyy` default (01 Dec 2026); Bangla month names in BN.
+- Name fields support both EN and BN where relevant (customer, project, unit).
+
+## 8. Accessibility (WCAG 2.2 AA)
+- Contrast ≥ 4.5:1 text, 3:1 UI components; status never by color alone (icon/text too).
+- Full keyboard operation; visible focus ring; skip-to-content link; focus trapped in dialogs and returned after close.
+- Semantic HTML, ARIA only where needed; form errors linked via `aria-describedby`; live regions for toasts.
+- Hit targets ≥ 24×24 px (44 px on touch).
+- Automated checks with axe in Playwright on every page pattern.
+
+## 9. Performance UX
+- Route-level code splitting; prefetch on hover for list → detail.
+- Skeletons matching final layout (no spinners for page loads); optimistic updates for low-risk actions (comments, favorites, status chips); never optimistic for money postings.
+- Virtualized tables > 100 rows; debounced search; cached metadata.
+- Budgets: LCP < 2.0 s, INP < 200 ms, CLS < 0.1 on a mid-range laptop over 10 Mbps.
+
+## 10. Help & onboarding
+- First-login checklist for admins (company setup, users, opening balances, first project, number series check).
+- Contextual help: field help text (metadata), "?" popovers, link to user guide section per screen.
+- Keyboard shortcuts sheet (`?`).
+- Empty states teach ("Projects hold your buildings and units. Create your first project.").
+- Demo/training instance with sample data (installer option).
+- "What's new" panel after updates (from release changelog).
+
+## 11. Printing & documents UX
+- Print preview before print/download; choose template, language (EN/BN), copies (Customer copy / Office copy).
+- PDFs: company letterhead, page numbers, document QR (verification link), watermark "DRAFT"/"CANCELLED" when applicable.
+- Email/SMS document directly from the document page with editable message preview.
+
+## 12. Production feature checklist — every entity screen
+A module screen is **complete** only when all applicable items are done:
+
+**List**
+- [ ] Search, filters (quick + advanced), sorting, saved views, column chooser
+- [ ] Pagination/virtualization, totals for money columns
+- [ ] Bulk select + bulk actions (permission-aware)
+- [ ] Export (XLSX/CSV/PDF) respecting filters & field permissions
+- [ ] Import (if master data or bulk entry makes sense)
+- [ ] Empty, no-results, loading, error states
+
+**Create / edit**
+- [ ] Metadata-driven form with custom fields working
+- [ ] Client + server validation, error summary, field mapping
+- [ ] Defaults, lookups with inline create, keyboard shortcuts
+- [ ] Unsaved-changes guard, draft autosave (long forms)
+- [ ] Optimistic-lock conflict handling
+- [ ] Duplicate detection where relevant (customer phone/NID, lead phone)
+
+**Detail**
+- [ ] Status badge + workflow stepper + next-action button
+- [ ] Attachments, comments with @mentions, activity/audit history
+- [ ] Print templates (EN/BN) + email/SMS share
+- [ ] Related records links, drill-down to accounting entries
+- [ ] Duplicate/clone (where sensible), soft delete + restore / reversal for financial docs
+- [ ] Locked-state explanation
+
+**Cross-cutting**
+- [ ] RBAC: actions, record scope, field access, approval rights all enforced and reflected in UI
+- [ ] Feature ownership declared (disappears when feature deselected)
+- [ ] Audit log entries for all mutations/prints/exports
+- [ ] EN + BN translations complete, no overflow
+- [ ] Responsive (tablet) + mobile flow if listed in §3.2
+- [ ] Accessibility (axe clean, keyboard path)
+- [ ] Notifications/automations hooks where relevant
+- [ ] Reports covering the entity exist
+- [ ] Help text for non-obvious fields
+- [ ] Unit + API + E2E tests including permission-denied and read-only-license cases
+
+## 13. UX acceptance checklist — every PR touching UI
+- [ ] Uses `packages/ui` components and `packages/icons`; no one-off styles/icons
+- [ ] Matches a pattern in §4; spacing/typography from tokens
+- [ ] Loading / empty / error states present
+- [ ] Keyboard-only walkthrough works
+- [ ] Tested in EN and BN, light and dark, 1366×768 and tablet width
+- [ ] Screenshots (EN + BN) attached to PR
+- [ ] No console errors/warnings; Lighthouse/axe not regressed
+
+## 14. Process
+- **Design first for complex screens**: low-fidelity wireframe (Figma or Excalidraw) reviewed before coding: availability grid, booking wizard, sale 360°, receive payment, voucher entry, payroll run, Studio designers.
+- **Usability testing**: before pilot go-live, 5 real users per persona (collection officer, sales exec, accountant) perform scripted tasks; target task success ≥ 90%, "receive payment" < 30 s, "create booking" < 4 min. Fix issues before release.
+- **Feedback in product**: "Send feedback" in user menu (screenshot + text → vendor support via control plane).
+- **UX debt** tracked as issues with label `ux` and fixed each sprint.
