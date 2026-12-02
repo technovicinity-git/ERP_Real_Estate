@@ -15,5 +15,9 @@
   "state.error.retry": "Try again",
   "state.notFound.title": "Page not found",
   "state.notFound.description": "The page you are looking for does not exist or has moved.",
-  "state.notFound.home": "Go to the home page"
+  "state.notFound.home": "Go to the home page",
+  "errors.unexpected": "Something went wrong. Please try again. Reference: {ref}",
+  "errors.unexpectedNoRef": "Something went wrong. Please try again.",
+  "errors.network": "Cannot reach the server. Check your connection and try again.",
+  "errors.sessionExpired": "Your session has ended. Please sign in again."
 }

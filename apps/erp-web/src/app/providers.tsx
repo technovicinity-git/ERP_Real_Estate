@@ -1,11 +1,21 @@
 'use client';
-// App-wide client providers (docs/11 §3.2): TanStack Query, theme, i18n, toasts.
+// App-wide client providers (docs/11 §3.2): theme, i18n, TanStack Query + API client, toasts.
+import {
+  ApiClientProvider,
+  createHttpClient,
+  createQueryClient,
+  isApiError,
+  isNetworkError,
+} from '@nexus/api-client';
 import type { Locale, Messages } from '@nexus/i18n';
-import { I18nProvider } from '@nexus/i18n/react';
-import { Toaster } from '@nexus/ui';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { I18nProvider, useI18n } from '@nexus/i18n/react';
+import { toast, Toaster } from '@nexus/ui';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, useTheme } from 'next-themes';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
+
+/** Same origin; next.config rewrites /api/* to erp-api (Caddy does it in production). */
+const API_BASE_URL = '/api/v1';
 
 interface ProvidersProps {
   locale: Locale;
@@ -14,26 +24,71 @@ interface ProvidersProps {
 }
 
 export function Providers({ locale, messages, children }: ProvidersProps) {
-  // One QueryClient per browser session (never shared between server requests).
-  // Defaults follow docs/11 §3.3; P0-09 moves them into packages/api-client.
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: { staleTime: 30_000, retry: 1 },
-          mutations: { retry: 0 },
-        },
-      }),
+  return (
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+      <I18nProvider locale={locale} messages={messages}>
+        <ApiProviders>
+          {children}
+          <ThemedToaster />
+        </ApiProviders>
+      </I18nProvider>
+    </ThemeProvider>
+  );
+}
+
+/** Latest translator + language, read by the clients at request/error time (not during render). */
+interface Current {
+  t: ReturnType<typeof useI18n>['t'];
+  locale: Locale;
+}
+
+function createCurrentHolder(initial: Current) {
+  let value = initial;
+  return { get: () => value, set: (next: Current) => void (value = next) };
+}
+
+/**
+ * One QueryClient and one HTTP client per browser session (never shared between server
+ * requests). They are created once; the current language and translator are read through
+ * a holder at request/error time, so a language switch applies to the very next request.
+ */
+function ApiProviders({ children }: { children: ReactNode }) {
+  const { t, locale } = useI18n();
+  const [current] = useState(() => createCurrentHolder({ t, locale }));
+  useEffect(() => current.set({ t, locale }), [current, t, locale]);
+
+  const [http] = useState(() =>
+    createHttpClient({
+      baseUrl: API_BASE_URL,
+      // companyId comes from the Zustand session store (P0-10).
+      getContext: () => ({ locale: current.get().locale, companyId: null }),
+    }),
+  );
+
+  const [queryClient] = useState(() =>
+    createQueryClient({
+      // 14 §6: friendly message + request id for support; one toast at a time (stable id).
+      onUnexpectedError: (error) => {
+        const { t: tr } = current.get();
+        if (isNetworkError(error)) {
+          toast.error(tr('errors.network'), { id: 'network-error' });
+          return;
+        }
+        const ref = isApiError(error) ? error.requestId : undefined;
+        toast.error(ref ? tr('errors.unexpected', { ref }) : tr('errors.unexpectedNoRef'), {
+          id: 'unexpected-error',
+        });
+      },
+      // The login redirect arrives with auth (P1-02).
+      onSessionExpired: () => {
+        toast.error(current.get().t('errors.sessionExpired'), { id: 'session-expired' });
+      },
+    }),
   );
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-        <I18nProvider locale={locale} messages={messages}>
-          {children}
-          <ThemedToaster />
-        </I18nProvider>
-      </ThemeProvider>
+      <ApiClientProvider http={http}>{children}</ApiClientProvider>
     </QueryClientProvider>
   );
 }

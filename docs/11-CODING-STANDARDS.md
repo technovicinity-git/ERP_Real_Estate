@@ -135,11 +135,18 @@ Rules:
 2. **Query keys only from key factories** — never inline arrays.
 3. Hooks return typed data (Zod-validated response types from `packages/contracts`).
 4. Mutations invalidate or update affected keys in `onSuccess` inside the hook, so screens don't repeat that logic.
-5. Errors are `AppError`; global `QueryCache`/`MutationCache` `onError` shows toasts for unexpected errors; field validation errors are mapped to forms.
-6. Money-posting mutations send `Idempotency-Key` (generated in the hook).
-7. Defaults: `staleTime` 30s for lists, 5 min for metadata (plus ETag), `retry` 1 for queries / 0 for mutations, `refetchOnWindowFocus` false for forms.
+5. Errors are `AppError`; global `QueryCache`/`MutationCache` `onError` shows toasts for unexpected errors; field validation errors are mapped to forms. In detail (`packages/api-client/src/errors.ts`):
+   - an HTTP error is an **`ApiError`** (`AppError` + `httpStatus` + `requestId`); a body that is not the 07 §2 shape (proxy HTML) becomes `INTERNAL` with the `X-Request-Id` header; a 2xx body that fails its Zod schema becomes `INTERNAL` "Unexpected response from server" (contract mismatch is loud, never mistyped);
+   - no response / timeout (30 s default) is a **`NetworkError`** (`kind: 'offline' | 'timeout'`); a caller's own abort is re-thrown unchanged;
+   - **toasted globally** (`isUnexpectedError`): `NetworkError`, 5xx, `INTERNAL`, `RATE_LIMITED`, and non-API errors (bugs) — with the request id as reference (`errors.unexpected`). Toasts use a fixed id, so a burst of failures shows one toast;
+   - **not toasted** (the screen handles them): `VALIDATION_FAILED` → form fields, `BUSINESS_RULE` → inline banner, `VERSION_CONFLICT` → conflict dialog (14 §4.3), `FORBIDDEN`/`NOT_FOUND` → the screen's error state;
+   - `SESSION_EXPIRED`/`UNAUTHENTICATED` → `onSessionExpired` (login redirect with P1-02);
+   - a query/mutation can opt out of the global toast with `meta: { silent: true }`.
+6. Money-posting mutations send `Idempotency-Key` (generated in the hook). The key is generated **once per submit** and reused if the same submit is retried, then reset after success (`useCreateRecord(entity, schema, { idempotent: true })` shows the pattern).
+7. Defaults (`createQueryClient`, `STALE_TIME`): `staleTime` 30s for lists, 5 min for metadata (plus ETag), `retry` 1 for queries **only for unexpected errors** (never for 4xx or 429) / 0 for mutations, `refetchOnWindowFocus` false for forms (`useEntityRecord`).
 8. Company switch → `queryClient.clear()` (all data is company-scoped).
 9. Server Components may prefetch with `HydrationBoundary` for first-load speed.
+10. Hooks get the HTTP client from context (`useHttp()` under `<ApiClientProvider http={…}>`), never from a module-level singleton (SSR-safe; tests inject their own). The app creates the client once with `getContext()` returning the current `companyId`/`locale`, so a switch applies to the next request.
 
 Example:
 ```ts
@@ -154,6 +161,7 @@ export const reKeys = {
 
 // packages/api-client/src/hooks/real-estate/useAvailability.ts
 export function useAvailability(projectId: string, filters?: AvailabilityFilter) {
+  const http = useHttp();
   return useQuery({
     queryKey: reKeys.availability(projectId, filters),
     queryFn: () => http.get(`/real-estate/projects/${projectId}/availability`, {
@@ -164,19 +172,23 @@ export function useAvailability(projectId: string, filters?: AvailabilityFilter)
 
 // packages/api-client/src/hooks/real-estate/useCreateCollection.ts
 export function useCreateCollection() {
+  const http = useHttp();
   const qc = useQueryClient();
+  const pendingKey = useRef<string | null>(null); // one key per submit (rule 6)
   return useMutation({
     mutationFn: (input: CreateCollectionInput) =>
-      http.post('/real-estate/collections', input, {
-        schema: CollectionResponse, idempotencyKey: crypto.randomUUID() }),
+      http.post('/real-estate/collections', {
+        body: input, schema: CollectionResponse,
+        idempotencyKey: (pendingKey.current ??= newIdempotencyKey()) }),
     onSuccess: (res) => {
+      pendingKey.current = null;
       qc.invalidateQueries({ queryKey: reKeys.schedule(res.saleId) });
       qc.invalidateQueries({ queryKey: reKeys.sale(res.saleId) });
     },
   });
 }
 ```
-Generic metadata hooks (`useEntityList(entity, params)`, `useEntityRecord(entity, id)`, `useUpdateRecord(entity)`) power all metadata screens; module hooks exist only for module action endpoints.
+Generic metadata hooks (`useEntityList(entity, itemSchema, params)`, `useEntityRecord(entity, id, schema)`, `useCreateRecord(entity, schema)`, `useUpdateRecord(entity, schema)`, keys from `entityKeys`) power all metadata screens; module hooks exist only for module action endpoints. Hook tests use MSW with `onUnhandledFrame: 'error'`, so an unmocked request fails the test instead of reaching the network.
 
 ### 3.4 Client state: Zustand
 - Allowed: UI state (sidebar, modals, theme, density), session context (current company/branch/locale), user preferences, transient multi-step wizard state, grid selection.
@@ -296,6 +308,7 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | Vitest | 5.1.x | |
 | Playwright | 1.65.x | E2E + PDF rendering in `erp-worker`; `@axe-core/playwright` 4.14.x for WCAG checks |
 | Testing Library (react / user-event) / jsdom | 16.3.x / 14.6.x / 31.0.x | component tests |
+| msw | 3.0.x | API mocking in hook tests (`setupServer` from `msw/node`). MSW 3 renamed `onUnhandledRequest` → `onUnhandledFrame`; its default only warns, so tests pass `'error'` |
 | eslint-plugin-react-hooks / jsx-a11y / @next/eslint-plugin-next | 7.1.x / 6.10.x / 16.4.x | jsx-a11y declares ESLint ≤ 9 but works with 10 (verified) |
 | Storybook | 10.6.x (`@storybook/react-vite`, addon-a11y, addon-docs; Vite 8.4.x) | 11.x released 2026-12-01 — evaluate later |
 | svgo / @svgr/core + @svgr/plugin-jsx | 4.1.x / 8.1.x | icon pipeline; SVGR's last release is 2023-08 — build-time only, never shipped |

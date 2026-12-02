@@ -6,7 +6,8 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | Topic | Rule |
 |---|---|
 | Auth | Session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`) for web; `Authorization: Bearer <api_key>` for integrations |
-| CSRF | Double-submit token header `X-CSRF-Token` for cookie auth |
+| Base URL | `/api/v1`, **same origin** as the web app: the browser never calls another host, so the session cookie needs no CORS. Production: Caddy routes `/api/*` to erp-api; dev: erp-web's `next.config.ts` rewrites `/api/*` to `ERP_API_URL` (default `http://localhost:4000`) |
+| CSRF | Double-submit for cookie auth: the server sets a readable (non-`HttpOnly`) cookie `nexus_csrf`; the client copies it into header `X-CSRF-Token` on every POST/PUT/PATCH/DELETE (`@nexus/api-client` does this). Cookie issue + verification: P1-02 |
 | Company context | Header `X-Company-Id` is **authoritative per request** (must be in user's allowed companies; lets browser tabs work in different companies); if absent → user's default company |
 | Locale | `Accept-Language: en|bn` |
 | IDs | UUID strings |
@@ -19,7 +20,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | Concurrency | Updates require `version`; mismatch → 409 `VERSION_CONFLICT` |
 | Idempotency | `Idempotency-Key` header on POST actions that post money (collections, payments) |
 | Rate limit | 300 req/min/user default; login 10/min/IP |
-| Request id | Every response has `X-Request-Id` (`req_<32 hex>`), also the `requestId` in error bodies and logs. A safe incoming `X-Request-Id` (`^[A-Za-z0-9_-]{8,64}$`, e.g. from the proxy) is reused |
+| Request id | Every response has `X-Request-Id` (`req_<32 hex>`), also the `requestId` in error bodies and logs. A safe incoming `X-Request-Id` (`^[A-Za-z0-9_-]{8,64}$`, e.g. from the proxy) is reused. The web client shows it as the error reference for unexpected errors (14 §6); for a non-JSON error (e.g. a proxy 502 page) it takes the header value |
 | Request body | JSON, max 1 MB. Malformed JSON → 400 `BAD_REQUEST` "Malformed JSON body"; too large → 400 `BAD_REQUEST` "Request body too large". Validation paths: body fields plain (`lines[1].amount`), others prefixed (`query.pageSize`, `params.id`) |
 
 ## 2. Error format

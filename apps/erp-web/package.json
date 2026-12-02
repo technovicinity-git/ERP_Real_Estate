@@ -15,6 +15,7 @@
     "clean": "node -e \"for (const d of ['.next','dist','test-results','playwright-report']) fs.rmSync(d,{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@nexus/api-client": "workspace:*",
     "@nexus/i18n": "workspace:*",
     "@nexus/icons": "workspace:*",
     "@nexus/ui": "workspace:*",
