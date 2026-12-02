@@ -58,6 +58,17 @@ pnpm clean            # remove build output
 
 Before every commit: `pnpm lint && pnpm typecheck && pnpm test`.
 
+### Web app (erp-web)
+
+```sh
+pnpm --filter @nexus/erp-web dev                         # http://localhost:3000
+pnpm --filter @nexus/erp-web exec playwright install chromium   # once
+pnpm test:e2e                                            # build + Playwright (EN/BN, light/dark, a11y)
+```
+
+UI tasks attach the EN + BN screenshots from `apps/erp-web/test-results/screenshots/` to the
+PR (docs/14 §13).
+
 ## Layout
 
 `apps/` deployable apps · `packages/` shared platform libraries · `modules/` business

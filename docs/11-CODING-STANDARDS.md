@@ -56,22 +56,32 @@ modules/real-estate/
 | Tables | TanStack Table + TanStack Virtual | via `packages/ui` DataGrid |
 | Styling | Tailwind CSS 4 + shadcn/ui primitives + `cva` variants + `cn()` | Design tokens as CSS variables |
 | Icons | **Reusable SVG components** in `packages/icons` | No inline `<svg>` in features, no extra icon libraries. shadcn's default `lucide-react` imports are replaced with `packages/icons`; `lucide-react` is blocked by ESLint `no-restricted-imports` |
-| i18n | `packages/i18n` (`t('re.unit.facing')`) | No hard-coded labels. Metadata labels are inline `I18nText` (03 §2); `t()` keys are for coded UI |
+| i18n | `packages/i18n` (`t('re.unit.facing')`) | No hard-coded labels. Metadata labels are inline `I18nText` (03 §2); `t()` keys are for coded UI. See §3.8 |
 
 ### 3.2 Folder structure
 ```
 apps/erp-web/
-  app/
+  src/app/
+    layout.tsx                                    <html lang>, fonts, skip link, Providers
+    providers.tsx                                 QueryClientProvider, theme, i18n, toaster
+    loading.tsx  error.tsx  not-found.tsx         translated loading / error / 404 states
     (auth)/login/page.tsx
     (app)/layout.tsx                              app shell (sidebar, topbar, company switcher)
     (app)/[module]/[entity]/page.tsx              generic list (metadata)
     (app)/[module]/[entity]/[id]/page.tsx         generic form (metadata)
     (app)/real-estate/availability/page.tsx       specialized screen
-    providers.tsx                                 QueryClientProvider, theme, i18n, toaster
-  features/                                       app-specific feature components
+  src/features/                                   app-specific feature components
+    shell/LanguageToggle.tsx  shell/ThemeToggle.tsx
     real-estate/availability/AvailabilityGrid.tsx
     real-estate/collections/CollectionEntry.tsx
-  lib/                                            app-only helpers (no API calls)
+  src/lib/                                        app-only helpers (no API calls), e.g. locale.ts
+  test/                                           component tests (Vitest + jsdom)
+  e2e/                                            Playwright specs (`test:e2e`)
+
+packages/i18n/
+  src/dictionaries/en.json, bn.json               flat dotted keys; en is the source of truth
+  src/locales.ts  translate.ts  load.ts           framework-free core (`@nexus/i18n`)
+  src/react.tsx                                   I18nProvider + useI18n (`@nexus/i18n/react`)
 
 packages/api-client/
   src/
@@ -209,6 +219,14 @@ export type IconProps = React.SVGProps<SVGSVGElement> & {
 - Every interactive element has an accessible label; keyboard shortcuts: `Ctrl+S` save, `Ctrl+Enter` submit, `/` search.
 - Loading = `Skeleton`, empty = `EmptyState`, error = `ErrorState` with retry — consistently on every screen.
 
+### 3.8 Translations (`packages/i18n`)
+- Keys are flat and dotted (`shell.language.switchTo`), camelCase segments, in `src/dictionaries/en.json` + `bn.json`. **English is the source of truth**: `MessageKey = keyof en`, so an unknown key is a compile error. Tests fail if `bn` misses a key, has an empty value, drops a `{placeholder}`, or copies English (brand names excepted). Module dictionaries (`modules/*/src/i18n`) follow the same rules.
+- `t(key, { name })` interpolates `{name}`. Missing translations fall back bn → en → key (never `undefined`); `onMissing` reports them.
+- Language choice: cookie `nexus_locale` → browser `Accept-Language` (`bn*` → bn) → en (`negotiateLocale`). Server components use `getTranslator(await getRequestLocale())`; client components use `useI18n()`.
+- Switching is instant: `setLocale()` loads the dictionary, re-renders client components, sets the cookie and `<html lang>`, and returns the new `t` (e.g. for a toast in the new language); then `router.refresh()` re-renders server components — no full reload (14 §7).
+- Text in another language than the page (e.g. "বাংলা" on an English page) is wrapped in an element with `lang`, so screen readers and fonts switch (`:lang(bn)` uses the Bengali font, line-height 1.6).
+- Brand names and each language's own name (`LOCALE_NAMES`) are not translated.
+
 ## 4. Testing
 | Level | Tool | Minimum |
 |---|---|---|
@@ -241,7 +259,8 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | TypeScript | 6.0.x | Not 7.x: typescript-eslint supports TypeScript `<6.1` |
 | ESLint / typescript-eslint | 10.x / 8.74.x | |
 | Prettier | 3.10.x | |
-| Next.js | 16.4.x | React 19.x |
+| Next.js | 16.4.x | React 19.3.x; Turbopack build; `next typegen` before `tsc`. Next 16 changed many APIs — check the docs bundled in `node_modules/next/dist/docs/` (per app) rather than older examples. `agentRules: false` stops `next dev` writing its own `AGENTS.md`; the root one is the only rules file. Open the dev server at `http://localhost:3000`: Next 16 blocks dev resources for other hosts (e.g. `127.0.0.1`) unless listed in `allowedDevOrigins` |
+| next-themes | 0.4.x | light/dark/system via `class` on `<html>` |
 | Express | 5.3.x | native async error handling |
 | Drizzle ORM / drizzle-kit | 0.45.4 / 0.31.11 | stable line; evaluate 1.0 when GA |
 | pg / @types/pg | 8.23.x / 8.23.x | |
@@ -250,10 +269,15 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | Zod | 4.6.x | `@asteasolutions/zod-to-openapi` 9.x |
 | TanStack Query | 5.108.x | |
 | Zustand | 5.1.x | |
-| Tailwind CSS | 4.3.x | CSS-first config |
+| Tailwind CSS | 4.3.x | CSS-first config in `globals.css` (`@source` scans `packages/ui`); `@tailwindcss/postcss`, `tw-animate-css` 1.4.x |
+| class-variance-authority / clsx / tailwind-merge | 0.7.x / 2.1.x / 3.7.x | `cn()` + variants in `packages/ui` |
+| sonner | 2.0.x | toasts, wrapped as `Toaster` + `toast` in `@nexus/ui` (apps never import it directly) |
+| @radix-ui/react-slot | 1.5.x | `asChild` |
 | shadcn CLI | 4.23.x | components are copied into `packages/ui` |
 | Vitest | 5.1.x | |
-| Playwright | 1.65.x | E2E + PDF rendering in `erp-worker` |
+| Playwright | 1.65.x | E2E + PDF rendering in `erp-worker`; `@axe-core/playwright` 4.14.x for WCAG checks |
+| Testing Library (react / user-event) / jsdom | 16.3.x / 14.6.x / 31.0.x | component tests |
+| eslint-plugin-react-hooks / jsx-a11y / @next/eslint-plugin-next | 7.1.x / 6.10.x / 16.4.x | jsx-a11y declares ESLint ≤ 9 but works with 10 (verified) |
 | Storybook | 10.x | |
 | BullMQ | 6.x | |
 | Pino / pino-http | 10.4.x / 11.0.x | `quietReqLogger`: app log lines bind only `requestId` |

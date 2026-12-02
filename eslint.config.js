@@ -2,10 +2,16 @@
 // ESLint 10 looks up the config from each linted file's directory, so `eslint .`
 // inside any workspace package resolves to this file.
 import js from '@eslint/js';
+import nextPlugin from '@next/eslint-plugin-next';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import prettier from 'eslint-config-prettier';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import reactHooks from 'eslint-plugin-react-hooks';
 import simpleImportSort from 'eslint-plugin-simple-import-sort';
 import tseslint from 'typescript-eslint';
+
+/** Next.js apps (App Router). */
+const NEXT_APPS = ['apps/erp-web', 'apps/control-web'];
 
 export default defineConfig(
   globalIgnores([
@@ -14,6 +20,9 @@ export default defineConfig(
     '**/.turbo/**',
     '**/coverage/**',
     '**/.next/**',
+    '**/next-env.d.ts',
+    '**/test-results/**',
+    '**/playwright-report/**',
     // Deliberately bad code used by test/workspace.test.ts to prove rules fire.
     'test/fixtures/**',
   ]),
@@ -56,6 +65,24 @@ export default defineConfig(
           ],
         },
       ],
+    },
+  },
+
+  // React: hooks rules and accessibility lint for every component (docs/14 §8).
+  {
+    files: ['**/*.tsx'],
+    extends: [reactHooks.configs.flat['recommended-latest'], jsxA11y.flatConfigs.recommended],
+  },
+
+  // Next.js rules (incl. Core Web Vitals) for the App Router apps.
+  {
+    files: NEXT_APPS.map((app) => `${app}/**/*.{ts,tsx}`),
+    plugins: { '@next/next': nextPlugin },
+    rules: {
+      ...nextPlugin.configs.recommended.rules,
+      ...nextPlugin.configs['core-web-vitals'].rules,
+      // Pages Router only; these apps use the App Router (no pages/ directory).
+      '@next/next/no-html-link-for-pages': 'off',
     },
   },
 

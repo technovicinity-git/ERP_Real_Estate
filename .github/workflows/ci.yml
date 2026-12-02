@@ -1,6 +1,5 @@
 # CI for every pull request (docs/10-DEPLOYMENT-DEVOPS.md §7).
-# Stages added by later tasks: API tests with Postgres, build images, E2E (Playwright),
-# Semgrep, Trivy.
+# Stages added by later tasks: build images, Semgrep, Trivy.
 name: CI
 
 on:
@@ -57,6 +56,44 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+  e2e:
+    name: E2E (Playwright) — EN/BN, light/dark, a11y, 3 viewports
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm (version from package.json "packageManager")
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node (version from .nvmrc)
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @nexus/erp-web exec playwright install --with-deps chromium
+
+      - name: Run E2E tests (builds the app first)
+        run: pnpm test:e2e
+
+      # docs/14 §13: EN + BN screenshots for every UI PR.
+      - name: Upload screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-screenshots-and-report
+          path: |
+            apps/erp-web/test-results/screenshots/
+            apps/erp-web/playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
 
   dev-stack:
     name: Local dev stack is healthy (compose.yaml)

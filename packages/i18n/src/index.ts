@@ -1,2 +1,5 @@
-// @nexus/i18n — Translation loader + en/bn base dictionaries
-export {};
+// @nexus/i18n — Translation loader + en/bn base dictionaries (framework-free).
+// React bindings: `@nexus/i18n/react`.
+export * from './load.js';
+export * from './locales.js';
+export * from './translate.js';

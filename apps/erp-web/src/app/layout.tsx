@@ -1,0 +1,59 @@
+import './globals.css';
+
+import { getTranslator, loadMessages } from '@nexus/i18n';
+import type { Metadata, Viewport } from 'next';
+import { Inter, Noto_Sans_Bengali } from 'next/font/google';
+import type { ReactNode } from 'react';
+
+import { getRequestLocale } from '../lib/locale';
+import { Providers } from './providers';
+
+// Fonts are downloaded at build time and self-hosted (docs/14 §2.1).
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' });
+const bengali = Noto_Sans_Bengali({
+  subsets: ['bengali'],
+  variable: '--font-bengali',
+  display: 'swap',
+});
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslator(await getRequestLocale());
+  return { title: t('app.name') };
+}
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+    { media: '(prefers-color-scheme: dark)', color: '#0a0a0a' },
+  ],
+};
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const locale = await getRequestLocale();
+  const messages = await loadMessages(locale);
+  const t = await getTranslator(locale);
+
+  return (
+    // suppressHydrationWarning: next-themes sets the theme class before hydration.
+    <html
+      lang={locale}
+      className={`${inter.variable} ${bengali.variable}`}
+      suppressHydrationWarning
+    >
+      <body>
+        <Providers locale={locale} messages={messages}>
+          {/* First focusable element: lets keyboard users skip the header (14 §8). */}
+          <a
+            href="#main"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:ring-2 focus:ring-ring"
+          >
+            {t('shell.skipToContent')}
+          </a>
+          {children}
+        </Providers>
+      </body>
+    </html>
+  );
+}

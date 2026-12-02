@@ -92,7 +92,9 @@ describe('workspace package conventions (docs/11 §2.1)', () => {
     expect(readJson<{ extends?: string }>(`${base}/tsconfig.json`).extends).toBe(
       '../../tsconfig.base.json',
     );
-    expect(existsSync(join(ROOT, base, 'src', 'index.ts'))).toBe(true);
+    // Libraries expose src/index.ts; apps only need src/ (a Next.js app has no index).
+    const entry = group === 'apps' ? join(ROOT, base, 'src') : join(ROOT, base, 'src', 'index.ts');
+    expect(existsSync(entry), entry).toBe(true);
   });
 
   it('has unique package names', () => {
