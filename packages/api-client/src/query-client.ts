@@ -21,6 +21,11 @@ declare module '@tanstack/react-query' {
 export interface QueryMetaOptions extends Record<string, unknown> {
   /** Don't toast unexpected errors for this query/mutation (the screen shows its own state). */
   silent?: boolean;
+  /**
+   * Called without a session on purpose (login, CSRF token): a 401 here is an answer for
+   * the screen (e.g. wrong password), not an expired session — never redirect for it.
+   */
+  public?: boolean;
 }
 
 export interface QueryClientCallbacks {
@@ -32,7 +37,7 @@ export interface QueryClientCallbacks {
 
 export function createQueryClient(callbacks: QueryClientCallbacks = {}): QueryClient {
   const handle = (error: unknown, meta: QueryMetaOptions | undefined) => {
-    if (isSessionError(error)) {
+    if (isSessionError(error) && !meta?.public) {
       callbacks.onSessionExpired?.(error);
       return;
     }

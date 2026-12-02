@@ -13,6 +13,10 @@ export const ERROR_HTTP_STATUS = {
   LIMIT_REACHED: 402,
   FORBIDDEN: 403,
   FIELD_FORBIDDEN: 403,
+  /** Too many failed logins; `Retry-After` says when to try again (09 §1). */
+  ACCOUNT_LOCKED: 403,
+  /** Signed in with a temporary password: only me/logout/password change are allowed. */
+  PASSWORD_CHANGE_REQUIRED: 403,
   NOT_FOUND: 404,
   VERSION_CONFLICT: 409,
   DUPLICATE: 409,

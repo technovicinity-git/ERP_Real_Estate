@@ -57,6 +57,9 @@ test.describe('keyboard only', () => {
     await runCommand(page, 'units');
     await expect(page).toHaveURL(/\/real-estate\/units$/);
     await expect(heading(page)).toHaveText('Page not found');
+    // Next loads an unknown URL as a full page (not a client navigation): wait until the
+    // reloaded app is interactive again before using the keyboard.
+    await ready(page);
     await expectPaletteGroup(page, 'Recent', ['Units', 'Dashboard']);
 
     // Pin it from the palette; it appears under Favorites.
@@ -93,8 +96,9 @@ test.describe('keyboard only', () => {
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
 
-    // Notifications: from the content, Shift+Tab back to the bell (language, theme, bell).
+    // Notifications: from the content, Shift+Tab back to the bell (account, language, theme, bell).
     await page.locator('main#main').focus();
+    await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Shift+Tab');

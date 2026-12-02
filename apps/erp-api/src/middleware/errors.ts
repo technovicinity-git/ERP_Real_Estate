@@ -38,6 +38,11 @@ export function errorHandler(): ErrorRequestHandler {
       return;
     }
     const appError = toAppError(error);
+    // Errors may carry response headers, e.g. Retry-After on ACCOUNT_LOCKED (09 §1).
+    const headers = (error as { headers?: unknown }).headers;
+    if (isAppError(error) && headers && typeof headers === 'object') {
+      res.set(headers as Record<string, string>);
+    }
     const log = req.ctx?.log ?? req.log;
     if (appError.status >= 500) {
       // Full detail (stack, original message) goes to the log, never to the client.

@@ -4,12 +4,13 @@
 // shortcuts sheet and offline banner, and the page in <main>. The page content is keyed by the
 // tab's company, so a company switch remounts it (fresh queries, no stale form values)
 // while the shell itself stays put.
+import { useMe } from '@nexus/api-client';
 import { visibleMenu } from '@nexus/core-metadata';
 import { useI18n } from '@nexus/i18n/react';
 import { useNavStore, usePreferencesStore, useSessionStore, useUiStore } from '@nexus/stores';
 import { AppShell, type LinkComponent, Sidebar, Topbar } from '@nexus/ui';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Fragment, type ReactNode, useEffect, useMemo } from 'react';
 
 import { BrandLink } from './BrandLink';
@@ -26,6 +27,7 @@ import { ThemeToggle } from './ThemeToggle';
 import { toNavGroup, toSidebarGroups } from './to-sidebar-groups';
 import { useRecordRecent } from './use-record-recent';
 import { useShellData } from './use-shell-data';
+import { UserMenu } from './UserMenu';
 
 /** Recent pages shown in the sidebar (the palette shows them too). */
 const SIDEBAR_RECENT = 5;
@@ -42,6 +44,8 @@ const canSeeEverything = () => true;
 export function ErpShell({ children }: { children: ReactNode }) {
   const { t, locale } = useI18n();
   const pathname = usePathname();
+  const router = useRouter();
+  const me = useMe();
   const { menu } = useShellData();
   const navOpen = useUiStore((s) => s.mobileNavOpen);
   const setNavOpen = useUiStore((s) => s.setMobileNavOpen);
@@ -51,6 +55,12 @@ export function ErpShell({ children }: { children: ReactNode }) {
   const recent = useNavStore((s) => s.recent);
 
   useRecordRecent();
+
+  // Signed in with a temporary password: nothing else works until it's changed (09 §1).
+  const mustChange = me.data?.user.mustChangePassword === true;
+  useEffect(() => {
+    if (mustChange) router.replace(`/change-password?next=${encodeURIComponent(pathname)}`);
+  }, [mustChange, pathname, router]);
 
   // Following a link closes the drawer.
   useEffect(() => {
@@ -99,6 +109,7 @@ export function ErpShell({ children }: { children: ReactNode }) {
               <NotificationsBell />
               <ThemeToggle />
               <LanguageToggle />
+              <UserMenu />
             </div>
           }
         />

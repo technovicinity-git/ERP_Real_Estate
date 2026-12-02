@@ -1,0 +1,197 @@
+// Test harness for auth: real PostgreSQL (migrations + seed), the auth service with an
+// in-memory counter store and a controllable clock, and a cookie-aware client that sends
+// X-CSRF-Token like @nexus/api-client does.
+import { CSRF_COOKIE, CSRF_HEADER } from '@nexus/contracts';
+import { hashPassword } from '@nexus/core-auth';
+import {
+  createDb,
+  type DbHandle,
+  runMigrations,
+  seedInstance,
+  userCompanyAccess,
+  users,
+} from '@nexus/db';
+import type { Express } from 'express';
+import request, { type Response } from 'supertest';
+
+import {
+  startTestDatabase,
+  type TestDatabase,
+} from '../../../../packages/db/test/support/postgres.js';
+import { createApp } from '../../src/app.js';
+import { type CounterStore, MemoryCounterStore } from '../../src/auth/counters.js';
+import { AuthService } from '../../src/auth/service.js';
+import type { AuthConfig } from '../../src/config.js';
+import { Readiness } from '../../src/health.js';
+import { createLogger } from '../../src/logger.js';
+
+export const ADMIN = { username: 'admin', password: 'Temp-admin-pass-1' };
+export const SALES = { username: 'salma', email: 'salma@demo.test', password: 'Sales-pass-123' };
+export const TENANT_CODE = 'demo';
+
+export const AUTH_CONFIG: AuthConfig = {
+  tenantCode: TENANT_CODE,
+  idleTimeoutMinutes: 30,
+  absoluteTimeoutHours: 12,
+  maxFailedAttempts: 5,
+  lockMinutes: 15,
+  loginRatePerMinute: 10,
+  cookieSecure: false,
+};
+
+export interface AuthWorld {
+  pg: TestDatabase;
+  owner: DbHandle;
+  app: DbHandle;
+  tenantId: string;
+  companyId: string;
+  adminId: string;
+  salesId: string;
+  clock: { now: Date; advanceMinutes(m: number): void };
+  close(): Promise<void>;
+}
+
+export async function startAuthWorld(): Promise<AuthWorld> {
+  const pg = await startTestDatabase();
+  await runMigrations({ connectionString: pg.ownerUrl });
+  const owner = createDb({ connectionString: pg.ownerUrl });
+  const app = createDb({ connectionString: pg.appUrl });
+  const seeded = await seedInstance(
+    owner.db,
+    {
+      tenant: { code: TENANT_CODE, name: 'Demo' },
+      company: { code: 'DEMO', name: 'Demo Developers Ltd.' },
+      admin: {
+        username: ADMIN.username,
+        fullName: 'System Administrator',
+        password: ADMIN.password,
+      },
+    },
+    { hashPassword },
+  );
+  const [sales] = await owner.db
+    .insert(users)
+    .values({
+      tenantId: seeded.tenantId,
+      username: SALES.username,
+      email: SALES.email,
+      fullName: 'Salma Begum',
+      passwordHash: await hashPassword(SALES.password),
+      locale: 'bn',
+    })
+    .returning({ id: users.id });
+  await owner.db.insert(userCompanyAccess).values({
+    tenantId: seeded.tenantId,
+    userId: sales!.id,
+    companyId: seeded.companyId!,
+    isDefault: true,
+  });
+  const clock = {
+    now: new Date('2026-12-02T04:00:00Z'),
+    advanceMinutes(m: number) {
+      this.now = new Date(this.now.getTime() + m * 60_000);
+    },
+  };
+  return {
+    pg,
+    owner,
+    app,
+    tenantId: seeded.tenantId,
+    companyId: seeded.companyId!,
+    adminId: seeded.adminUserId!,
+    salesId: sales!.id,
+    clock,
+    close: async () => {
+      await app.close();
+      await owner.close();
+      await pg.stop();
+    },
+  };
+}
+
+/** A fresh Express app on the world's database (fresh counters unless given). */
+export async function buildAuthApp(
+  world: AuthWorld,
+  options: { counters?: CounterStore; config?: Partial<AuthConfig> } = {},
+): Promise<{ app: Express; service: AuthService; counters: CounterStore }> {
+  const counters = options.counters ?? new MemoryCounterStore(() => world.clock.now);
+  const service = await AuthService.create({
+    db: world.app.db,
+    counters,
+    config: { ...AUTH_CONFIG, ...options.config },
+    now: () => world.clock.now,
+  });
+  const logger = createLogger({ logLevel: 'silent', nodeEnv: 'test' });
+  const app = createApp({
+    logger,
+    readiness: new Readiness(),
+    auth: { service, counters },
+    trustProxy: 'loopback', // supertest connects from 127.0.0.1; X-Forwarded-For sets req.ip
+    registerRoutes: (router) => {
+      router.get('/probe', (req, res) => {
+        res.json({ user: req.ctx.user, companyId: req.ctx.companyId });
+      });
+      router.post('/probe', (_req, res) => {
+        res.json({ ok: true });
+      });
+    },
+  });
+  return { app, service, counters };
+}
+
+/** Browser-like client: keeps cookies, echoes the CSRF cookie in X-CSRF-Token. */
+export class Browser {
+  readonly cookies = new Map<string, string>();
+  ip = '203.0.113.7';
+
+  constructor(private readonly app: Express) {}
+
+  private remember(res: Response) {
+    const set = res.headers['set-cookie'] as unknown as string[] | undefined;
+    for (const line of set ?? []) {
+      const [pair] = line.split(';');
+      const index = pair!.indexOf('=');
+      const name = pair!.slice(0, index);
+      const value = decodeURIComponent(pair!.slice(index + 1));
+      const cleared = /expires=Thu, 01 Jan 1970/i.test(line) || value === '';
+      if (cleared) this.cookies.delete(name);
+      else this.cookies.set(name, value);
+    }
+    return res;
+  }
+
+  private cookieHeader() {
+    return [...this.cookies].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ');
+  }
+
+  async get(path: string, headers: Record<string, string> = {}): Promise<Response> {
+    const res = await request(this.app)
+      .get(`/api/v1${path}`)
+      .set({ Cookie: this.cookieHeader(), 'X-Forwarded-For': this.ip, ...headers });
+    return this.remember(res);
+  }
+
+  async post(
+    path: string,
+    body: object = {},
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
+    const csrf = this.cookies.get(CSRF_COOKIE);
+    const res = await request(this.app)
+      .post(`/api/v1${path}`)
+      .set({
+        Cookie: this.cookieHeader(),
+        'X-Forwarded-For': this.ip,
+        ...(csrf ? { [CSRF_HEADER]: csrf } : {}),
+        ...headers,
+      })
+      .send(body);
+    return this.remember(res);
+  }
+
+  /** GET /auth/csrf then POST /auth/login — what the login page does. */
+  async login(username: string, password: string): Promise<Response> {
+    await this.get('/auth/csrf');
+    return this.post('/auth/login', { username, password });
+  }
+}

@@ -73,7 +73,9 @@ test.describe('English browser', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('main#main')).toBeFocused();
 
-    // …and the topbar controls are right before it: the language switch is the last one.
+    // …and the topbar controls are right before it: the account menu, then the language switch.
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('button', { name: 'Account: Salma Begum' })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     const languageButton = page.getByRole('button', { name: 'Switch language to বাংলা' });
     await expect(languageButton).toBeFocused();
@@ -81,6 +83,7 @@ test.describe('English browser', () => {
     await expect(page.getByRole('button', { name: 'Dark mode' })).toBeFocused();
 
     await page.keyboard.press('Tab');
+    await expect(languageButton).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(heading(page)).toHaveText(BN.title);
   });

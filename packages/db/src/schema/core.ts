@@ -4,11 +4,13 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   char,
   check,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgTable,
   smallint,
@@ -135,6 +137,11 @@ export const users = pgTable(
       onDelete: 'restrict',
     }),
     mustChangePassword: boolean('must_change_password').notNull().default(false),
+    /** Consecutive failed logins; reset on success (09 §1 lockout). */
+    failedLoginCount: integer('failed_login_count').notNull().default(0),
+    /** Temporary lockout after too many failures. `status = 'locked'` is the admin lock. */
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
+    passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
   },
   (t) => [
     foreignKey({
@@ -155,6 +162,7 @@ export const users = pgTable(
     check('users_status_check', sql`${t.status} in ('active', 'inactive', 'locked')`),
     check('users_locale_check', sql`${t.locale} in ('en', 'bn')`),
     check('users_manager_not_self_check', sql`${t.managerUserId} <> ${t.id}`),
+    check('users_failed_login_count_check', sql`${t.failedLoginCount} >= 0`),
     tenantIsolation(),
   ],
 ).enableRLS();
@@ -284,6 +292,115 @@ export const userCompanyAccess = pgTable(
     uniqueIndex('user_company_access_one_default_uq')
       .on(t.userId)
       .where(sql`${t.isDefault}`),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+/**
+ * Server-side sessions (09 §1). The browser holds an opaque token in an HttpOnly cookie;
+ * only its SHA-256 is stored, so a leaked table can't be replayed. The CSRF token of the
+ * session is stored the same way (synchronizer token, 07 §1).
+ */
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    tenantId: uuid('tenant_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    csrfTokenHash: text('csrf_token_hash').notNull(),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Last request (updated at most once a minute) — drives the idle timeout. */
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Absolute end (created + 12 h by default), regardless of activity. */
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedReason: text('revoked_reason'),
+  },
+  (t) => [
+    foreignKey({
+      name: 'sessions_tenant_id_fk',
+      columns: [t.tenantId],
+      foreignColumns: [tenants.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'sessions_user_id_fk',
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }).onDelete('restrict'),
+    uniqueIndex('sessions_token_hash_uq').on(t.tokenHash),
+    index('sessions_tenant_id_idx').on(t.tenantId),
+    index('sessions_active_user_idx')
+      .on(t.userId)
+      .where(sql`${t.revokedAt} is null`),
+    check(
+      'sessions_revoked_reason_check',
+      sql`${t.revokedReason} is null or ${t.revokedReason} in ('logout', 'expired', 'password_change', 'admin', 'user_disabled')`,
+    ),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+export const AUDIT_ACTIONS = [
+  'create',
+  'update',
+  'delete',
+  'restore',
+  'transition',
+  'approve',
+  'post',
+  'reverse',
+  'print',
+  'export',
+  'import',
+  'login',
+  'login_failed',
+  'lockout',
+  'logout',
+  'password_change',
+  'session_revoked',
+  'view_as',
+  'rbac_change',
+  'settings_change',
+  'package_install',
+  'license',
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+/**
+ * Append-only audit trail (06 §2, 09 §6). The app role may INSERT and SELECT only; a
+ * trigger rejects UPDATE/DELETE even for owners (migration 0004). Partitioned by month
+ * in P1-06.
+ */
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    tenantId: uuid('tenant_id').notNull(),
+    companyId: uuid('company_id'),
+    /** Actor (null for system actions or a login attempt for an unknown name). */
+    userId: uuid('user_id'),
+    action: text('action').$type<AuditAction>().notNull(),
+    entity: text('entity'),
+    recordId: text('record_id'),
+    before: jsonb('before'),
+    after: jsonb('after'),
+    diff: jsonb('diff'),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+    requestId: text('request_id'),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('audit_log_tenant_at_idx').on(t.tenantId, t.at),
+    index('audit_log_record_idx').on(t.entity, t.recordId),
+    index('audit_log_user_idx').on(t.userId),
+    check(
+      'audit_log_action_check',
+      sql.raw(`action in (${AUDIT_ACTIONS.map((a) => `'${a}'`).join(', ')})`),
+    ),
     tenantIsolation(),
   ],
 ).enableRLS();

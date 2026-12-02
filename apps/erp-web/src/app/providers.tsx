@@ -3,6 +3,7 @@
 // client, toasts.
 import {
   ApiClientProvider,
+  authKeys,
   createHttpClient,
   createQueryClient,
   isApiError,
@@ -17,6 +18,7 @@ import { ThemeProvider, useTheme } from 'next-themes';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { GlobalShortcuts } from '../features/shell/use-global-shortcuts';
+import { loginUrl } from '../lib/safe-next';
 
 /** Same origin; next.config rewrites /api/* to erp-api (Caddy does it in production). */
 const API_BASE_URL = '/api/v1';
@@ -90,19 +92,25 @@ function ApiProviders({ children }: { children: ReactNode }) {
           id: 'unexpected-error',
         });
       },
-      // The login redirect arrives with auth (P1-02).
-      onSessionExpired: () => {
-        toast.error(current.get().t('errors.sessionExpired'), { id: 'session-expired' });
+      // No session (any more): back to sign-in, returning here afterwards (09 §1). A full
+      // navigation, so nothing of the previous session stays in memory.
+      onSessionExpired: (error) => {
+        if (window.location.pathname === '/login') return;
+        const expired = isApiError(error) && error.code === 'SESSION_EXPIRED';
+        window.location.assign(
+          loginUrl(`${window.location.pathname}${window.location.search}`, expired),
+        );
       },
     }),
   );
 
-  // All server data is company-scoped (11 §3.3 rule 8): a switch drops everything cached
-  // (clear() also aborts in-flight requests) and the grid selections of the old company.
+  // Business data is company-scoped (11 §3.3 rule 8): a switch drops it (removing a query
+  // also aborts its in-flight request) and the old company's grid selections. Who is signed
+  // in doesn't change, so the user's own queries (/auth/me) stay — no flicker, no refetch.
   useEffect(
     () =>
       bindCompanyScope(session, () => {
-        queryClient.clear();
+        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== authKeys.all[0] });
         grid.getState().clearAll();
       }),
     [session, grid, queryClient],

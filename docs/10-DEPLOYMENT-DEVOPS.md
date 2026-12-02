@@ -16,7 +16,7 @@
 | Service | Image | Host port(s) | Notes |
 |---|---|---|---|
 | `postgres` | `postgres:16.16` | 5432 | Databases `nexus` (runtime) and `nexus_control` (control plane), and the app roles `nexus_app`/`nexus_api` (06 §1) — all created by `infra/dev/postgres/init`. Apps use `DATABASE_URL` (`nexus_api`); migrations use `MIGRATION_DATABASE_URL` (owner): `pnpm --filter @nexus/db db:migrate` |
-| `valkey` | `valkey/valkey:8.1` | 6379 | Password-protected, AOF persistence; apps connect with `redis://` URLs |
+| `valkey` | `valkey/valkey:8.1` | 6379 | Password-protected, AOF persistence; apps connect with `redis://` URLs. erp-api needs it from P1-02 (login rate limit, failure counters; `/readyz` checks it) |
 | `mailpit` | `axllent/mailpit` | 1025 (SMTP), 8025 (UI) | Catches all outgoing email: http://localhost:8025 |
 | `s3` | `rustfs/rustfs` | 9000 (S3), 9001 (console) | S3-compatible storage; console http://localhost:9001. Replaces MinIO, which is discontinued |
 | `s3-init` | `amazon/aws-cli` | — | One-shot (profile `setup`): creates bucket `S3_BUCKET` if missing. Kept out of the default profile because `docker compose up --wait` fails on any exited container, even exit 0 |

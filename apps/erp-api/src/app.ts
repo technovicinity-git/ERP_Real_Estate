@@ -1,8 +1,13 @@
 // The Express application (docs/02-ARCHITECTURE.md §3). Pipeline:
-//   request id → access log → /healthz /readyz → ctx → JSON body → /api/v1 → 404 → errors
+//   request id → access log → /healthz /readyz → ctx → JSON body
+//   → /api/v1 [authenticate → login rate limit → CSRF → auth routes → module routes]
+//   → 404 → errors
 import express, { type Express, type Router } from 'express';
 import type { Logger } from 'pino';
 
+import type { CounterStore } from './auth/counters.js';
+import { authenticate, authRoutes, csrfProtection, loginRateLimit } from './auth/http.js';
+import type { AuthService } from './auth/service.js';
 import { ctxMiddleware } from './context.js';
 import { healthRouter, type Readiness } from './health.js';
 import { errorHandler, notFound } from './middleware/errors.js';
@@ -17,11 +22,16 @@ export interface AppDeps {
   readiness: Readiness;
   /** Mounts routes under /api/v1 — the hook module manifests use (02 §2 `routes`). */
   registerRoutes?: (router: Router) => void;
+  /** Sessions, CSRF and /auth routes (P1-02). Without it, /api/v1 is unauthenticated (tests). */
+  auth?: { service: AuthService; counters: CounterStore };
+  /** Express `trust proxy`: which proxies' X-Forwarded-For to believe for req.ip. */
+  trustProxy?: string;
 }
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
+  if (deps.trustProxy) app.set('trust proxy', deps.trustProxy);
 
   app.use(requestId());
   app.use(httpLogger(deps.logger));
@@ -31,6 +41,13 @@ export function createApp(deps: AppDeps): Express {
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
   const api = express.Router();
+  if (deps.auth) {
+    const { service, counters } = deps.auth;
+    api.use(authenticate(service));
+    api.post('/auth/login', loginRateLimit(counters, service.config.loginRatePerMinute));
+    api.use(csrfProtection());
+    api.use(authRoutes(service));
+  }
   deps.registerRoutes?.(api);
   app.use(API_PREFIX, api);
 

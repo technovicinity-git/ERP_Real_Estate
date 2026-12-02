@@ -1,6 +1,6 @@
 // Typed fetch wrapper (docs/11 §3.2–3.3, docs/07 §1–2). The ONLY place the browser calls
 // the API; components use the hooks built on it, never this directly.
-import { ErrorResponseSchema } from '@nexus/contracts';
+import { CSRF_COOKIE, CSRF_HEADER, ErrorResponseSchema } from '@nexus/contracts';
 import type { z } from 'zod';
 
 import { ApiError, NetworkError } from './errors.js';
@@ -63,8 +63,8 @@ export interface HttpClientOptions {
   timeoutMs?: number;
 }
 
-export const CSRF_COOKIE = 'nexus_csrf';
-export const CSRF_HEADER = 'X-CSRF-Token';
+// One definition, shared with erp-api (07 §1).
+export { CSRF_COOKIE, CSRF_HEADER };
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /** Reads the CSRF cookie set by the API (P1-02). Undefined outside the browser. */
@@ -94,6 +94,8 @@ export function toQueryString(query: Record<string, QueryValue> | undefined): st
 
 async function toApiError(response: Response): Promise<ApiError> {
   const headerRequestId = response.headers.get('x-request-id') ?? undefined;
+  const retryAfter = Number(response.headers.get('retry-after'));
+  const retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined;
   let body: unknown;
   try {
     body = await response.json();
@@ -106,6 +108,7 @@ async function toApiError(response: Response): Promise<ApiError> {
     return new ApiError(code, message, {
       httpStatus: response.status,
       requestId,
+      retryAfterSeconds,
       ...(details ? { details } : {}),
       ...(rule ? { rule } : {}),
     });

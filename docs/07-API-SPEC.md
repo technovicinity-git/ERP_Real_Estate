@@ -35,7 +35,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | 400 | `VALIDATION_FAILED`, `BAD_REQUEST` |
 | 401 | `UNAUTHENTICATED`, `SESSION_EXPIRED` |
 | 402 | `LICENSE_READONLY`, `MODULE_NOT_LICENSED`, `LIMIT_REACHED` |
-| 403 | `FORBIDDEN`, `FIELD_FORBIDDEN` |
+| 403 | `FORBIDDEN`, `FIELD_FORBIDDEN`, `ACCOUNT_LOCKED` (with `Retry-After`), `PASSWORD_CHANGE_REQUIRED` |
 | 404 | `NOT_FOUND` |
 | 409 | `VERSION_CONFLICT`, `DUPLICATE`, `INVALID_STATE` (workflow), `UNIT_NOT_AVAILABLE` |
 | 422 | `BUSINESS_RULE` (with `rule` key, e.g. `period_locked`) |
@@ -75,7 +75,18 @@ POST /auth/password/forgot       (email/SMS OTP)
 POST /auth/password/reset
 GET  /auth/me                    → user, roles, companies, permissions, locale
 POST /auth/switch-company        {companyId}  → sets the user's default company only
+GET  /auth/csrf                  → 204, sets the pre-login `nexus_csrf` cookie (P1-02)
 ```
+
+**Implemented (P1-02)** — schemas in `@nexus/contracts` (`LoginRequestSchema`, `LoginResponseSchema`, `MeResponseSchema`, `ChangePasswordRequestSchema`, `SwitchCompanyRequestSchema`); responses are parsed through them before sending, so only contract fields leave the API.
+- **Cookies**: `nexus_session` = opaque 32-byte token (HttpOnly, SameSite=Lax, Secure in production, `expires` = absolute session end); `nexus_csrf` = readable CSRF token, same attributes minus HttpOnly. Only SHA-256 hashes of both are stored.
+- **CSRF**: unsafe methods need `X-CSRF-Token` = the `nexus_csrf` cookie (double-submit) **and**, with a session, the session's own token (synchronizer: a cookie planted by a sibling sub-domain is not enough). The login page first calls `GET /auth/csrf`; login itself is CSRF-checked. Failure → 403 `FORBIDDEN`.
+- **Login**: `username` = username or e-mail (case-insensitive). Wrong password and unknown name answer the same 401 `UNAUTHENTICATED` "Invalid username or password". Locked → 403 `ACCOUNT_LOCKED` + `Retry-After` (seconds). Disabled account (only told with the right password) → 403 `FORBIDDEN`. More than 10 attempts/min from one IP → 429 `RATE_LIMITED` + `Retry-After`. 200 → `{ user, mustChangePassword }` + both cookies.
+- **Every other `/api/v1` route needs the session**: no/unknown cookie → 401 `UNAUTHENTICATED`; idle > 30 min, past 12 h, or revoked → 401 `SESSION_EXPIRED` (cookies cleared). With `must_change_password`, everything except `GET /auth/me`, `POST /auth/logout`, `POST /auth/password/change` → 403 `PASSWORD_CHANGE_REQUIRED`.
+- **`X-Company-Id`** must be one of the user's companies (else 403 `FORBIDDEN`); without it the user's default company applies.
+- **`/auth/me`** → `{ user, isSuperAdmin, roles[{key,name}], companies[{id,code,name,isDefault,branchIds}], defaultCompanyId, permissions[] (P1-04), session{expiresAt, idleTimeoutMinutes} }`.
+- **Password change** → 204: checks the current password (400 on `currentPassword`) and the policy (400 on `newPassword`, also when equal to the current one); revokes the user's other sessions; this browser gets new cookies.
+- **Logout** → 204 (idempotent), cookies cleared.
 
 ### 4.2 Metadata
 ```

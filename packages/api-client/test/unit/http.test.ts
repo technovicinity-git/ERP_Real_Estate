@@ -230,6 +230,21 @@ describe('error mapping (07 §2)', () => {
   });
 });
 
+describe('Retry-After', () => {
+  it('is exposed as retryAfterSeconds on the ApiError (lockout / rate limit)', async () => {
+    server.use(
+      http.post(`${API}/auth/login`, () =>
+        HttpResponse.json(errorBody('ACCOUNT_LOCKED', 'Locked'), {
+          status: 403,
+          headers: { 'Retry-After': '840' },
+        }),
+      ),
+    );
+    const error = (await caught(testClient().post('/auth/login', { body: {} }))) as ApiError;
+    expect(error).toMatchObject({ code: 'ACCOUNT_LOCKED', retryAfterSeconds: 840 });
+  });
+});
+
 describe('isUnexpectedError', () => {
   it('is true for network/5xx/INTERNAL/rate limit, false for user-facing 4xx', () => {
     const e = (

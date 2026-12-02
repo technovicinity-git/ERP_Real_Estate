@@ -6,9 +6,12 @@ import { ConfirmDialog } from '../../src/composites/ConfirmDialog.js';
 import { DateText } from '../../src/composites/DateText.js';
 import { EmptyState } from '../../src/composites/EmptyState.js';
 import { ErrorState } from '../../src/composites/ErrorState.js';
+import { FormField } from '../../src/composites/FormField.js';
+import { InlineAlert } from '../../src/composites/InlineAlert.js';
 import { MoneyText } from '../../src/composites/MoneyText.js';
 import { OfflineBanner } from '../../src/composites/OfflineBanner.js';
 import { PageHeader } from '../../src/composites/PageHeader.js';
+import { PasswordInput } from '../../src/composites/PasswordInput.js';
 import { StatCard } from '../../src/composites/StatCard.js';
 import { StatusBadge } from '../../src/composites/StatusBadge.js';
 
@@ -221,5 +224,64 @@ describe('OfflineBanner', () => {
     const banner = screen.getByRole('status');
     expect(banner.textContent).toContain('You’re offline');
     expect(banner.textContent).toContain('Changes can’t be saved.');
+  });
+});
+
+describe('FormField', () => {
+  it('labels the control and wires hint and error for screen readers', () => {
+    render(
+      <FormField label="New password" hint="At least 10 characters" error="Too short">
+        {(p) => <input {...p} />}
+      </FormField>,
+    );
+    const input = screen.getByLabelText('New password');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const described = input.getAttribute('aria-describedby')!.split(' ');
+    expect(described.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      'Too short',
+      'At least 10 characters',
+    ]);
+  });
+
+  it('is valid without an error', () => {
+    render(<FormField label="Username">{(p) => <input {...p} />}</FormField>);
+    const input = screen.getByLabelText('Username');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBeNull();
+  });
+});
+
+describe('PasswordInput', () => {
+  it('hides the password until the toggle is pressed', async () => {
+    render(
+      <PasswordInput
+        aria-label="Password"
+        showLabel="Show password"
+        hideLabel="Hide password"
+        defaultValue="Secret-1"
+      />,
+    );
+    const input = screen.getByLabelText('Password');
+    expect(input.getAttribute('type')).toBe('password');
+    const toggle = screen.getByRole('button', { name: 'Show password' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    await userEvent.setup().click(toggle);
+    expect(input.getAttribute('type')).toBe('text');
+    expect(screen.getByRole('button', { name: 'Hide password' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  });
+});
+
+describe('InlineAlert', () => {
+  it('errors are alerts (announced at once); other tones are status', () => {
+    render(
+      <>
+        <InlineAlert>Wrong password</InlineAlert>
+        <InlineAlert tone="info">Session ended</InlineAlert>
+      </>,
+    );
+    expect(screen.getByRole('alert').textContent).toContain('Wrong password');
+    expect(screen.getByRole('status').textContent).toContain('Session ended');
   });
 });

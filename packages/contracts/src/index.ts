@@ -1,4 +1,5 @@
 // @nexus/contracts — Zod schemas + TS types shared by api/web
+export * from './auth.js';
 export * from './dates.js';
 export * from './errors.js';
 export * from './filter.js';

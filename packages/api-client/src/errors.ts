@@ -8,16 +8,23 @@ export class ApiError extends AppError {
   readonly httpStatus: number;
   /** Server request id for support ("Error ref: req_…", 14 §6), when known. */
   readonly requestId: string | undefined;
+  /** Seconds from `Retry-After` (ACCOUNT_LOCKED, RATE_LIMITED), when the server sent it. */
+  readonly retryAfterSeconds: number | undefined;
 
   constructor(
     code: ErrorCode,
     message: string,
-    options: AppErrorOptions & { httpStatus: number; requestId?: string | undefined },
+    options: AppErrorOptions & {
+      httpStatus: number;
+      requestId?: string | undefined;
+      retryAfterSeconds?: number | undefined;
+    },
   ) {
     super(code, message, options);
     this.name = 'ApiError';
     this.httpStatus = options.httpStatus;
     this.requestId = options.requestId;
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
 }
 

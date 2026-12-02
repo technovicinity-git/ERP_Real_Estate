@@ -9,6 +9,7 @@ export type Locale = 'en' | 'bn';
 
 export interface CtxUser {
   id: string;
+  username: string;
 }
 
 export interface Ctx {
@@ -22,6 +23,8 @@ export interface Ctx {
   companyId: string | null;
   branchIds: readonly string[];
   user: CtxUser | null;
+  /** The session behind the request (P1-02); null on public routes. */
+  sessionId: string | null;
   permissions: ReadonlySet<string>;
   /** Child logger bound to the request id. */
   log: Logger;
@@ -60,6 +63,7 @@ export function ctxMiddleware(): RequestHandler {
       companyId: companyHeader ?? null,
       branchIds: [],
       user: null,
+      sessionId: null,
       permissions: new Set(),
       log: req.log,
     };

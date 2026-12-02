@@ -66,7 +66,8 @@ apps/erp-web/
     providers.tsx                                 QueryClientProvider, theme, i18n, toaster
     loading.tsx  error.tsx                        translated loading / error states outside the shell (own <main>)
     not-found.tsx                                 404 for unknown URLs, rendered inside the shell (real 404 status)
-    (auth)/login/page.tsx
+    (auth)/layout.tsx  login/page.tsx  change-password/page.tsx   sign-in pages without the shell (features/auth)
+  src/proxy.ts                                    session gate: no `nexus_session` cookie → /login?next=… (presence only; the API validates)
     (app)/layout.tsx                              app shell (sidebar, topbar, company switcher) → features/shell/ErpShell
     (app)/loading.tsx  error.tsx  not-found.tsx   the same states inside the shell's <main>
     (app)/page.tsx                                home (dashboard placeholder)
@@ -154,7 +155,7 @@ Rules:
    - a query/mutation can opt out of the global toast with `meta: { silent: true }`.
 6. Money-posting mutations send `Idempotency-Key` (generated in the hook). The key is generated **once per submit** and reused if the same submit is retried, then reset after success (`useCreateRecord(entity, schema, { idempotent: true })` shows the pattern).
 7. Defaults (`createQueryClient`, `STALE_TIME`): `staleTime` 30s for lists, 5 min for metadata (plus ETag), `retry` 1 for queries **only for unexpected errors** (never for 4xx or 429) / 0 for mutations, `refetchOnWindowFocus` false for forms (`useEntityRecord`).
-8. Company switch → `queryClient.clear()` (all data is company-scoped). Wired in `providers.tsx` with `bindCompanyScope(session, …)` from `@nexus/stores` (fires only on a real change); `clear()` also aborts in-flight requests of the old company. The page content is keyed by company, so it remounts and every query refetches for the new company; grid selections are cleared too.
+8. Company switch → drop all company-scoped queries (everything except the signed-in user's own `auth` keys, which don't change with the company). Wired in `providers.tsx` with `bindCompanyScope(session, …)` from `@nexus/stores` (fires only on a real change); `clear()` also aborts in-flight requests of the old company. The page content is keyed by company, so it remounts and every query refetches for the new company; grid selections are cleared too.
 9. Server Components may prefetch with `HydrationBoundary` for first-load speed.
 10. Hooks get the HTTP client from context (`useHttp()` under `<ApiClientProvider http={…}>`), never from a module-level singleton (SSR-safe; tests inject their own). The app creates the client once with `getContext()` returning the current `companyId`/`locale`, so a switch applies to the next request.
 11. Offline: TanStack's `onlineManager` is the single source (`useOnline()` in `features/shell/use-online.ts`). Queries pause offline and refetch on reconnect. Forms disable Save with `useCanSave()`, and the shell shows the offline banner.
@@ -350,6 +351,7 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | tsx | 4.23.x | `pnpm dev` watch mode for Node apps |
 | decimal.js | 10.6.x | private clone in `@nexus/contracts`, half-up |
 | @node-rs/argon2 | 2.2.x | argon2id password hashing in `@nexus/core-auth`; prebuilt napi binaries (no install script, fits pnpm `allowBuilds`) |
+| ioredis | 6.0.x | Valkey client in erp-api (login rate limit, failure counters; BullMQ later). Valkey speaks the Redis protocol |
 | date-fns / @date-fns/tz | 4.4.x / 1.5.x | business-date helpers in `@nexus/contracts` |
 | @vitest/coverage-v8 | 5.1.x | must match Vitest's version |
 | PostgreSQL | 16 (image `postgres:16.16`) | uuidv7 generated in the app |

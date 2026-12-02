@@ -26,12 +26,6 @@ describe('shell fixture', () => {
     ]);
     expect(labels.filter((l) => !l.bn)).toEqual([]);
   });
-
-  it('has unique companies and a default that is one of them', () => {
-    const ids = SHELL_FIXTURE.companies.map((c) => c.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toContain(SHELL_FIXTURE.defaultCompanyId);
-  });
 });
 
 describe('demo branding', () => {

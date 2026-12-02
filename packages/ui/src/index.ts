@@ -90,9 +90,20 @@ export { ConfirmDialog, type ConfirmDialogProps } from './composites/ConfirmDial
 export { DateText, type DateTextProps } from './composites/DateText.js';
 export { EmptyState, type EmptyStateProps } from './composites/EmptyState.js';
 export { ErrorState, type ErrorStateProps } from './composites/ErrorState.js';
+export {
+  FormField,
+  type FormFieldControlProps,
+  type FormFieldProps,
+} from './composites/FormField.js';
+export {
+  InlineAlert,
+  type InlineAlertProps,
+  type InlineAlertTone,
+} from './composites/InlineAlert.js';
 export { MoneyText, type MoneyTextProps } from './composites/MoneyText.js';
 export { OfflineBanner, type OfflineBannerProps } from './composites/OfflineBanner.js';
 export { PageHeader, type PageHeaderProps } from './composites/PageHeader.js';
+export { PasswordInput, type PasswordInputProps } from './composites/PasswordInput.js';
 export { StatCard, type StatCardComparison, type StatCardProps } from './composites/StatCard.js';
 export {
   isStatusTone,

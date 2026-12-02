@@ -14,9 +14,11 @@ const CORE_MIGRATIONS = readdirSync(
   fileURLToPath(new URL('../../migrations', import.meta.url)),
 ).filter((f) => f.endsWith('.sql')).length;
 const CORE_TABLES = [
+  'audit_log',
   'branches',
   'companies',
   'roles',
+  'sessions',
   'tenants',
   'user_company_access',
   'user_roles',

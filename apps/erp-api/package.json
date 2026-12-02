@@ -18,7 +18,9 @@
     "@nexus/contracts": "workspace:*",
     "@nexus/core-auth": "workspace:*",
     "@nexus/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "express": "5.3.0",
+    "ioredis": "6.0.0",
     "pino": "10.4.0",
     "pino-http": "11.0.0",
     "zod": "4.6.7"
@@ -28,6 +30,7 @@
     "@types/express": "5.0.6",
     "@types/supertest": "7.2.1",
     "supertest": "7.3.2",
+    "testcontainers": "12.2.2",
     "tsx": "4.23.15"
   }
 }

@@ -1,8 +1,11 @@
 // erp-api entry point: `pnpm --filter @nexus/erp-api dev` (watch) or `start` (built).
 import { createDb } from '@nexus/db';
+import { Redis } from 'ioredis';
 
 import { createApp } from './app.js';
-import { dbCheck } from './checks.js';
+import { ValkeyCounterStore } from './auth/counters.js';
+import { AuthService } from './auth/service.js';
+import { dbCheck, tenantCheck, valkeyCheck } from './checks.js';
 import { type Config, loadConfig } from './config.js';
 import { Readiness } from './health.js';
 import { createLogger } from './logger.js';
@@ -24,8 +27,24 @@ const database = createDb({
   // /readyz reports the outage while it lasts.
   onPoolError: (err) => logger.warn({ err }, 'Idle database connection failed'),
 });
-const readiness = new Readiness().register('db', dbCheck(database.pool));
-const app = createApp({ logger, readiness });
+const valkey = new Redis(config.valkeyUrl, {
+  // Fail fast while Valkey is down instead of queueing logins; /readyz reports it.
+  maxRetriesPerRequest: 1,
+  enableOfflineQueue: false,
+});
+valkey.on('error', (err) => logger.warn({ err }, 'Valkey connection error'));
+const counters = new ValkeyCounterStore(valkey);
+const auth = await AuthService.create({ db: database.db, counters, config: config.auth });
+const readiness = new Readiness()
+  .register('db', dbCheck(database.pool))
+  .register('valkey', valkeyCheck(counters))
+  .register('tenant', tenantCheck(auth));
+const app = createApp({
+  logger,
+  readiness,
+  auth: { service: auth, counters },
+  trustProxy: config.trustProxy,
+});
 
 const server = app.listen(config.port, (error?: Error) => {
   if (error) {
@@ -43,6 +62,7 @@ function shutdown(signal: NodeJS.Signals): void {
     process.exit(1);
   }, SHUTDOWN_TIMEOUT_MS).unref();
   server.close((error) => {
+    valkey.disconnect();
     database
       .close()
       .catch((err: unknown) => logger.error({ err }, 'Closing the database pool failed'))

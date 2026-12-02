@@ -5,9 +5,28 @@ import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test as base } from '@playwright/test';
 
+import { MockApi } from './mock-api';
+
 const allowedErrors = new WeakMap<Page, RegExp[]>();
 
-export const test = base.extend<{ consoleGuard: void }>({
+export const test = base.extend<{ consoleGuard: void; signedIn: boolean; api: MockApi }>({
+  /** Start each test signed in (session cookie + mocked /auth/me). Auth specs turn it off. */
+  signedIn: [true, { option: true }],
+  api: [
+    async ({ context, baseURL, signedIn }, use) => {
+      const api = new MockApi();
+      await api.install(context);
+      if (signedIn) {
+        const url = baseURL ?? 'http://127.0.0.1:3100';
+        await context.addCookies([
+          { name: 'nexus_session', value: 'e2e-session', url },
+          { name: 'nexus_csrf', value: 'e2e-csrf', url },
+        ]);
+      }
+      await use(api);
+    },
+    { auto: true },
+  ],
   consoleGuard: [
     async ({ page }, use) => {
       const errors: string[] = [];
@@ -31,6 +50,9 @@ export { expect };
 export function allowConsoleError(page: Page, pattern: RegExp) {
   allowedErrors.get(page)?.push(pattern);
 }
+
+/** Chromium logs every deliberate API error answer (wrong password, expired session…). */
+export const AUTH_ERROR_LOAD = /^Failed to load resource: .*status of (400|401|403|429) [(]/;
 
 /** Chromium reports a deliberate 404 load itself. */
 export const NOT_FOUND_LOAD = /^Failed to load resource: .*status of 404/;

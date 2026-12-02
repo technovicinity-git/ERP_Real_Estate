@@ -58,7 +58,13 @@ feature_state(feature_key pk, enabled bool, data_mode[active|readonly|hidden], s
 sessions(id, user_id, token_hash, ip, user_agent, created_at, expires_at, revoked_at)
 ```
 
-**Implemented so far (P0-04, P1-01)**: `tenants`, `companies`, `branches`, `users`, `roles`, `user_roles`, `user_company_access` — all with RLS `tenant_isolation`. Constraints beyond the columns:
+**Implemented so far (P0-04, P1-01, P1-02)**: `tenants`, `companies`, `branches`, `users`, `roles`, `user_roles`, `user_company_access`, `sessions`, `audit_log` — all with RLS `tenant_isolation`.
+- P1-02 adds `users.failed_login_count`, `users.locked_until`, `users.password_changed_at`.
+- `sessions` adds `csrf_token_hash`, `last_seen_at` and `revoked_reason` (logout | expired | password_change | admin | user_disabled). It is a link-style table: no `version`/`deleted_at`/`cf`.
+- `audit_log` is **append-only**: the app role has SELECT/INSERT only, and a trigger rejects UPDATE/DELETE/TRUNCATE even for owners (migration 0004). It is unpartitioned until P1-06. Its action list adds `login_failed`, `lockout`, `password_change` and `session_revoked`.
+- `instance_tenant_id(code)` (SECURITY DEFINER, `search_path` pinned, EXECUTE for `nexus_app` only) returns the id of the active tenant with that code. That lets the API find its tenant (`ERP_TENANT_CODE`) before anyone signs in, while `tenants` itself stays invisible to the app role.
+
+Constraints beyond the columns:
 
 | Table | Constraints |
 |---|---|

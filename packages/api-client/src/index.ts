@@ -1,12 +1,21 @@
 // @nexus/api-client — typed fetch wrapper, QueryClient defaults, query-key factories and
 // TanStack Query custom hooks (docs/11 §3.3). Components use the hooks, never fetch.
 export * from './errors.js';
+export {
+  ensureCsrf,
+  useChangePassword,
+  useLogin,
+  useLogout,
+  useMe,
+  useSwitchDefaultCompany,
+} from './hooks/auth/index.js';
 export { type CreateRecordOptions, useCreateRecord } from './hooks/entity/useCreateRecord.js';
 export { useEntityList } from './hooks/entity/useEntityList.js';
 export { useEntityRecord } from './hooks/entity/useEntityRecord.js';
 export { type UpdateRecordInput, useUpdateRecord } from './hooks/entity/useUpdateRecord.js';
 export * from './http.js';
 export * from './idempotency.js';
+export * from './keys/auth.keys.js';
 export * from './keys/entity.keys.js';
 export * from './provider.js';
 export * from './query-client.js';

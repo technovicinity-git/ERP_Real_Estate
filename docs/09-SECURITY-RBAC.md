@@ -6,7 +6,12 @@
   - The seeded admin (06 §1.1) has `must_change_password`. The initial password comes from `SEED_ADMIN_PASSWORD`, or is generated (20 characters, no look-alikes) and printed once; re-seeding never resets it.
 - Optional TOTP MFA per user; mandatory for roles flagged `requireMfa` (e.g. Super Admin, Accountant approvers).
 - Sessions: server-side session table, opaque token in HttpOnly cookie; idle timeout 30 min (setting), absolute 12h; revoke all sessions on password change.
+  - Implemented (P1-02, `apps/erp-api/src/auth`): `sessions` stores SHA-256 of the session and CSRF tokens; `last_seen_at` refreshed at most once a minute; expired/revoked sessions answer `SESSION_EXPIRED`. Password change revokes the user's other sessions and rotates the current one. Settings: `AUTH_IDLE_TIMEOUT_MIN`, `AUTH_ABSOLUTE_TIMEOUT_H`.
+  - CSRF: double-submit cookie + per-session synchronizer token (07 §4.1).
+  - Login rate limit: 10/min per client IP, counted in Valkey (`AUTH_LOGIN_RATE_PER_MIN`); `TRUST_PROXY` decides which proxy's `X-Forwarded-For` gives the IP.
 - Account lockout: 5 failed attempts → 15 min lock; audit log entries.
+  - Implemented: `users.failed_login_count` / `locked_until` (temporary; `status = 'locked'` is the administrator's lock). Each failure audits `login_failed`, the lock `lockout`; success resets the counter. **Unknown names lock the same way** (counter in Valkey), and wrong password vs unknown name get identical answers and timing (a dummy argon2 verify) — so the login form doesn't reveal which accounts exist. Settings: `AUTH_MAX_FAILED`, `AUTH_LOCK_MIN`.
+  - Audit actions written by auth: `login`, `login_failed`, `lockout`, `logout`, `password_change` (`audit_log`, append-only).
 - Password reset via email/SMS OTP (6 digits, 10 min, single use).
 - API keys for integrations: hashed, scoped, expirable.
 - SSO (Google/Microsoft) — later, as plugin.
