@@ -57,6 +57,12 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # docs/11 §3.6: the design-system Storybook (icon gallery, later ui components).
+      - name: Build Storybook and check its stories
+        run: |
+          pnpm --filter @nexus/ui build-storybook
+          pnpm --filter @nexus/ui exec node scripts/check-storybook.mjs
+
   e2e:
     name: E2E (Playwright) — EN/BN, light/dark, a11y, 3 viewports
     runs-on: ubuntu-24.04

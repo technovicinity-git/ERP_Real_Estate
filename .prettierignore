@@ -3,6 +3,7 @@ dist
 coverage
 .turbo
 .next
+storybook-static
 pnpm-lock.yaml
 
 # Hand-authored specification documents — not reformatted by Prettier.

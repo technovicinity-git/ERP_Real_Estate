@@ -16,6 +16,7 @@
     "lint": "turbo run lint lint:root",
     "test": "turbo run test test:root",
     "test:e2e": "turbo run test:e2e",
+    "storybook": "pnpm --filter @nexus/ui storybook",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "clean": "turbo run clean",

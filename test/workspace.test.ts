@@ -171,4 +171,20 @@ describe('shared ESLint config (docs/11 §1, AGENTS.md §2)', () => {
     expect(ruleIds).toContain('@typescript-eslint/no-floating-promises');
     expect(ruleIds).toContain('no-restricted-imports');
   });
+
+  it('bans inline <svg> in apps and modules, but not in the design-system packages', async () => {
+    const eslint = new ESLint({ cwd: ROOT });
+    const svgBan = async (file: string) => {
+      const config = (await eslint.calculateConfigForFile(file)) as {
+        rules?: Record<string, unknown>;
+      };
+      return JSON.stringify(config.rules?.['no-restricted-syntax'] ?? '').includes(
+        "name.name='svg'",
+      );
+    };
+    expect(await svgBan('apps/erp-web/src/features/x/Widget.tsx')).toBe(true);
+    expect(await svgBan('modules/real-estate/src/ui/UnitCard.tsx')).toBe(true);
+    expect(await svgBan('packages/icons/src/Icon.tsx')).toBe(false);
+    expect(await svgBan('packages/ui/src/primitives/button.tsx')).toBe(false);
+  });
 });

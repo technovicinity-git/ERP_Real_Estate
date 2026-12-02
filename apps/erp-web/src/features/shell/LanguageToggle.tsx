@@ -3,6 +3,7 @@
 // re-renders server components in the new language without a full page reload (14 §7).
 import { type Locale, LOCALE_NAMES } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
+import { LanguageIcon } from '@nexus/icons';
 import { Button, toast } from '@nexus/ui';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
@@ -30,6 +31,7 @@ export function LanguageToggle() {
       // the button does and contains the visible text (WCAG 2.5.3 label-in-name).
       aria-label={t('shell.language.switchTo', { language: targetName })}
     >
+      <LanguageIcon size={16} />
       <span lang={target}>{targetName}</span>
     </Button>
   );

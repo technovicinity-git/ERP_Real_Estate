@@ -5,5 +5,5 @@
     "jsx": "react-jsx",
     "lib": ["ES2024", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "test", "vitest.config.ts"]
+  "include": ["src", "test", ".storybook/*.ts", "vitest.config.ts"]
 }

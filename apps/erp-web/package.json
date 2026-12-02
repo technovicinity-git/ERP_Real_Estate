@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@nexus/i18n": "workspace:*",
+    "@nexus/icons": "workspace:*",
     "@nexus/ui": "workspace:*",
     "@tanstack/react-query": "5.108.4",
     "next": "16.4.6",

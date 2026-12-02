@@ -23,6 +23,7 @@ export default defineConfig(
     '**/next-env.d.ts',
     '**/test-results/**',
     '**/playwright-report/**',
+    '**/storybook-static/**',
     // Deliberately bad code used by test/workspace.test.ts to prove rules fire.
     'test/fixtures/**',
   ]),
@@ -72,6 +73,21 @@ export default defineConfig(
   {
     files: ['**/*.tsx'],
     extends: [reactHooks.configs.flat['recommended-latest'], jsxA11y.flatConfigs.recommended],
+  },
+
+  // No inline <svg> outside the design-system packages (AGENTS.md §2, docs/11 §3.5).
+  {
+    files: ['apps/**/*.tsx', 'modules/**/*.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "JSXOpeningElement[name.name='svg']",
+          message:
+            'Use an icon from @nexus/icons (add one: docs/11 §3.5) — no inline <svg> in apps or modules.',
+        },
+      ],
+    },
   },
 
   // Next.js rules (incl. Core Web Vitals) for the App Router apps.

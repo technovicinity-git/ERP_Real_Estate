@@ -204,7 +204,14 @@ export type IconProps = React.SVGProps<SVGSVGElement> & {
 };
 <BuildingIcon size={16} className="text-muted-foreground" />
 ```
-- Metadata (menus, dashboard widgets, statuses) references icons by **name string** (`"building"`); `packages/icons` exports an `iconRegistry` map + `<DynamicIcon name="building" />` for that use.
+- Metadata (menus, dashboard widgets, statuses) references icons by **name string** (`"building"`); `packages/icons` exports an `iconRegistry` map + `<DynamicIcon name="building" />` for that use — from the separate entry `@nexus/icons/registry` (it bundles every icon; screens that know their icon import it by name from `@nexus/icons`, which tree-shakes to that one icon, ~650 B). Unknown names render the `help` icon and warn in dev — never throw; `isIconName()` is for metadata validation.
+- Decorative vs meaningful: an icon next to text that says the same thing gets no `title` (it is `aria-hidden`); an icon that stands alone gets `title` (→ `role="img"` + accessible name). Icons are hook-free, so they work in Server Components.
+- **Pipeline** (`packages/icons`):
+  - `icons.manifest.json` is the icon list: our name → starting artwork from **Tabler Icons** (MIT; licence kept in `svg/LICENSE-tabler.txt`).
+  - `pnpm --filter @nexus/icons icons:import` copies that artwork into `svg/` — run only when adding/changing icons. `svg/` is the committed source of truth; a designer may redraw any file in place (24×24, `currentColor`).
+  - `pnpm --filter @nexus/icons icons:build` validates every SVG (24×24 viewBox, only `currentColor`/`none`, no inline styles), optimizes with SVGO (drops sizes, classes and root stroke settings — `<Icon>` sets them), converts to JSX with SVGR and writes `src/generated/` (components, `index.ts`, `names.ts`, `registry.ts`). Generated files are committed; a test fails if they are stale.
+  - **Adding an icon**: add a manifest line (or drop a hand-drawn `svg/<name>.svg` plus a manifest entry), run `icons:import` (if Tabler) and `icons:build`, check it in the Storybook gallery.
+- **Enforcement**: ESLint forbids `<svg>` JSX in `apps/**` and `modules/**` (`no-restricted-syntax`); `lucide-react` is banned everywhere.
 - Domain icon set to include at minimum: project, building, floor, unit/flat, plot, land, parking, key/handover, booking, contract, installment/calendar-money, money-receipt, cheque, bank, cash, landowner, agent, construction, material, warehouse, employee, payroll, report, dashboard, approval, settings, plus standard UI icons (plus, edit, trash, search, filter, download, upload, print, chevrons, close, check, alert, info).
 
 ### 3.6 Reusable components
@@ -212,7 +219,7 @@ export type IconProps = React.SVGProps<SVGSVGElement> & {
 - Components are presentational: no API calls inside `packages/ui` (data comes via props or via hooks in `features/`). Exception: `LookupSelect` accepts a `useOptions` hook prop.
 - Each shared component: typed props, `className` passthrough, forwardRef where relevant, accessible (labels, focus, keyboard), EN/BN-safe (no fixed widths that break Bangla text), dark-mode ready via tokens, and a Storybook story + basic test.
 - Domain display components standardize formatting: `MoneyText` (BDT, lakh/crore grouping option, BN digits), `DateText`, `StatusBadge` (colors from workflow metadata), `UnitStatusChip`.
-- Storybook (`pnpm storybook`) documents all `packages/ui` and `packages/icons` components.
+- Storybook (`pnpm storybook`, http://localhost:6006) documents all `packages/ui` and `packages/icons` components. It lives in `packages/ui` (`.storybook/`, stories in `packages/ui/src/**/*.stories.tsx`, including the icon gallery `Icons/Gallery`) with the a11y addon (WCAG 2.2 AA). CI builds it and checks the expected stories exist (`scripts/check-storybook.mjs`).
 
 ### 3.7 General UI rules
 - No hard-coded labels; `t('re.unit.facing')`.
@@ -278,7 +285,10 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | Playwright | 1.65.x | E2E + PDF rendering in `erp-worker`; `@axe-core/playwright` 4.14.x for WCAG checks |
 | Testing Library (react / user-event) / jsdom | 16.3.x / 14.6.x / 31.0.x | component tests |
 | eslint-plugin-react-hooks / jsx-a11y / @next/eslint-plugin-next | 7.1.x / 6.10.x / 16.4.x | jsx-a11y declares ESLint ≤ 9 but works with 10 (verified) |
-| Storybook | 10.x | |
+| Storybook | 10.6.x (`@storybook/react-vite`, addon-a11y, addon-docs; Vite 8.4.x) | 11.x released 2026-12-01 — evaluate later |
+| svgo / @svgr/core + @svgr/plugin-jsx | 4.1.x / 8.1.x | icon pipeline; SVGR's last release is 2023-08 — build-time only, never shipped |
+| @tabler/icons | 3.54.x | dev-only source artwork for `icons:import` (MIT) |
+| esbuild | 0.28.x | icons tree-shaking test |
 | BullMQ | 6.x | |
 | Pino / pino-http | 10.4.x / 11.0.x | `quietReqLogger`: app log lines bind only `requestId` |
 | supertest | 7.3.x | API tests |

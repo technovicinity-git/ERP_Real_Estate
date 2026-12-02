@@ -66,6 +66,13 @@ pnpm --filter @nexus/erp-web exec playwright install chromium   # once
 pnpm test:e2e                                            # build + Playwright (EN/BN, light/dark, a11y)
 ```
 
+### Design system (Storybook) and icons
+
+```sh
+pnpm storybook                                   # http://localhost:6006 — ui components + icon gallery
+pnpm --filter @nexus/icons icons:build           # regenerate icon components from packages/icons/svg
+```
+
 UI tasks attach the EN + BN screenshots from `apps/erp-web/test-results/screenshots/` to the
 PR (docs/14 §13).
 
