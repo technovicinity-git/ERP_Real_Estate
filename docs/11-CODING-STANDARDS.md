@@ -352,6 +352,8 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | decimal.js | 10.6.x | private clone in `@nexus/contracts`, half-up |
 | @node-rs/argon2 | 2.2.x | argon2id password hashing in `@nexus/core-auth`; prebuilt napi binaries (no install script, fits pnpm `allowBuilds`) |
 | ioredis | 6.0.x | Valkey client in erp-api (login rate limit, failure counters; BullMQ later). Valkey speaks the Redis protocol |
+| nodemailer | 10.5.x | SMTP delivery from erp-api (password-reset codes, P1-03); MIT-0, ships its own types. Behind the `Mailer` interface so the worker can take it over |
+| uqr | 0.1.x | QR codes for TOTP enrollment in `packages/ui` `QrCode` (MIT, zero dependencies). TOTP itself is implemented on `node:crypto` (no library) |
 | date-fns / @date-fns/tz | 4.4.x / 1.5.x | business-date helpers in `@nexus/contracts` |
 | @vitest/coverage-v8 | 5.1.x | must match Vitest's version |
 | PostgreSQL | 16 (image `postgres:16.16`) | uuidv7 generated in the app |

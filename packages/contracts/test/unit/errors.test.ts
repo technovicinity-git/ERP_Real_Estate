@@ -14,7 +14,7 @@ import {
 describe('error codes (07 §2)', () => {
   it.each([
     [400, ['VALIDATION_FAILED', 'BAD_REQUEST']],
-    [401, ['UNAUTHENTICATED', 'SESSION_EXPIRED']],
+    [401, ['UNAUTHENTICATED', 'SESSION_EXPIRED', 'MFA_REQUIRED']],
     [402, ['LICENSE_READONLY', 'MODULE_NOT_LICENSED', 'LIMIT_REACHED']],
     [403, ['FORBIDDEN', 'FIELD_FORBIDDEN', 'ACCOUNT_LOCKED', 'PASSWORD_CHANGE_REQUIRED']],
     [404, ['NOT_FOUND']],
@@ -30,7 +30,7 @@ describe('error codes (07 §2)', () => {
   });
 
   it('lists exactly the 07 §2 codes', () => {
-    expect(ERROR_CODES).toHaveLength(19);
+    expect(ERROR_CODES).toHaveLength(20);
   });
 });
 

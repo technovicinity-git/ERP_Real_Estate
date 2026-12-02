@@ -12,6 +12,7 @@ import { MoneyText } from '../../src/composites/MoneyText.js';
 import { OfflineBanner } from '../../src/composites/OfflineBanner.js';
 import { PageHeader } from '../../src/composites/PageHeader.js';
 import { PasswordInput } from '../../src/composites/PasswordInput.js';
+import { QrCode } from '../../src/composites/QrCode.js';
 import { StatCard } from '../../src/composites/StatCard.js';
 import { StatusBadge } from '../../src/composites/StatusBadge.js';
 
@@ -283,5 +284,28 @@ describe('InlineAlert', () => {
     );
     expect(screen.getByRole('alert').textContent).toContain('Wrong password');
     expect(screen.getByRole('status').textContent).toContain('Session ended');
+  });
+});
+
+describe('QrCode', () => {
+  it('is an image with a text alternative, dark modules on white, sized as asked', () => {
+    render(
+      <QrCode value="otpauth://totp/X:y?secret=JBSWY3DPEHPK3PXP" label="Scan me" size={160} />,
+    );
+    const img = screen.getByRole('img', { name: 'Scan me' });
+    expect(img.getAttribute('width')).toBe('160');
+    const [n] = (img.getAttribute('viewBox') ?? '').split(' ').slice(2).map(Number);
+    // Version ≥ 2 (25 modules) + 4-module quiet zone on each side.
+    expect(n).toBeGreaterThanOrEqual(25 + 8);
+    const path = img.querySelector('path');
+    expect(path?.getAttribute('fill')).toBe('#000000');
+    expect(path?.getAttribute('d')).toMatch(/^M\d+ \d+h1v1h-1z/);
+  });
+
+  it('encodes different values differently', () => {
+    const { container, rerender } = render(<QrCode value="a" label="x" />);
+    const first = container.querySelector('path')?.getAttribute('d');
+    rerender(<QrCode value="b" label="x" />);
+    expect(container.querySelector('path')?.getAttribute('d')).not.toBe(first);
   });
 });

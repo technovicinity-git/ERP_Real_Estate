@@ -141,6 +141,11 @@ Grouped sections with left nav, explanation text for each setting, "changed" ind
 | **Voucher entry** | Spreadsheet-like lines, account search by code or name, auto-balance hint ("Difference: 5,000 Dr"), keyboard-only entry, templates for recurring vouchers |
 | **Approval inbox** | Grouped by type, key facts visible without opening, approve/reject inline with comment, bulk approve (when allowed), mobile-friendly |
 
+### 5.0 Sign-in and account security (09 §1, P1-03)
+- **Code step** (`/login/mfa`): one 6-digit field (`inputMode=numeric`, `autocomplete=one-time-code`, focused); "Use a recovery code instead" switches the field; a wrong code is explained inline and the field is cleared and focused; the step times out after 5 minutes → back to sign-in; "Cancel and sign out".
+- **Forgot password** (`/forgot-password`, linked from sign-in): step 1 e-mail → a neutral "If an account uses this address, we've sent a code" (never reveals accounts); step 2 code + new password + confirm, "Send a new code" after 60 s, "Use a different e-mail address". Success → sign-in with "Your password was changed and every device was signed out".
+- **Security page** (`/account/security`, account menu → Security): two-step verification card with an On/Off badge and the recovery codes left (warning at ≤ 3). Turn on = one dialog: QR code (`QrCode`, always dark on white) + the key grouped in fours with Copy → code → recovery codes shown **once** (copy, download .txt; the dialog only closes after "I have saved these codes" + Done). Create new codes and Turn off (password + code, danger button) are dialogs too. Success toasts appear only after the dialog closes (a toast under a modal overlay is hidden and fails contrast).
+
 ### 5.1 Group housing screens (group-housing §15)
 | Screen | Must have |
 |---|---|

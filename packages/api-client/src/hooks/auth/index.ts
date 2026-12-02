@@ -1,9 +1,15 @@
 // Auth hooks (07 §4.1). Login/logout clear the whole cache: data belongs to a user.
 import {
   type ChangePasswordRequest,
+  type ForgotPasswordRequest,
   type LoginRequest,
   LoginResponseSchema,
   MeResponseSchema,
+  type MfaDisableRequest,
+  MfaSetupResponseSchema,
+  type MfaVerifyRequest,
+  RecoveryCodesResponseSchema,
+  type ResetPasswordRequest,
 } from '@nexus/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -73,5 +79,95 @@ export function useSwitchDefaultCompany() {
   return useMutation({
     mutationFn: (companyId: string) => http.post('/auth/switch-company', { body: { companyId } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.me() }),
+  });
+}
+
+// ------------------------------------------------------------------ MFA (P1-03)
+
+/**
+ * Second sign-in step: a code from the authenticator app, or a recovery code. Wrong code /
+ * locked are answers for the form; a 401 here means the pending step expired (the form
+ * sends the user back to sign in).
+ */
+export function useVerifyMfa() {
+  const http = useHttp();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MfaVerifyRequest) =>
+      http.post('/auth/mfa/verify', { body, schema: LoginResponseSchema }),
+    meta: { public: true, silent: true },
+    onSuccess: () => queryClient.clear(),
+  });
+}
+
+/** Starts MFA setup: a new secret + otpauth URI (shown as a QR code). */
+export function useStartMfaSetup() {
+  const http = useHttp();
+  return useMutation({
+    mutationFn: () => http.post('/auth/mfa/setup', { schema: MfaSetupResponseSchema }),
+  });
+}
+
+/** Confirms setup with a code; returns the recovery codes (shown once). */
+export function useEnableMfa() {
+  const http = useHttp();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) =>
+      http.post('/auth/mfa/enable', { body: { code }, schema: RecoveryCodesResponseSchema }),
+    meta: { silent: true },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.me() }),
+  });
+}
+
+/** Replaces the recovery codes (needs a current code); returns the new ones. */
+export function useRegenerateRecoveryCodes() {
+  const http = useHttp();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) =>
+      http.post('/auth/mfa/recovery-codes', {
+        body: { code },
+        schema: RecoveryCodesResponseSchema,
+      }),
+    meta: { silent: true },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.me() }),
+  });
+}
+
+/** Turns MFA off (password + a code). */
+export function useDisableMfa() {
+  const http = useHttp();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MfaDisableRequest) => http.post('/auth/mfa/disable', { body }),
+    meta: { silent: true },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: authKeys.me() }),
+  });
+}
+
+// ------------------------------------------------------- password reset (P1-03)
+
+/** Asks for a reset code by e-mail. Always "accepted": the answer never reveals accounts. */
+export function useForgotPassword() {
+  const http = useHttp();
+  return useMutation({
+    mutationFn: async (body: ForgotPasswordRequest) => {
+      await ensureCsrf(http);
+      await http.post('/auth/password/forgot', { body });
+    },
+    meta: { public: true, silent: true },
+  });
+}
+
+/** Sets a new password with the e-mailed code. Signs out everywhere; does not sign in. */
+export function useResetPassword() {
+  const http = useHttp();
+  return useMutation({
+    mutationFn: async (body: ResetPasswordRequest) => {
+      await ensureCsrf(http);
+      await http.post('/auth/password/reset', { body });
+    },
+    meta: { public: true, silent: true },
   });
 }

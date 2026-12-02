@@ -111,6 +111,7 @@ export async function seedInstance(
       description: 'Full access to everything the licence enables. Cannot be edited or deleted.',
       isSystem: true,
       isSuperAdmin: true,
+      requireMfa: true,
     });
     await tx.insert(users).values({
       id: adminUserId,

@@ -9,6 +9,7 @@ import { dbCheck, tenantCheck, valkeyCheck } from './checks.js';
 import { type Config, loadConfig } from './config.js';
 import { Readiness } from './health.js';
 import { createLogger } from './logger.js';
+import { SmtpMailer } from './mail/mailer.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -35,6 +36,13 @@ const valkey = new Redis(config.valkeyUrl, {
 valkey.on('error', (err) => logger.warn({ err }, 'Valkey connection error'));
 const counters = new ValkeyCounterStore(valkey);
 const auth = await AuthService.create({ db: database.db, counters, config: config.auth });
+const mailer = new SmtpMailer(config.mail);
+// Not a readiness check: an SMTP outage must not take sign-in down — only password-reset
+// e-mails fail (logged). Checked once at startup so a misconfiguration shows early.
+mailer
+  .verify()
+  .then(() => logger.info({ host: config.mail.host, port: config.mail.port }, 'SMTP reachable'))
+  .catch((err: unknown) => logger.warn({ err }, 'SMTP server not reachable; e-mails will fail'));
 const readiness = new Readiness()
   .register('db', dbCheck(database.pool))
   .register('valkey', valkeyCheck(counters))
@@ -42,7 +50,7 @@ const readiness = new Readiness()
 const app = createApp({
   logger,
   readiness,
-  auth: { service: auth, counters },
+  auth: { service: auth, counters, mailer },
   trustProxy: config.trustProxy,
 });
 

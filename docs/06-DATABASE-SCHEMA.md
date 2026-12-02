@@ -61,12 +61,15 @@ rbac_change_log(id, actor_id, target_type[role|user], target_id, before jsonb, a
 -- features (local copy of what the signed license enables)
 feature_state(feature_key pk, enabled bool, data_mode[active|readonly|hidden], source_license_id, updated_at)
 sessions(id, user_id, token_hash, ip, user_agent, created_at, expires_at, revoked_at)
+user_recovery_codes(id, tenant_id, user_id, code_hash, created_at, used_at)          -- MFA recovery codes (P1-03)
+password_reset_codes(id, tenant_id, user_id, code_hash, expires_at, attempts, used_at, ip, created_at)  -- P1-03
 ```
 
 **Implemented so far (P0-04, P1-01, P1-02)**: `tenants`, `companies`, `branches`, `users`, `roles`, `user_roles`, `user_company_access`, `sessions`, `audit_log` — all with RLS `tenant_isolation`.
 - P1-02 adds `users.failed_login_count`, `users.locked_until`, `users.password_changed_at`.
 - `sessions` adds `csrf_token_hash`, `last_seen_at` and `revoked_reason` (logout | expired | password_change | admin | user_disabled). It is a link-style table: no `version`/`deleted_at`/`cf`.
 - `audit_log` is **append-only**: the app role has SELECT/INSERT only, and a trigger rejects UPDATE/DELETE/TRUNCATE even for owners (migration 0004). It is unpartitioned until P1-06. Its action list adds `login_failed`, `lockout`, `password_change` and `session_revoked`.
+- P1-03 (migration 0005) adds `users.mfa_last_step` (last accepted TOTP step — no replay), `roles.require_mfa` (stored; enforced from P1-04), `sessions.stage` (`mfa` = password accepted, code due; `full`) and the revoke reasons `mfa_failed`, `mfa_change`, `password_reset`, `superseded`. `users.mfa_secret_enc` holds the AES-256-GCM sealed secret (`v1.<iv>.<tag>.<ct>`, user id as AAD). New link-style tables `user_recovery_codes` and `password_reset_codes` (RLS) store codes only as HMAC-SHA256 under `AUTH_SECRET_KEY`. The audit action list adds `password_reset_requested`, `password_reset`, `mfa_enabled`, `mfa_disabled`, `mfa_failed`, `mfa_recovery_used`, `mfa_recovery_regenerated`.
 - `instance_tenant_id(code)` (SECURITY DEFINER, `search_path` pinned, EXECUTE for `nexus_app` only) returns the id of the active tenant with that code. That lets the API find its tenant (`ERP_TENANT_CODE`) before anyone signs in, while `tenants` itself stays invisible to the app role.
 
 Constraints beyond the columns:

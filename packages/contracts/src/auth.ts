@@ -23,13 +23,25 @@ export const AuthUserSchema = z.object({
   locale: z.enum(['en', 'bn']),
   tz: z.string(),
   mustChangePassword: z.boolean(),
+  mfaEnabled: z.boolean(),
 });
 export type AuthUser = z.infer<typeof AuthUserSchema>;
 
-export const LoginResponseSchema = z.object({
+/**
+ * Signed in, or — for a user with MFA — the password was right and the second factor is due:
+ * the browser holds a pending session that only `POST /auth/mfa/verify` accepts (P1-03).
+ */
+export const SignedInResponseSchema = z.object({
+  mfaRequired: z.literal(false),
   user: AuthUserSchema,
   mustChangePassword: z.boolean(),
 });
+export type SignedInResponse = z.infer<typeof SignedInResponseSchema>;
+
+export const LoginResponseSchema = z.discriminatedUnion('mfaRequired', [
+  SignedInResponseSchema,
+  z.object({ mfaRequired: z.literal(true) }),
+]);
 export type LoginResponse = z.infer<typeof LoginResponseSchema>;
 
 export const MeCompanySchema = z.object({
@@ -50,6 +62,11 @@ export const MeResponseSchema = z.object({
   defaultCompanyId: z.uuid().nullable(),
   /** Effective permission keys (RBAC, P1-04). Super admins have every permission. */
   permissions: z.array(z.string()),
+  mfa: z.object({
+    enabled: z.boolean(),
+    /** Unused recovery codes left (0 when MFA is off). */
+    recoveryCodesRemaining: z.number().int().min(0),
+  }),
   session: z.object({
     expiresAt: z.iso.datetime({ offset: true }),
     idleTimeoutMinutes: z.number().int(),
@@ -65,3 +82,59 @@ export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>;
 
 export const SwitchCompanyRequestSchema = z.object({ companyId: z.uuid() });
 export type SwitchCompanyRequest = z.infer<typeof SwitchCompanyRequestSchema>;
+
+// ------------------------------------------------------------------ MFA (P1-03, 09 §1)
+
+/** A 6-digit TOTP code (spaces typed by the user are removed). */
+export const TotpCodeSchema = z
+  .string()
+  .transform((v) => v.replace(/\s/g, ''))
+  .pipe(z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'));
+
+/** A recovery code as typed: `xxxxx-xxxxx`, any case, dash and spaces optional. */
+export const RecoveryCodeInputSchema = z.string().trim().min(10).max(20);
+
+/** Second step of sign-in: a code from the authenticator app, or a recovery code. */
+export const MfaVerifyRequestSchema = z.union([
+  z.object({ code: TotpCodeSchema }).strict(),
+  z.object({ recoveryCode: RecoveryCodeInputSchema }).strict(),
+]);
+export type MfaVerifyRequest = z.infer<typeof MfaVerifyRequestSchema>;
+
+/** Start of MFA setup: the secret for manual entry and the URI shown as a QR code. */
+export const MfaSetupResponseSchema = z.object({
+  secret: z.string(),
+  otpauthUri: z.string(),
+});
+export type MfaSetupResponse = z.infer<typeof MfaSetupResponseSchema>;
+
+export const MfaEnableRequestSchema = z.object({ code: TotpCodeSchema });
+export type MfaEnableRequest = z.infer<typeof MfaEnableRequestSchema>;
+
+/** Recovery codes — returned once (on enabling MFA or regenerating), never again. */
+export const RecoveryCodesResponseSchema = z.object({ recoveryCodes: z.array(z.string()) });
+export type RecoveryCodesResponse = z.infer<typeof RecoveryCodesResponseSchema>;
+
+export const RegenerateRecoveryCodesRequestSchema = z.object({ code: TotpCodeSchema });
+export type RegenerateRecoveryCodesRequest = z.infer<typeof RegenerateRecoveryCodesRequestSchema>;
+
+/** Turning MFA off needs the password and a current code (TOTP or recovery code). */
+export const MfaDisableRequestSchema = z.object({
+  password: z.string().min(1).max(1024),
+  code: z.string().trim().min(6).max(20),
+});
+export type MfaDisableRequest = z.infer<typeof MfaDisableRequestSchema>;
+
+// ------------------------------------------------------- password reset (P1-03, 09 §1)
+
+export const ForgotPasswordRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+});
+export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
+
+export const ResetPasswordRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+  code: TotpCodeSchema,
+  newPassword: z.string().min(1).max(1024),
+});
+export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;

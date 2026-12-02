@@ -104,6 +104,7 @@ export { MoneyText, type MoneyTextProps } from './composites/MoneyText.js';
 export { OfflineBanner, type OfflineBannerProps } from './composites/OfflineBanner.js';
 export { PageHeader, type PageHeaderProps } from './composites/PageHeader.js';
 export { PasswordInput, type PasswordInputProps } from './composites/PasswordInput.js';
+export { QrCode, type QrCodeProps } from './composites/QrCode.js';
 export { StatCard, type StatCardComparison, type StatCardProps } from './composites/StatCard.js';
 export {
   isStatusTone,

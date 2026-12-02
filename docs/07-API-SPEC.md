@@ -33,7 +33,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | HTTP | Codes |
 |---|---|
 | 400 | `VALIDATION_FAILED`, `BAD_REQUEST` |
-| 401 | `UNAUTHENTICATED`, `SESSION_EXPIRED` |
+| 401 | `UNAUTHENTICATED`, `SESSION_EXPIRED`, `MFA_REQUIRED` (password accepted, second factor due — P1-03) |
 | 402 | `LICENSE_READONLY`, `MODULE_NOT_LICENSED`, `LIMIT_REACHED` |
 | 403 | `FORBIDDEN`, `FIELD_FORBIDDEN`, `ACCOUNT_LOCKED` (with `Retry-After`), `PASSWORD_CHANGE_REQUIRED` |
 | 404 | `NOT_FOUND` |
@@ -67,12 +67,16 @@ Field paths: `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$` — snake_case, relational 
 
 ### 4.1 Auth & session
 ```
-POST /auth/login                 {username, password} → {user, mfaRequired?}
-POST /auth/mfa/verify            {code}
+POST /auth/login                 {username, password} → {mfaRequired:false, user, mustChangePassword} | {mfaRequired:true}
+POST /auth/mfa/verify            {code} | {recoveryCode}  → same as a signed-in login
+POST /auth/mfa/setup             → {secret, otpauthUri}
+POST /auth/mfa/enable            {code} → {recoveryCodes[10]}
+POST /auth/mfa/recovery-codes    {code} → {recoveryCodes[10]}
+POST /auth/mfa/disable           {password, code}
 POST /auth/logout
 POST /auth/password/change
-POST /auth/password/forgot       (email/SMS OTP)
-POST /auth/password/reset
+POST /auth/password/forgot       {email} → 202 (e-mail OTP; SMS with the SMS gateway task)
+POST /auth/password/reset        {email, code, newPassword} → 204
 GET  /auth/me                    → user, roles, companies, permissions, locale
 POST /auth/switch-company        {companyId}  → sets the user's default company only
 GET  /auth/csrf                  → 204, sets the pre-login `nexus_csrf` cookie (P1-02)
@@ -87,6 +91,12 @@ GET  /auth/csrf                  → 204, sets the pre-login `nexus_csrf` cookie
 - **`/auth/me`** → `{ user, isSuperAdmin, roles[{key,name}], companies[{id,code,name,isDefault,branchIds}], defaultCompanyId, permissions[] (P1-04), session{expiresAt, idleTimeoutMinutes} }`.
 - **Password change** → 204: checks the current password (400 on `currentPassword`) and the policy (400 on `newPassword`, also when equal to the current one); revokes the user's other sessions; this browser gets new cookies.
 - **Logout** → 204 (idempotent), cookies cleared.
+
+**Implemented (P1-03)** — MFA and password reset (09 §1). Schemas: `MfaVerifyRequestSchema`, `MfaSetupResponseSchema`, `MfaEnableRequestSchema`, `RecoveryCodesResponseSchema`, `RegenerateRecoveryCodesRequestSchema`, `MfaDisableRequestSchema`, `ForgotPasswordRequestSchema`, `ResetPasswordRequestSchema`; `LoginResponseSchema` is a union on `mfaRequired`; `/auth/me` adds `user.mfaEnabled` and `mfa {enabled, recoveryCodesRemaining}`.
+- **Sign-in with MFA**: the right password for a user with MFA answers `{ mfaRequired: true }` and sets a **pending session** (same cookies, `stage = 'mfa'`, 5 minutes). It may only call `POST /auth/mfa/verify` and `POST /auth/logout`; everything else → 401 `MFA_REQUIRED`. `verify` takes `{code}` (6 digits; ±30 s; a step is accepted once) or `{recoveryCode}` (case, spaces and dash ignored; single use). Success → 200 like a login, the pending session is replaced by a new one (new cookies). Wrong code → 400 `VALIDATION_FAILED` on `code`/`recoveryCode`, counted toward the account lockout together with wrong passwords; the lock → 403 `ACCOUNT_LOCKED` + `Retry-After`, pending session ended, cookies cleared. Already signed in → 409 `INVALID_STATE`. Login, verify and reset share the 10/min/IP rate limit.
+- **Setup** (signed in): `setup` creates a new secret (stored encrypted, not active yet; 409 `INVALID_STATE` when MFA is already on); `enable {code}` turns MFA on, returns 10 recovery codes **once** and signs out the user's other sessions; `recovery-codes {code}` replaces them; `disable {password, code}` (code = TOTP or recovery code) turns MFA off and signs out other sessions — 204. Wrong answers → 400 on `password`/`code`; after 5 in 15 min → 429 `RATE_LIMITED` + `Retry-After`. Enable/disable while in the other state → 409 `INVALID_STATE`.
+- **Forgot** (public, CSRF double-submit) → **202 with no body, always** — the same answer whether or not an account uses the address; the e-mail (user's language) is sent after the response. 5 requests / 15 min per IP and 3 / hour per address → 429 `RATE_LIMITED`. Only active accounts with that e-mail get a code; a new code replaces the previous one.
+- **Reset** (public) → 204. An unknown address, wrong, expired (10 min), used or burnt (5 wrong tries) code all answer the same 400 `VALIDATION_FAILED` on `code`; a weak password → 400 on `newPassword` (checked first, the code stays usable). Success ends **every** session of the user, clears the lockout and `must_change_password`; it does not sign in (MFA still applies).
 
 ### 4.2 Metadata
 ```

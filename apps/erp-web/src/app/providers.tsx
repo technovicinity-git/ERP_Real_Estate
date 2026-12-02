@@ -18,7 +18,10 @@ import { ThemeProvider, useTheme } from 'next-themes';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { GlobalShortcuts } from '../features/shell/use-global-shortcuts';
-import { loginUrl } from '../lib/safe-next';
+import { loginUrl, safeNext } from '../lib/safe-next';
+
+/** Pages that handle a missing session themselves (no redirect loop). */
+const SIGN_IN_PATHS = new Set(['/login', '/login/mfa', '/forgot-password']);
 
 /** Same origin; next.config rewrites /api/* to erp-api (Caddy does it in production). */
 const API_BASE_URL = '/api/v1';
@@ -95,11 +98,16 @@ function ApiProviders({ children }: { children: ReactNode }) {
       // No session (any more): back to sign-in, returning here afterwards (09 §1). A full
       // navigation, so nothing of the previous session stays in memory.
       onSessionExpired: (error) => {
-        if (window.location.pathname === '/login') return;
+        const { pathname, search } = window.location;
+        if (SIGN_IN_PATHS.has(pathname)) return;
+        const here = `${pathname}${search}`;
+        // Password accepted, code still due (P1-03): back to the code step, not sign-in.
+        if (isApiError(error) && error.code === 'MFA_REQUIRED') {
+          window.location.assign(`/login/mfa?next=${encodeURIComponent(safeNext(here))}`);
+          return;
+        }
         const expired = isApiError(error) && error.code === 'SESSION_EXPIRED';
-        window.location.assign(
-          loginUrl(`${window.location.pathname}${window.location.search}`, expired),
-        );
+        window.location.assign(loginUrl(here, expired));
       },
     }),
   );

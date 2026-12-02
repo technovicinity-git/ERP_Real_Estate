@@ -4,10 +4,17 @@ export * from './errors.js';
 export {
   ensureCsrf,
   useChangePassword,
+  useDisableMfa,
+  useEnableMfa,
+  useForgotPassword,
   useLogin,
   useLogout,
   useMe,
+  useRegenerateRecoveryCodes,
+  useResetPassword,
+  useStartMfaSetup,
   useSwitchDefaultCompany,
+  useVerifyMfa,
 } from './hooks/auth/index.js';
 export { type CreateRecordOptions, useCreateRecord } from './hooks/entity/useCreateRecord.js';
 export { useEntityList } from './hooks/entity/useEntityList.js';

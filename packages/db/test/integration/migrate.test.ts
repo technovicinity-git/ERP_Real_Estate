@@ -17,10 +17,12 @@ const CORE_TABLES = [
   'audit_log',
   'branches',
   'companies',
+  'password_reset_codes',
   'roles',
   'sessions',
   'tenants',
   'user_company_access',
+  'user_recovery_codes',
   'user_roles',
   'users',
 ];

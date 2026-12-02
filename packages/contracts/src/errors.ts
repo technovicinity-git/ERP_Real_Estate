@@ -8,6 +8,8 @@ export const ERROR_HTTP_STATUS = {
   BAD_REQUEST: 400,
   UNAUTHENTICATED: 401,
   SESSION_EXPIRED: 401,
+  /** The password was right; the second factor (TOTP or recovery code) is still due (P1-03). */
+  MFA_REQUIRED: 401,
   LICENSE_READONLY: 402,
   MODULE_NOT_LICENSED: 402,
   LIMIT_REACHED: 402,

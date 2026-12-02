@@ -5,6 +5,12 @@
   - Implemented in `@nexus/core-auth` (`hashPassword`/`verifyPassword`, `@node-rs/argon2`). Parameters: the OWASP argon2id baseline m = 19 MiB, t = 2, p = 1, stored in each hash, so they can be raised later without breaking old hashes. Length is counted in characters (Bangla counts per character), 10–256.
   - The seeded admin (06 §1.1) has `must_change_password`. The initial password comes from `SEED_ADMIN_PASSWORD`, or is generated (20 characters, no look-alikes) and printed once; re-seeding never resets it.
 - Optional TOTP MFA per user; mandatory for roles flagged `requireMfa` (e.g. Super Admin, Accountant approvers).
+  - Implemented (P1-03, `@nexus/core-auth` totp/secret-box/otp, `apps/erp-api/src/auth/mfa.ts`): RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step), implemented on `node:crypto` and tested against the RFC vectors. Each accepted step is stored (`users.mfa_last_step`), so a code can't be replayed. The secret is encrypted at rest with AES-256-GCM under `AUTH_SECRET_KEY`, bound to the user id. Setup shows a QR code (`otpauth://` URI) and the key for manual entry; a code confirms it.
+  - **Recovery codes**: 10 one-time codes (`xxxxx-xxxxx`, no look-alike characters, ~49 bits), shown once on enabling or regenerating, stored as HMAC-SHA256 under the server key (`user_recovery_codes`). They sign in, or turn MFA off, when the phone is lost.
+  - **Sign-in**: password → pending session (`stage = 'mfa'`, 5 min) → code. Wrong codes count toward the same lockout as wrong passwords (the counter is only reset when the code is right), so a stolen password doesn't allow guessing codes.
+  - Enabling or disabling MFA signs out the user's other sessions. Disabling needs the password and a code. Wrong answers from a signed-in session are limited (5 / 15 min → 429).
+  - `roles.require_mfa` is stored (seeded true for Super Admin) but **not enforced yet**: enforcement (forced enrollment) arrives with the RBAC engine (P1-04). An administrator's "reset a user's MFA" comes with the access-control UI (P1-04b).
+  - Audit actions: `mfa_enabled`, `mfa_disabled`, `mfa_failed`, `mfa_recovery_used`, `mfa_recovery_regenerated` (and `login` with `{mfa: totp|recovery}`).
 - Sessions: server-side session table, opaque token in HttpOnly cookie; idle timeout 30 min (setting), absolute 12h; revoke all sessions on password change.
   - Implemented (P1-02, `apps/erp-api/src/auth`): `sessions` stores SHA-256 of the session and CSRF tokens; `last_seen_at` refreshed at most once a minute; expired/revoked sessions answer `SESSION_EXPIRED`. Password change revokes the user's other sessions and rotates the current one. Settings: `AUTH_IDLE_TIMEOUT_MIN`, `AUTH_ABSOLUTE_TIMEOUT_H`.
   - CSRF: double-submit cookie + per-session synchronizer token (07 §4.1).
@@ -13,6 +19,9 @@
   - Implemented: `users.failed_login_count` / `locked_until` (temporary; `status = 'locked'` is the administrator's lock). Each failure audits `login_failed`, the lock `lockout`; success resets the counter. **Unknown names lock the same way** (counter in Valkey), and wrong password vs unknown name get identical answers and timing (a dummy argon2 verify) — so the login form doesn't reveal which accounts exist. Settings: `AUTH_MAX_FAILED`, `AUTH_LOCK_MIN`.
   - Audit actions written by auth: `login`, `login_failed`, `lockout`, `logout`, `password_change` (`audit_log`, append-only).
 - Password reset via email/SMS OTP (6 digits, 10 min, single use).
+  - Implemented (P1-03, `apps/erp-api/src/auth/password-reset.ts`): **e-mail only** for now (SMS with the SMS gateway task). The code is stored as HMAC-SHA256 under `AUTH_SECRET_KEY` (`password_reset_codes`) so a leaked table can't be brute-forced; 5 wrong tries burn it; a new request replaces the old code. Requesting never reveals whether an address has an account (same 202, e-mail sent after the response); limits 5 / 15 min per IP and 3 / hour per address. A reset ends every session, clears the lockout, and doesn't sign in.
+  - E-mail goes out directly from erp-api over SMTP (`SMTP_*`, `MAIL_FROM`; Mailpit in dev) through a `Mailer` interface; delivery moves to the worker/outbox later without changing callers. An SMTP outage doesn't affect sign-in (startup check only, not readiness).
+  - Audit actions: `password_reset_requested`, `password_reset`.
 - API keys for integrations: hashed, scoped, expirable.
 
 ### 1.1 Member users (portal)

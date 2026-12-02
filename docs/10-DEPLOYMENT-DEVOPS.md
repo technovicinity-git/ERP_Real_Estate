@@ -17,7 +17,7 @@
 |---|---|---|---|
 | `postgres` | `postgres:16.16` | 5432 | Databases `nexus` (runtime) and `nexus_control` (control plane), and the app roles `nexus_app`/`nexus_api` (06 §1) — all created by `infra/dev/postgres/init`. Apps use `DATABASE_URL` (`nexus_api`); migrations use `MIGRATION_DATABASE_URL` (owner): `pnpm --filter @nexus/db db:migrate` |
 | `valkey` | `valkey/valkey:8.1` | 6379 | Password-protected, AOF persistence; apps connect with `redis://` URLs. erp-api needs it from P1-02 (login rate limit, failure counters; `/readyz` checks it) |
-| `mailpit` | `axllent/mailpit` | 1025 (SMTP), 8025 (UI) | Catches all outgoing email: http://localhost:8025 |
+| `mailpit` | `axllent/mailpit` | 1025 (SMTP), 8025 (UI) | Catches all outgoing email: http://localhost:8025 — erp-api sends password-reset codes there from P1-03 (`SMTP_HOST`/`SMTP_PORT`) |
 | `s3` | `rustfs/rustfs` | 9000 (S3), 9001 (console) | S3-compatible storage; console http://localhost:9001. Replaces MinIO, which is discontinued |
 | `s3-init` | `amazon/aws-cli` | — | One-shot (profile `setup`): creates bucket `S3_BUCKET` if missing. Kept out of the default profile because `docker compose up --wait` fails on any exited container, even exit 0 |
 
@@ -43,6 +43,8 @@ services:
 volumes: pgdata, redisdata, files, backups, nexus-state (install_id, license)
 ```
 All containers: non-root, read-only rootfs (except volumes), restart unless-stopped, health checks, resource limits.
+
+**Secrets and mail for `api` (P1-03):** `AUTH_SECRET_KEY` — 32 random bytes, base64, **generated per installation** by the installer and kept in the secret store; it encrypts MFA secrets and keys the one-time-code HMACs, so losing it disables every user's MFA (they recover with an admin reset) and changing it invalidates them. The API refuses to start in production with the example key from `.env.example`. Outgoing e-mail: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (implicit TLS, 465), `SMTP_USER`/`SMTP_PASS`, `MAIL_FROM` — the client's SMTP relay; it is checked once at startup (warning in the log), not by `/readyz`, so a mail outage never takes sign-in down.
 
 ## 4. Installer CLI (`apps/installer`, Node SEA binary)
 ```

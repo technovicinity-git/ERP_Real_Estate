@@ -1,6 +1,12 @@
 // Environment configuration, validated once at startup.
 import { z } from 'zod';
 
+/**
+ * The AUTH_SECRET_KEY in .env.example — for local development only. Production refuses it:
+ * anyone with the repository could decrypt MFA secrets sealed with it.
+ */
+export const DEV_EXAMPLE_SECRET_KEY = 'ZGV2LW9ubHktbmV4dXMtc2VjcmV0LWtleS0zMmJ5dGU=';
+
 const booleanString = z
   .enum(['true', 'false', '1', '0'])
   .transform((v) => v === 'true' || v === '1');
@@ -42,6 +48,25 @@ const EnvSchema = z.object({
    * dev, Caddy in production — both on the same host/network. Default: loopback only.
    */
   TRUST_PROXY: z.string().default('loopback'),
+  /**
+   * 32 random bytes, base64: encrypts MFA secrets and keys the HMAC of one-time codes
+   * (09 §1). Generate: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+   */
+  AUTH_SECRET_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
+  /** Password-reset code lifetime (09 §1: 10 minutes). */
+  AUTH_RESET_CODE_TTL_MIN: z.coerce.number().int().min(1).max(60).default(10),
+  /** Name shown in authenticator apps next to the account. */
+  AUTH_MFA_ISSUER: z.string().min(1).max(64).default('Nexus ERP'),
+  /** Outgoing e-mail (password-reset codes). Dev: Mailpit on localhost:1025. */
+  SMTP_HOST: z.string().min(1).default('localhost'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(1025),
+  /** Implicit TLS (port 465). STARTTLS on 587 is negotiated automatically when false. */
+  SMTP_SECURE: booleanString.default(false),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  MAIL_FROM: z.string().min(3).default('Nexus ERP <no-reply@nexus.local>'),
 });
 
 export interface AuthConfig {
@@ -52,6 +77,19 @@ export interface AuthConfig {
   lockMinutes: number;
   loginRatePerMinute: number;
   cookieSecure: boolean;
+  /** AUTH_SECRET_KEY, decoded (32 bytes). */
+  secretKey: Buffer;
+  resetCodeTtlMinutes: number;
+  mfaIssuer: string;
+}
+
+export interface MailConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user?: string;
+  pass?: string;
+  from: string;
 }
 
 export interface Config {
@@ -62,6 +100,7 @@ export interface Config {
   valkeyUrl: string;
   trustProxy: string;
   auth: AuthConfig;
+  mail: MailConfig;
 }
 
 /**
@@ -78,6 +117,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Invalid environment configuration:\n${problems}`);
   }
   const e = result.data;
+  if (e.NODE_ENV === 'production' && e.AUTH_SECRET_KEY === DEV_EXAMPLE_SECRET_KEY) {
+    throw new Error(
+      'Invalid environment configuration:\n  - AUTH_SECRET_KEY: the development example key cannot be used in production',
+    );
+  }
   return {
     nodeEnv: e.NODE_ENV,
     port: e.ERP_API_PORT,
@@ -93,6 +137,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       lockMinutes: e.AUTH_LOCK_MIN,
       loginRatePerMinute: e.AUTH_LOGIN_RATE_PER_MIN,
       cookieSecure: e.COOKIE_SECURE ?? e.NODE_ENV === 'production',
+      secretKey: Buffer.from(e.AUTH_SECRET_KEY, 'base64'),
+      resetCodeTtlMinutes: e.AUTH_RESET_CODE_TTL_MIN,
+      mfaIssuer: e.AUTH_MFA_ISSUER,
+    },
+    mail: {
+      host: e.SMTP_HOST,
+      port: e.SMTP_PORT,
+      secure: e.SMTP_SECURE,
+      ...(e.SMTP_USER ? { user: e.SMTP_USER } : {}),
+      ...(e.SMTP_PASS ? { pass: e.SMTP_PASS } : {}),
+      from: e.MAIL_FROM,
     },
   };
 }

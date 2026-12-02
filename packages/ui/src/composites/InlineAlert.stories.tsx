@@ -12,11 +12,13 @@ type Story = StoryObj<typeof meta>;
 const copy = {
   en: {
     danger: 'The username or password is incorrect.',
+    warning: 'Only 2 recovery codes left. Create new ones so you don’t get locked out.',
     info: 'Your session ended. Sign in again to continue.',
     success: 'Password changed. Other devices have been signed out.',
   },
   bn: {
     danger: 'ইউজারনেম বা পাসওয়ার্ড সঠিক নয়।',
+    warning: 'মাত্র ২টি রিকভারি কোড বাকি। আটকে যাওয়া এড়াতে নতুন কোড তৈরি করুন।',
     info: 'আপনার সেশন শেষ হয়েছে। চালিয়ে যেতে আবার সাইন ইন করুন।',
     success: 'পাসওয়ার্ড পরিবর্তন হয়েছে। অন্য ডিভাইসগুলো থেকে সাইন আউট করা হয়েছে।',
   },
@@ -29,6 +31,7 @@ export const Tones: Story = {
     return (
       <div className="flex max-w-md flex-col gap-3">
         <InlineAlert tone="danger">{c.danger}</InlineAlert>
+        <InlineAlert tone="warning">{c.warning}</InlineAlert>
         <InlineAlert tone="info">{c.info}</InlineAlert>
         <InlineAlert tone="success">{c.success}</InlineAlert>
       </div>

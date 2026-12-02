@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { loadConfig } from '../../src/config.js';
+import { DEV_EXAMPLE_SECRET_KEY, loadConfig } from '../../src/config.js';
 
+const KEY = Buffer.alloc(32, 9);
 const REQUIRED = {
   DATABASE_URL: 'postgres://nexus_api:pw@localhost:5432/nexus',
   ERP_TENANT_CODE: 'demo',
   VALKEY_URL: 'redis://:pw@localhost:6379/0',
+  AUTH_SECRET_KEY: KEY.toString('base64'),
 };
 
 describe('loadConfig', () => {
@@ -25,6 +27,15 @@ describe('loadConfig', () => {
         lockMinutes: 15,
         loginRatePerMinute: 10,
         cookieSecure: false,
+        secretKey: KEY,
+        resetCodeTtlMinutes: 10,
+        mfaIssuer: 'Nexus ERP',
+      },
+      mail: {
+        host: 'localhost',
+        port: 1025,
+        secure: false,
+        from: 'Nexus ERP <no-reply@nexus.local>',
       },
     });
   });
@@ -65,6 +76,7 @@ describe('loadConfig', () => {
       'DATABASE_URL',
       'ERP_TENANT_CODE',
       'VALKEY_URL',
+      'AUTH_SECRET_KEY',
       'LOG_LEVEL',
       'ERP_API_PORT',
     ]) {
@@ -81,5 +93,40 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...REQUIRED, ERP_TENANT_CODE: 'Bad Code' })).toThrow(
       /ERP_TENANT_CODE/,
     );
+  });
+
+  it('AUTH_SECRET_KEY must decode to 32 bytes', () => {
+    expect(() =>
+      loadConfig({ ...REQUIRED, AUTH_SECRET_KEY: Buffer.alloc(16).toString('base64') }),
+    ).toThrow(/AUTH_SECRET_KEY/);
+  });
+
+  it('the development example key is refused in production only', () => {
+    expect(
+      loadConfig({ ...REQUIRED, AUTH_SECRET_KEY: DEV_EXAMPLE_SECRET_KEY }).auth.secretKey,
+    ).toHaveLength(32);
+    expect(() =>
+      loadConfig({ ...REQUIRED, NODE_ENV: 'production', AUTH_SECRET_KEY: DEV_EXAMPLE_SECRET_KEY }),
+    ).toThrow(/development example key/);
+  });
+
+  it('reads SMTP settings; credentials only when given', () => {
+    const config = loadConfig({
+      ...REQUIRED,
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: '465',
+      SMTP_SECURE: 'true',
+      SMTP_USER: 'mailer',
+      SMTP_PASS: 'secret',
+      MAIL_FROM: 'Demo <erp@example.com>',
+    });
+    expect(config.mail).toEqual({
+      host: 'smtp.example.com',
+      port: 465,
+      secure: true,
+      user: 'mailer',
+      pass: 'secret',
+      from: 'Demo <erp@example.com>',
+    });
   });
 });

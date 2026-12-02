@@ -1,11 +1,13 @@
 'use client';
 // Sign-in form (07 §4.1, 09 §1). Errors appear inline (never only a toast, 14 §6); after a
 // failure the password is cleared and focused. Success → the forced password change, or
-// back to where the user was going (`next`, same-site paths only).
+// back to where the user was going (`next`, same-site paths only). With MFA on, the code
+// step comes first (/login/mfa, P1-03).
 import { useLogin } from '@nexus/api-client';
 import { useI18n } from '@nexus/i18n/react';
 import { useStoreApis } from '@nexus/stores';
 import { Button, FormField, InlineAlert, Input, PasswordInput } from '@nexus/ui';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
@@ -41,9 +43,9 @@ export function LoginForm() {
         onSuccess: (res) => {
           // A new user starts in their own default company, not the previous user's.
           session.getState().reset();
-          router.replace(
-            res.mustChangePassword ? `/change-password?next=${encodeURIComponent(next)}` : next,
-          );
+          const target = encodeURIComponent(next);
+          if (res.mfaRequired) router.replace(`/login/mfa?next=${target}`);
+          else router.replace(res.mustChangePassword ? `/change-password?next=${target}` : next);
         },
         onError: () => {
           setPassword('');
@@ -63,7 +65,9 @@ export function LoginForm() {
       ? t('auth.login.expired')
       : params.get('signedOut') === '1'
         ? t('auth.login.signedOut')
-        : null;
+        : params.get('reset') === '1'
+          ? t('auth.login.resetDone')
+          : null;
 
   return (
     <form
@@ -110,6 +114,9 @@ export function LoginForm() {
       </FormField>
       <Button type="submit" className="w-full" disabled={login.isPending}>
         {login.isPending ? t('auth.login.submitting') : t('auth.login.submit')}
+      </Button>
+      <Button asChild variant="link" className="self-center">
+        <Link href="/forgot-password">{t('auth.login.forgot')}</Link>
       </Button>
     </form>
   );

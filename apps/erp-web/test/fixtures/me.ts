@@ -25,6 +25,7 @@ export function meFixture(
       locale: 'en',
       tz: 'Asia/Dhaka',
       mustChangePassword,
+      mfaEnabled: false,
     },
     isSuperAdmin: false,
     roles: [{ key: 'sales_executive', name: { en: 'Sales executive', bn: 'বিক্রয় নির্বাহী' } }],
@@ -34,6 +35,7 @@ export function meFixture(
     ],
     defaultCompanyId: DEVELOPERS.id,
     permissions: [],
+    mfa: { enabled: false, recoveryCodesRemaining: 0 },
     session: { expiresAt: '2026-12-02T16:00:00.000Z', idleTimeoutMinutes: 30 },
     ...rest,
   };

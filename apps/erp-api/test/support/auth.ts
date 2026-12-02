@@ -24,6 +24,7 @@ import { AuthService } from '../../src/auth/service.js';
 import type { AuthConfig } from '../../src/config.js';
 import { Readiness } from '../../src/health.js';
 import { createLogger } from '../../src/logger.js';
+import { type Mailer, MemoryMailer } from '../../src/mail/mailer.js';
 
 export const ADMIN = { username: 'admin', password: 'Temp-admin-pass-1' };
 export const SALES = { username: 'salma', email: 'salma@demo.test', password: 'Sales-pass-123' };
@@ -37,6 +38,9 @@ export const AUTH_CONFIG: AuthConfig = {
   lockMinutes: 15,
   loginRatePerMinute: 10,
   cookieSecure: false,
+  secretKey: Buffer.alloc(32, 7),
+  resetCodeTtlMinutes: 10,
+  mfaIssuer: 'Nexus ERP',
 };
 
 export interface AuthWorld {
@@ -112,9 +116,10 @@ export async function startAuthWorld(): Promise<AuthWorld> {
 /** A fresh Express app on the world's database (fresh counters unless given). */
 export async function buildAuthApp(
   world: AuthWorld,
-  options: { counters?: CounterStore; config?: Partial<AuthConfig> } = {},
-): Promise<{ app: Express; service: AuthService; counters: CounterStore }> {
+  options: { counters?: CounterStore; config?: Partial<AuthConfig>; mailer?: Mailer } = {},
+): Promise<{ app: Express; service: AuthService; counters: CounterStore; mailer: Mailer }> {
   const counters = options.counters ?? new MemoryCounterStore(() => world.clock.now);
+  const mailer = options.mailer ?? new MemoryMailer();
   const service = await AuthService.create({
     db: world.app.db,
     counters,
@@ -125,7 +130,7 @@ export async function buildAuthApp(
   const app = createApp({
     logger,
     readiness: new Readiness(),
-    auth: { service, counters },
+    auth: { service, counters, mailer },
     trustProxy: 'loopback', // supertest connects from 127.0.0.1; X-Forwarded-For sets req.ip
     registerRoutes: (router) => {
       router.get('/probe', (req, res) => {
@@ -136,7 +141,7 @@ export async function buildAuthApp(
       });
     },
   });
-  return { app, service, counters };
+  return { app, service, counters, mailer };
 }
 
 /** Browser-like client: keeps cookies, echoes the CSRF cookie in X-CSRF-Token. */

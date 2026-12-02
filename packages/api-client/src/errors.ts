@@ -63,8 +63,12 @@ export function isUnexpectedError(error: unknown): boolean {
   return true; // a bug (TypeError etc.) is unexpected too
 }
 
+/** No usable session: never had one, it ended, or the MFA step is still due (P1-03). */
 export function isSessionError(error: unknown): boolean {
   return (
-    isApiError(error) && (error.code === 'SESSION_EXPIRED' || error.code === 'UNAUTHENTICATED')
+    isApiError(error) &&
+    (error.code === 'SESSION_EXPIRED' ||
+      error.code === 'UNAUTHENTICATED' ||
+      error.code === 'MFA_REQUIRED')
   );
 }

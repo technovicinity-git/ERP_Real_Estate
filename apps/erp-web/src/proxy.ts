@@ -6,7 +6,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { loginUrl } from './lib/safe-next';
 
-const PUBLIC_PATHS = new Set(['/login']);
+const PUBLIC_PATHS = new Set(['/login', '/forgot-password']);
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

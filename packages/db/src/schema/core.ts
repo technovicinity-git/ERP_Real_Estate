@@ -129,6 +129,8 @@ export const users = pgTable(
     mfaEnabled: boolean('mfa_enabled').notNull().default(false),
     /** TOTP secret, encrypted at rest (P1-03). */
     mfaSecretEnc: text('mfa_secret_enc'),
+    /** Last TOTP step accepted: a code can't be used twice (P1-03). */
+    mfaLastStep: bigint('mfa_last_step', { mode: 'number' }),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
     /** Soft reference to hr_employees (optional module → no FK, 06 §1). */
     employeeId: uuid('employee_id'),
@@ -187,6 +189,8 @@ export const roles = pgTable(
     /** The client admin changed it: package updates never overwrite it. */
     clientModified: boolean('client_modified').notNull().default(false),
     active: boolean('active').notNull().default(true),
+    /** Holders must use MFA (09 §1). Stored now; enforced with the RBAC engine (P1-04). */
+    requireMfa: boolean('require_mfa').notNull().default(false),
   },
   (t) => [
     foreignKey({
@@ -296,6 +300,22 @@ export const userCompanyAccess = pgTable(
   ],
 ).enableRLS();
 
+export const SESSION_STAGES = ['mfa', 'full'] as const;
+export type SessionStage = (typeof SESSION_STAGES)[number];
+export const SESSION_REVOKE_REASONS = [
+  'logout',
+  'expired',
+  'password_change',
+  'admin',
+  'user_disabled',
+  'mfa_failed',
+  'mfa_change',
+  'password_reset',
+  /** A pending MFA session replaced by the signed-in one. */
+  'superseded',
+] as const;
+export type SessionRevokeReason = (typeof SESSION_REVOKE_REASONS)[number];
+
 /**
  * Server-side sessions (09 §1). The browser holds an opaque token in an HttpOnly cookie;
  * only its SHA-256 is stored, so a leaked table can't be replayed. The CSRF token of the
@@ -318,6 +338,11 @@ export const sessions = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     revokedReason: text('revoked_reason'),
+    /**
+     * `mfa`: the password was right but the second factor is still due — the session may
+     * only verify the code or sign out, and lasts 5 minutes (P1-03). `full`: signed in.
+     */
+    stage: text('stage').$type<SessionStage>().notNull().default('full'),
   },
   (t) => [
     foreignKey({
@@ -337,8 +362,9 @@ export const sessions = pgTable(
       .where(sql`${t.revokedAt} is null`),
     check(
       'sessions_revoked_reason_check',
-      sql`${t.revokedReason} is null or ${t.revokedReason} in ('logout', 'expired', 'password_change', 'admin', 'user_disabled')`,
+      sql`${t.revokedReason} is null or ${t.revokedReason} in (${sql.raw(SESSION_REVOKE_REASONS.map((r) => `'${r}'`).join(', '))})`,
     ),
+    check('sessions_stage_check', sql`${t.stage} in ('mfa', 'full')`),
     tenantIsolation(),
   ],
 ).enableRLS();
@@ -360,6 +386,13 @@ export const AUDIT_ACTIONS = [
   'lockout',
   'logout',
   'password_change',
+  'password_reset_requested',
+  'password_reset',
+  'mfa_enabled',
+  'mfa_disabled',
+  'mfa_failed',
+  'mfa_recovery_used',
+  'mfa_recovery_regenerated',
   'session_revoked',
   'view_as',
   'rbac_change',
@@ -401,6 +434,72 @@ export const auditLog = pgTable(
       'audit_log_action_check',
       sql.raw(`action in (${AUDIT_ACTIONS.map((a) => `'${a}'`).join(', ')})`),
     ),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+/** MFA recovery codes (09 §1): one-time, stored as keyed HMAC; replaced as a set. */
+export const userRecoveryCodes = pgTable(
+  'user_recovery_codes',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    tenantId: uuid('tenant_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    codeHash: text('code_hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: 'user_recovery_codes_tenant_id_fk',
+      columns: [t.tenantId],
+      foreignColumns: [tenants.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'user_recovery_codes_user_id_fk',
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }).onDelete('restrict'),
+    index('user_recovery_codes_tenant_id_idx').on(t.tenantId),
+    uniqueIndex('user_recovery_codes_user_code_uq').on(t.userId, t.codeHash),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+/**
+ * Password-reset codes sent by e-mail (09 §1): 6 digits, 10 minutes, single use, at most
+ * 5 wrong attempts. Stored as keyed HMAC so a leaked table can't be brute-forced offline.
+ */
+export const passwordResetCodes = pgTable(
+  'password_reset_codes',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    tenantId: uuid('tenant_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    codeHash: text('code_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    /** Set when used, or when a newer code replaced it. */
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    ip: text('ip'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'password_reset_codes_tenant_id_fk',
+      columns: [t.tenantId],
+      foreignColumns: [tenants.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'password_reset_codes_user_id_fk',
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }).onDelete('restrict'),
+    index('password_reset_codes_tenant_id_idx').on(t.tenantId),
+    index('password_reset_codes_open_user_idx')
+      .on(t.userId)
+      .where(sql`${t.usedAt} is null`),
+    check('password_reset_codes_attempts_check', sql`${t.attempts} >= 0`),
     tenantIsolation(),
   ],
 ).enableRLS();

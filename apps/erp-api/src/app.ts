@@ -6,10 +6,19 @@ import express, { type Express, type Router } from 'express';
 import type { Logger } from 'pino';
 
 import type { CounterStore } from './auth/counters.js';
-import { authenticate, authRoutes, csrfProtection, loginRateLimit } from './auth/http.js';
+import {
+  authenticate,
+  authRoutes,
+  csrfProtection,
+  loginRateLimit,
+  RATE_LIMITED_ROUTES,
+} from './auth/http.js';
+import { MfaService } from './auth/mfa.js';
+import { PasswordResetService } from './auth/password-reset.js';
 import type { AuthService } from './auth/service.js';
 import { ctxMiddleware } from './context.js';
 import { healthRouter, type Readiness } from './health.js';
+import type { Mailer } from './mail/mailer.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import { httpLogger } from './middleware/http-logger.js';
 import { requestId } from './middleware/request-id.js';
@@ -23,7 +32,7 @@ export interface AppDeps {
   /** Mounts routes under /api/v1 — the hook module manifests use (02 §2 `routes`). */
   registerRoutes?: (router: Router) => void;
   /** Sessions, CSRF and /auth routes (P1-02). Without it, /api/v1 is unauthenticated (tests). */
-  auth?: { service: AuthService; counters: CounterStore };
+  auth?: { service: AuthService; counters: CounterStore; mailer: Mailer };
   /** Express `trust proxy`: which proxies' X-Forwarded-For to believe for req.ip. */
   trustProxy?: string;
 }
@@ -42,11 +51,18 @@ export function createApp(deps: AppDeps): Express {
 
   const api = express.Router();
   if (deps.auth) {
-    const { service, counters } = deps.auth;
+    const { service, counters, mailer } = deps.auth;
     api.use(authenticate(service));
-    api.post('/auth/login', loginRateLimit(counters, service.config.loginRatePerMinute));
+    api.post(RATE_LIMITED_ROUTES, loginRateLimit(counters, service.config.loginRatePerMinute));
     api.use(csrfProtection());
-    api.use(authRoutes(service));
+    api.use(
+      authRoutes({
+        auth: service,
+        mfa: new MfaService(service),
+        passwordReset: new PasswordResetService(service),
+        mailer,
+      }),
+    );
   }
   deps.registerRoutes?.(api);
   app.use(API_PREFIX, api);

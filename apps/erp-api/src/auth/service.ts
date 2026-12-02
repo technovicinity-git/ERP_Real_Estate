@@ -31,13 +31,15 @@ import {
   type Database,
   roles,
   sessions,
+  type SessionStage,
   type Transaction,
   userCompanyAccess,
+  userRecoveryCodes,
   userRoles,
   users,
   withTenant,
 } from '@nexus/db';
-import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, count, eq, isNull, ne, or, sql } from 'drizzle-orm';
 
 import type { AuthConfig } from '../config.js';
 import type { CounterStore } from './counters.js';
@@ -73,9 +75,16 @@ export interface AuthSession {
   username: string;
   csrfTokenHash: string;
   expiresAt: Date;
+  /** `mfa`: password accepted, second factor due (only verify/logout allowed). */
+  stage: SessionStage;
   mustChangePassword: boolean;
   companies: CompanyAccess[];
 }
+
+/** Result of the password step: signed in, or the second factor is due (P1-03). */
+export type LoginResult =
+  | { mfaRequired: false; user: AuthUser; session: IssuedSession }
+  | { mfaRequired: true; session: IssuedSession };
 
 export interface IssuedSession {
   sessionToken: string;
@@ -92,6 +101,8 @@ export interface AuthServiceDeps {
 }
 
 const INVALID_CREDENTIALS = 'Invalid username or password';
+/** A pending MFA session lasts this long: enough to open the app and type the code. */
+export const MFA_PENDING_MINUTES = 5;
 /** Only refresh `last_seen_at` once a minute (fewer writes; idle timeout is in minutes). */
 const TOUCH_INTERVAL_MS = 60_000;
 
@@ -103,9 +114,10 @@ const userColumns = {
   locale: users.locale,
   tz: users.tz,
   mustChangePassword: users.mustChangePassword,
+  mfaEnabled: users.mfaEnabled,
 };
 
-function toAuthUser(u: {
+export function toAuthUser(u: {
   id: string;
   username: string;
   fullName: string;
@@ -113,6 +125,7 @@ function toAuthUser(u: {
   locale: string;
   tz: string;
   mustChangePassword: boolean;
+  mfaEnabled: boolean;
 }): AuthUser {
   // Pick fields explicitly: the row passed in may carry the password hash, status, etc.
   return {
@@ -123,12 +136,13 @@ function toAuthUser(u: {
     locale: u.locale === 'bn' ? 'bn' : 'en',
     tz: u.tz,
     mustChangePassword: u.mustChangePassword,
+    mfaEnabled: u.mfaEnabled,
   };
 }
 
 export class AuthService {
   private tenantId: string | null = null;
-  private readonly now: () => Date;
+  readonly now: () => Date;
 
   private constructor(
     private readonly deps: AuthServiceDeps,
@@ -144,6 +158,10 @@ export class AuthService {
 
   get config(): AuthConfig {
     return this.deps.config;
+  }
+
+  get counters(): CounterStore {
+    return this.deps.counters;
   }
 
   /** The instance's tenant id (V1: one per instance), via the SECURITY DEFINER lookup. */
@@ -163,13 +181,14 @@ export class AuthService {
     return id;
   }
 
-  private inTenant<T>(fn: (tx: Transaction, tenantId: string) => Promise<T>): Promise<T> {
+  /** Runs `fn` in a transaction as the app role with the instance tenant set (RLS). */
+  inTenant<T>(fn: (tx: Transaction, tenantId: string) => Promise<T>): Promise<T> {
     return this.tenant().then((tenantId) =>
       withTenant({ db: this.deps.db, tenantId }, (tx) => fn(tx, tenantId)),
     );
   }
 
-  private async audit(
+  async audit(
     tx: Transaction,
     tenantId: string,
     meta: RequestMeta,
@@ -189,7 +208,7 @@ export class AuthService {
     });
   }
 
-  private locked(seconds: number): HttpAppError {
+  locked(seconds: number): HttpAppError {
     const minutes = Math.ceil(seconds / 60);
     return new HttpAppError(
       'ACCOUNT_LOCKED',
@@ -198,16 +217,19 @@ export class AuthService {
     );
   }
 
-  private async issueSession(
+  async issueSession(
     tx: Transaction,
     tenantId: string,
     userId: string,
     meta: RequestMeta,
+    stage: SessionStage = 'full',
   ): Promise<IssuedSession> {
     const now = this.now();
     const sessionToken = newToken();
     const csrfToken = newToken();
-    const expiresAt = new Date(now.getTime() + this.config.absoluteTimeoutHours * 3_600_000);
+    const lifetimeMs =
+      stage === 'mfa' ? MFA_PENDING_MINUTES * 60_000 : this.config.absoluteTimeoutHours * 3_600_000;
+    const expiresAt = new Date(now.getTime() + lifetimeMs);
     await tx.insert(sessions).values({
       tenantId,
       userId,
@@ -218,22 +240,21 @@ export class AuthService {
       createdAt: now,
       lastSeenAt: now,
       expiresAt,
+      stage,
     });
     return { sessionToken, csrfToken, expiresAt };
   }
 
   // ------------------------------------------------------------------ login
 
-  async login(
-    input: LoginRequest,
-    meta: RequestMeta,
-  ): Promise<{ user: AuthUser; session: IssuedSession }> {
+  async login(input: LoginRequest, meta: RequestMeta): Promise<LoginResult> {
     const name = input.username.trim().toLowerCase();
     const { maxFailedAttempts, lockMinutes } = this.config;
     const policy = { maxFailedAttempts, lockMinutes };
 
     type Outcome =
       | { kind: 'ok'; user: AuthUser; session: IssuedSession }
+      | { kind: 'mfa'; session: IssuedSession }
       | { kind: 'invalid' }
       | { kind: 'locked'; seconds: number }
       | { kind: 'disabled' };
@@ -301,6 +322,13 @@ export class AuthService {
 
       if (user.status !== 'active') return { kind: 'disabled' };
 
+      if (user.mfaEnabled) {
+        // Second factor due. The failure counter is NOT reset yet: wrong codes keep counting
+        // toward the same lockout (a stolen password alone can't be used to guess codes).
+        const session = await this.issueSession(tx, tenantId, user.id, meta, 'mfa');
+        return { kind: 'mfa', session };
+      }
+
       await tx
         .update(users)
         .set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: now })
@@ -312,7 +340,9 @@ export class AuthService {
 
     switch (outcome.kind) {
       case 'ok':
-        return { user: outcome.user, session: outcome.session };
+        return { mfaRequired: false, user: outcome.user, session: outcome.session };
+      case 'mfa':
+        return { mfaRequired: true, session: outcome.session };
       case 'locked':
         throw this.locked(outcome.seconds);
       case 'disabled':
@@ -337,6 +367,7 @@ export class AuthService {
           lastSeenAt: sessions.lastSeenAt,
           expiresAt: sessions.expiresAt,
           revokedAt: sessions.revokedAt,
+          stage: sessions.stage,
           username: users.username,
           status: users.status,
           deletedAt: users.deletedAt,
@@ -390,6 +421,7 @@ export class AuthService {
           username: row.username,
           csrfTokenHash: row.csrfTokenHash,
           expiresAt: row.expiresAt,
+          stage: row.stage,
           mustChangePassword: row.mustChangePassword,
           companies: access,
         },
@@ -450,6 +482,14 @@ export class AuthService {
         )
         .orderBy(companies.name);
       const defaultCompany = companyRows.find((c) => c.isDefault) ?? companyRows[0] ?? null;
+      const [codes] = user.mfaEnabled
+        ? await tx
+            .select({ n: count() })
+            .from(userRecoveryCodes)
+            .where(
+              and(eq(userRecoveryCodes.userId, session.userId), isNull(userRecoveryCodes.usedAt)),
+            )
+        : [{ n: 0 }];
       return {
         user: toAuthUser(user),
         isSuperAdmin: assigned.some((r) => r.isSuperAdmin),
@@ -458,6 +498,7 @@ export class AuthService {
         defaultCompanyId: defaultCompany?.id ?? null,
         // Effective permission keys arrive with the RBAC engine (P1-04).
         permissions: [],
+        mfa: { enabled: user.mfaEnabled, recoveryCodesRemaining: codes?.n ?? 0 },
         session: {
           expiresAt: session.expiresAt.toISOString(),
           idleTimeoutMinutes: this.config.idleTimeoutMinutes,

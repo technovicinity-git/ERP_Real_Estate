@@ -6,16 +6,25 @@ import {
   ChangePasswordRequestSchema,
   CSRF_COOKIE,
   CSRF_HEADER,
+  ForgotPasswordRequestSchema,
   LoginRequestSchema,
   type LoginResponse,
   LoginResponseSchema,
   MeResponseSchema,
+  MfaDisableRequestSchema,
+  MfaEnableRequestSchema,
+  MfaSetupResponseSchema,
+  MfaVerifyRequestSchema,
+  RecoveryCodesResponseSchema,
+  RegenerateRecoveryCodesRequestSchema,
+  ResetPasswordRequestSchema,
   SESSION_COOKIE,
   SwitchCompanyRequestSchema,
 } from '@nexus/contracts';
 import { hashToken, newToken, safeEqual } from '@nexus/core-auth';
-import { type Request, type RequestHandler, Router } from 'express';
+import { type Request, type RequestHandler, type Response, Router } from 'express';
 
+import type { Mailer } from '../mail/mailer.js';
 import { validated } from '../middleware/validate.js';
 import {
   clearAuthCookies,
@@ -24,7 +33,15 @@ import {
   setSessionCookies,
 } from './cookies.js';
 import type { CounterStore } from './counters.js';
-import { type AuthService, type AuthSession, HttpAppError, type RequestMeta } from './service.js';
+import type { MfaService } from './mfa.js';
+import type { PasswordResetService } from './password-reset.js';
+import {
+  type AuthService,
+  type AuthSession,
+  HttpAppError,
+  type IssuedSession,
+  type RequestMeta,
+} from './service.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -37,7 +54,16 @@ declare global {
 }
 
 /** Routes reachable without a session (paths relative to /api/v1). */
-const PUBLIC_ROUTES = new Set(['GET /auth/csrf', 'POST /auth/login']);
+const PUBLIC_ROUTES = new Set([
+  'GET /auth/csrf',
+  'POST /auth/login',
+  'POST /auth/password/forgot',
+  'POST /auth/password/reset',
+]);
+/** What a pending (`mfa` stage) session may do: enter the code, or give up. */
+const MFA_PENDING_ALLOWED = new Set(['POST /auth/mfa/verify', 'POST /auth/logout']);
+/** Public routes that check a secret (password or code): per-IP rate limit (07 §1). */
+export const RATE_LIMITED_ROUTES = ['/auth/login', '/auth/mfa/verify', '/auth/password/reset'];
 /** What a user with a temporary password may still do. */
 const PASSWORD_CHANGE_ALLOWED = new Set([
   'GET /auth/me',
@@ -73,6 +99,9 @@ export function authenticate(auth: AuthService): RequestHandler {
       throw error;
     }
     req.auth = session;
+    if (session.stage === 'mfa' && !MFA_PENDING_ALLOWED.has(routeKey(req))) {
+      throw new AppError('MFA_REQUIRED', 'Enter the code from your authenticator app');
+    }
 
     const ctx = req.ctx;
     ctx.tenantId = session.tenantId;
@@ -138,9 +167,23 @@ export function csrfProtection(): RequestHandler {
   };
 }
 
-export function authRoutes(auth: AuthService): Router {
+export interface AuthRouteDeps {
+  auth: AuthService;
+  mfa: MfaService;
+  passwordReset: PasswordResetService;
+  mailer: Mailer;
+}
+
+export function authRoutes({ auth, mfa, passwordReset, mailer }: AuthRouteDeps): Router {
   const router = Router();
   const secure = () => auth.config.cookieSecure;
+  const giveCookies = (res: Response, issued: IssuedSession) =>
+    setSessionCookies(
+      res,
+      { session: issued.sessionToken, csrf: issued.csrfToken },
+      issued.expiresAt,
+      secure(),
+    );
 
   // A CSRF token for the login form. A signed-in browser keeps its session-bound token.
   router.get('/auth/csrf', (req, res) => {
@@ -153,14 +196,15 @@ export function authRoutes(auth: AuthService): Router {
   router.post(
     '/auth/login',
     validated({ body: LoginRequestSchema }, async ({ body }, _ctx, req, res) => {
-      const { user, session } = await auth.login(body, requestMeta(req));
-      setSessionCookies(
-        res,
-        { session: session.sessionToken, csrf: session.csrfToken },
-        session.expiresAt,
-        secure(),
-      );
-      const payload: LoginResponse = { user, mustChangePassword: user.mustChangePassword };
+      const result = await auth.login(body, requestMeta(req));
+      giveCookies(res, result.session);
+      const payload: LoginResponse = result.mfaRequired
+        ? { mfaRequired: true }
+        : {
+            mfaRequired: false,
+            user: result.user,
+            mustChangePassword: result.user.mustChangePassword,
+          };
       // Output goes through its contract schema too (AGENTS §2): unknown keys are stripped,
       // so an internal field can never reach the client by accident.
       res.json(LoginResponseSchema.parse(payload));
@@ -181,12 +225,7 @@ export function authRoutes(auth: AuthService): Router {
     '/auth/password/change',
     validated({ body: ChangePasswordRequestSchema }, async ({ body }, _ctx, req, res) => {
       const issued = await auth.changePassword(req.auth!, body, requestMeta(req));
-      setSessionCookies(
-        res,
-        { session: issued.sessionToken, csrf: issued.csrfToken },
-        issued.expiresAt,
-        secure(),
-      );
+      giveCookies(res, issued);
       res.status(204).end();
     }),
   );
@@ -195,6 +234,90 @@ export function authRoutes(auth: AuthService): Router {
     '/auth/switch-company',
     validated({ body: SwitchCompanyRequestSchema }, async ({ body }, _ctx, req, res) => {
       await auth.switchDefaultCompany(req.auth!, body.companyId, requestMeta(req));
+      res.status(204).end();
+    }),
+  );
+
+  // ------------------------------------------------------------------ MFA (P1-03)
+
+  router.post(
+    '/auth/mfa/verify',
+    validated({ body: MfaVerifyRequestSchema }, async ({ body }, _ctx, req, res) => {
+      if (req.auth!.stage !== 'mfa') {
+        throw new AppError('INVALID_STATE', 'You are already signed in');
+      }
+      try {
+        const { user, session } = await mfa.verify(req.auth!, body, requestMeta(req));
+        giveCookies(res, session);
+        const payload: LoginResponse = {
+          mfaRequired: false,
+          user,
+          mustChangePassword: user.mustChangePassword,
+        };
+        res.json(LoginResponseSchema.parse(payload));
+      } catch (error) {
+        // Locked: the pending session has ended — so do the cookies.
+        if (error instanceof AppError && error.code === 'ACCOUNT_LOCKED') {
+          clearAuthCookies(res, secure());
+        }
+        throw error;
+      }
+    }),
+  );
+
+  router.post('/auth/mfa/setup', async (req, res) => {
+    res.json(MfaSetupResponseSchema.parse(await mfa.setup(req.auth!)));
+  });
+
+  router.post(
+    '/auth/mfa/enable',
+    validated({ body: MfaEnableRequestSchema }, async ({ body }, _ctx, req, res) => {
+      const recoveryCodes = await mfa.enable(req.auth!, body.code, requestMeta(req));
+      res.json(RecoveryCodesResponseSchema.parse({ recoveryCodes }));
+    }),
+  );
+
+  router.post(
+    '/auth/mfa/recovery-codes',
+    validated({ body: RegenerateRecoveryCodesRequestSchema }, async ({ body }, _ctx, req, res) => {
+      const recoveryCodes = await mfa.regenerateRecoveryCodes(
+        req.auth!,
+        body.code,
+        requestMeta(req),
+      );
+      res.json(RecoveryCodesResponseSchema.parse({ recoveryCodes }));
+    }),
+  );
+
+  router.post(
+    '/auth/mfa/disable',
+    validated({ body: MfaDisableRequestSchema }, async ({ body }, _ctx, req, res) => {
+      await mfa.disable(req.auth!, body, requestMeta(req));
+      res.status(204).end();
+    }),
+  );
+
+  // ------------------------------------------------------- password reset (P1-03)
+
+  router.post(
+    '/auth/password/forgot',
+    validated({ body: ForgotPasswordRequestSchema }, async ({ body }, _ctx, req, res) => {
+      const message = await passwordReset.request(body.email, requestMeta(req));
+      // Same answer whether or not the address has an account; the e-mail goes out after
+      // the response, so its timing doesn't tell either.
+      res.status(202).end();
+      if (message) {
+        mailer.send(message).catch((err: unknown) => {
+          req.log.error({ err }, 'Sending the password-reset e-mail failed');
+        });
+      }
+    }),
+  );
+
+  router.post(
+    '/auth/password/reset',
+    validated({ body: ResetPasswordRequestSchema }, async ({ body }, _ctx, req, res) => {
+      await passwordReset.reset(body, requestMeta(req));
       res.status(204).end();
     }),
   );

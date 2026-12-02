@@ -31,7 +31,10 @@ export interface QueryMetaOptions extends Record<string, unknown> {
 export interface QueryClientCallbacks {
   /** Network/5xx/INTERNAL errors — show a toast with the request id (14 §6). */
   onUnexpectedError?: (error: unknown) => void;
-  /** 401 SESSION_EXPIRED / UNAUTHENTICATED — send the user to log in (P1-02). */
+  /**
+   * 401 SESSION_EXPIRED / UNAUTHENTICATED — send the user to log in (P1-02); MFA_REQUIRED —
+   * to the code step (P1-03). The error tells which.
+   */
   onSessionExpired?: (error: unknown) => void;
 }
 

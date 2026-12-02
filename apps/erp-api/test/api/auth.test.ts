@@ -67,9 +67,22 @@ describe('login', () => {
   it('responses carry exactly the contract fields — never the password hash or lockout state', async () => {
     const browser = await newBrowser();
     const login = await browser.login(SALES.username, SALES.password);
-    expect(Object.keys(login.body as object).sort()).toEqual(['mustChangePassword', 'user']);
+    expect(Object.keys(login.body as object).sort()).toEqual([
+      'mfaRequired',
+      'mustChangePassword',
+      'user',
+    ]);
     expect(Object.keys((login.body as { user: object }).user).sort()).toEqual(
-      ['email', 'fullName', 'id', 'locale', 'mustChangePassword', 'tz', 'username'].sort(),
+      [
+        'email',
+        'fullName',
+        'id',
+        'locale',
+        'mfaEnabled',
+        'mustChangePassword',
+        'tz',
+        'username',
+      ].sort(),
     );
     const me = await browser.get('/auth/me');
     const raw = JSON.stringify([login.body, me.body]);
@@ -80,6 +93,8 @@ describe('login', () => {
       'lockedUntil',
       'tokenHash',
       'csrfTokenHash',
+      'mfaSecretEnc',
+      'mfaLastStep',
     ]) {
       expect(raw).not.toContain(secret);
     }

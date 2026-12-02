@@ -1,5 +1,5 @@
 'use client';
-// Account menu (14 §3.1 topbar): who is signed in, change password, sign out.
+// Account menu (14 §3.1 topbar): who is signed in, security, change password, sign out.
 import { useLogout, useMe } from '@nexus/api-client';
 import { useI18n } from '@nexus/i18n/react';
 import { useStoreApis } from '@nexus/stores';
@@ -59,6 +59,11 @@ export function UserMenu() {
           <p className="truncate text-xs text-muted-foreground">{user.email ?? user.username}</p>
         </div>
         <div className="flex flex-col p-1">
+          <Button asChild variant="ghost" size="sm" className="justify-start">
+            <Link href="/account/security" onClick={() => setOpen(false)}>
+              {t('shell.account.security')}
+            </Link>
+          </Button>
           <Button asChild variant="ghost" size="sm" className="justify-start">
             <Link href="/change-password" onClick={() => setOpen(false)}>
               {t('shell.account.changePassword')}

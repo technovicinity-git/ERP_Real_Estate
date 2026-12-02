@@ -1,6 +1,6 @@
 // Where to go after signing in: only a path inside this app, never another site
 // ("//evil.test", "https://…", "/\evil") and never back to the auth pages.
-const AUTH_PATHS = ['/login', '/change-password'];
+const AUTH_PATHS = ['/login', '/login/mfa', '/forgot-password', '/change-password'];
 
 // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
 const CONTROL_CHARS = /[\u0000-\u001f]/;

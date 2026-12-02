@@ -9,12 +9,24 @@ import { meFixture } from '../test/fixtures/me';
 export const E2E_PASSWORD = 'Right-password-1';
 export const E2E_TEMP_PASSWORD = 'Temp-password-1';
 export const E2E_LOCKED_USER = 'locked';
+/** Signs in with E2E_PASSWORD, then needs the second step (P1-03). */
+export const E2E_MFA_USER = 'karim';
+export const E2E_TOTP = '123456';
+export const E2E_RECOVERY_CODE = 'abcde-fghjk';
+export const E2E_RESET_CODE = '654321';
+export const E2E_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+export const E2E_NEW_CODES = Array.from(
+  { length: 10 },
+  (_, i) => `k7m2p-x9q${String(i).padStart(2, '2')}`,
+);
 
 export class MockApi {
   me: MeResponse = meFixture();
   /** What /auth/me answers for a browser that still has its session cookie. */
   sessionState: 'valid' | 'expired' = 'valid';
   readonly calls: string[] = [];
+  /** Request bodies by route key, for assertions. */
+  readonly bodies: Record<string, unknown[]> = {};
 
   private json(route: Route, status: number, body: unknown, headers: Record<string, string> = {}) {
     return route.fulfill({
@@ -29,10 +41,29 @@ export class MockApi {
     return this.json(route, status, { error: { code, message, requestId: 'req_e2e' } }, headers);
   }
 
-  private sessionCookies(): Record<string, string> {
+  private validation(route: Route, path: string, message: string) {
+    return this.json(route, 400, {
+      error: {
+        code: 'VALIDATION_FAILED',
+        message,
+        details: [{ path, code: 'incorrect', message }],
+        requestId: 'req_e2e',
+      },
+    });
+  }
+
+  private setMfa(enabled: boolean, codesLeft = enabled ? 10 : 0) {
+    this.me = {
+      ...this.me,
+      user: { ...this.me.user, mfaEnabled: enabled },
+      mfa: { enabled, recoveryCodesRemaining: codesLeft },
+    };
+  }
+
+  private sessionCookies(token = 'e2e-session'): Record<string, string> {
     return {
       'set-cookie': [
-        'nexus_session=e2e-session; Path=/; HttpOnly; SameSite=Lax',
+        `nexus_session=${token}; Path=/; HttpOnly; SameSite=Lax`,
         'nexus_csrf=e2e-csrf; Path=/; SameSite=Lax',
       ].join('\n'),
     };
@@ -44,7 +75,20 @@ export class MockApi {
     const path = url.pathname.replace(/^\/api\/v1/, '');
     const key = `${request.method()} ${path}`;
     this.calls.push(key);
-    const hasSession = (request.headers()['cookie'] ?? '').includes('nexus_session=');
+    if (request.method() === 'POST') {
+      (this.bodies[key] ??= []).push(request.postDataJSON() as unknown);
+    }
+    const cookie = request.headers()['cookie'] ?? '';
+    const hasSession = cookie.includes('nexus_session=');
+    const pending = cookie.includes('nexus_session=e2e-pending');
+    if (
+      pending &&
+      key !== 'POST /auth/mfa/verify' &&
+      key !== 'POST /auth/logout' &&
+      !path.startsWith('/auth/csrf')
+    ) {
+      return this.error(route, 401, 'MFA_REQUIRED', 'Enter the code from your authenticator app');
+    }
 
     switch (key) {
       case 'GET /auth/csrf':
@@ -57,13 +101,22 @@ export class MockApi {
         if (body.username === E2E_LOCKED_USER) {
           return this.error(route, 403, 'ACCOUNT_LOCKED', 'Locked', { 'retry-after': '840' });
         }
+        if (body.username === E2E_MFA_USER && body.password === E2E_PASSWORD) {
+          this.me = meFixture();
+          this.setMfa(true);
+          return this.json(route, 200, { mfaRequired: true }, this.sessionCookies('e2e-pending'));
+        }
         if (body.password === E2E_PASSWORD || body.password === E2E_TEMP_PASSWORD) {
           this.me = meFixture({ mustChangePassword: body.password === E2E_TEMP_PASSWORD });
           this.sessionState = 'valid';
           return this.json(
             route,
             200,
-            { user: this.me.user, mustChangePassword: this.me.user.mustChangePassword },
+            {
+              mfaRequired: false,
+              user: this.me.user,
+              mustChangePassword: this.me.user.mustChangePassword,
+            },
             this.sessionCookies(),
           );
         }
@@ -110,6 +163,63 @@ export class MockApi {
       }
       case 'POST /auth/switch-company':
         return route.fulfill({ status: 204 });
+
+      // ---------------------------------------------------------------- MFA (P1-03)
+      case 'POST /auth/mfa/verify': {
+        if (!pending) return this.error(route, 409, 'INVALID_STATE', 'Already signed in');
+        const body = request.postDataJSON() as { code?: string; recoveryCode?: string };
+        // Like the API: recovery codes ignore case, spaces and the dash.
+        const recovery = body.recoveryCode?.toLowerCase().replace(/[\s-]/g, '');
+        if (body.code === E2E_TOTP || recovery === E2E_RECOVERY_CODE.replace('-', '')) {
+          if (body.recoveryCode) this.setMfa(true, 9);
+          return this.json(
+            route,
+            200,
+            { mfaRequired: false, user: this.me.user, mustChangePassword: false },
+            this.sessionCookies(),
+          );
+        }
+        return this.validation(route, body.code ? 'code' : 'recoveryCode', 'The code is incorrect');
+      }
+      case 'POST /auth/mfa/setup':
+        return this.json(route, 200, {
+          secret: E2E_SECRET,
+          otpauthUri: `otpauth://totp/Nexus%20ERP:salma%40demo.test?secret=${E2E_SECRET}&issuer=Nexus+ERP&algorithm=SHA1&digits=6&period=30`,
+        });
+      case 'POST /auth/mfa/enable': {
+        const body = request.postDataJSON() as { code: string };
+        if (body.code !== E2E_TOTP) return this.validation(route, 'code', 'The code is incorrect');
+        this.setMfa(true);
+        return this.json(route, 200, { recoveryCodes: E2E_NEW_CODES });
+      }
+      case 'POST /auth/mfa/recovery-codes': {
+        const body = request.postDataJSON() as { code: string };
+        if (body.code !== E2E_TOTP) return this.validation(route, 'code', 'The code is incorrect');
+        this.setMfa(true);
+        return this.json(route, 200, { recoveryCodes: E2E_NEW_CODES });
+      }
+      case 'POST /auth/mfa/disable': {
+        const body = request.postDataJSON() as { password: string; code: string };
+        if (body.password !== E2E_PASSWORD) {
+          return this.validation(route, 'password', 'The password is incorrect');
+        }
+        if (body.code !== E2E_TOTP && body.code !== E2E_RECOVERY_CODE) {
+          return this.validation(route, 'code', 'The code is incorrect');
+        }
+        this.setMfa(false);
+        return route.fulfill({ status: 204 });
+      }
+
+      // ------------------------------------------------------ password reset (P1-03)
+      case 'POST /auth/password/forgot':
+        return route.fulfill({ status: 202 });
+      case 'POST /auth/password/reset': {
+        const body = request.postDataJSON() as { code: string };
+        if (body.code !== E2E_RESET_CODE) {
+          return this.validation(route, 'code', 'The code is incorrect or has expired');
+        }
+        return route.fulfill({ status: 204 });
+      }
       default:
         return this.error(route, 404, 'NOT_FOUND', 'Route not found');
     }
