@@ -31,6 +31,7 @@ export const ICON_NAMES = [
   'landowner',
   'language',
   'material',
+  'menu',
   'money-receipt',
   'moon',
   'parking',

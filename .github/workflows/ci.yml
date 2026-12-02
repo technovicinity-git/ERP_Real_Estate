@@ -64,7 +64,7 @@ jobs:
           pnpm --filter @nexus/ui exec node scripts/check-storybook.mjs
 
   e2e:
-    name: E2E (Playwright) — EN/BN, light/dark, a11y, 3 viewports
+    name: E2E (Playwright) — erp-web + every Storybook story (EN/BN, light/dark, a11y, overflow)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -98,6 +98,8 @@ jobs:
           path: |
             apps/erp-web/test-results/screenshots/
             apps/erp-web/playwright-report/
+            packages/ui/test-results/storybook/
+            packages/ui/playwright-report/
           if-no-files-found: warn
           retention-days: 14
 

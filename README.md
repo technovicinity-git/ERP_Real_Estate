@@ -70,6 +70,7 @@ pnpm test:e2e                                            # build + Playwright (E
 
 ```sh
 pnpm storybook                                   # http://localhost:6006 — ui components + icon gallery
+pnpm --filter @nexus/ui test:e2e                 # every story in BN/EN, light/dark: overflow + a11y
 pnpm --filter @nexus/icons icons:build           # regenerate icon components from packages/icons/svg
 ```
 

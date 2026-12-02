@@ -75,6 +75,46 @@ export default defineConfig(
     extends: [reactHooks.configs.flat['recommended-latest'], jsxA11y.flatConfigs.recommended],
   },
 
+  // packages/ui is presentational (docs/11 §3.6): no API calls, no data fetching, no router.
+  // Data and labels come in as props; links via `linkComponent`.
+  {
+    files: ['packages/ui/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'lucide-react', message: 'Use icons from @nexus/icons (AGENTS.md §2).' },
+            {
+              name: '@nexus/api-client',
+              message: 'packages/ui makes no API calls (docs/11 §3.6).',
+            },
+            { name: '@tanstack/react-query', message: 'packages/ui makes no API calls.' },
+            { name: 'axios', message: 'packages/ui makes no API calls.' },
+            {
+              name: 'next',
+              message: 'packages/ui is framework-agnostic; take a linkComponent prop.',
+            },
+          ],
+          patterns: [
+            { group: ['lucide-react/*'], message: 'Use icons from @nexus/icons.' },
+            {
+              group: ['next/*', '@nexus/api-client/*', '@tanstack/*'],
+              message: 'Not in packages/ui (docs/11 §3.6).',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) => ({
+          name,
+          message: 'packages/ui makes no API calls (docs/11 §3.6); pass data in as props.',
+        })),
+      ],
+    },
+  },
+
   // No inline <svg> outside the design-system packages (AGENTS.md §2, docs/11 §3.5).
   {
     files: ['apps/**/*.tsx', 'modules/**/*.tsx'],

@@ -1,0 +1,131 @@
+import { render, screen, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { AppShell } from '../../src/layout/AppShell.js';
+import { Breadcrumbs } from '../../src/layout/Breadcrumbs.js';
+import type { LinkLikeProps } from '../../src/layout/link.js';
+import { Sidebar, type SidebarGroup } from '../../src/layout/Sidebar.js';
+import { Topbar } from '../../src/layout/Topbar.js';
+
+const groups: SidebarGroup[] = [
+  {
+    id: 're',
+    label: 'Real Estate',
+    items: [
+      { id: 'units', label: 'Units', href: '/units', icon: <span>U</span> },
+      { id: 'book', label: 'Bookings', href: '/bookings', active: true, badge: '3' },
+    ],
+  },
+];
+
+describe('Breadcrumbs', () => {
+  it('is a named nav; the last item is the current page; long items keep a title', () => {
+    render(
+      <Breadcrumbs
+        label="Breadcrumb"
+        items={[{ label: 'Real Estate', href: '/re' }, { label: 'A very long project name' }]}
+      />,
+    );
+    const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(nav).getByRole('link', { name: 'Real Estate' }).getAttribute('href')).toBe('/re');
+    const current = within(nav).getByText('A very long project name');
+    expect(current.getAttribute('aria-current')).toBe('page');
+    expect(current.getAttribute('title')).toBe('A very long project name');
+  });
+
+  it('renders links through a custom link component (e.g. next/link)', () => {
+    const Link = ({ href, children, className }: LinkLikeProps) => (
+      <a href={href} className={className} data-router="yes">
+        {children}
+      </a>
+    );
+    render(
+      <Breadcrumbs
+        label="B"
+        linkComponent={Link}
+        items={[{ label: 'Home', href: '/' }, { label: 'Here' }]}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Home' }).getAttribute('data-router')).toBe('yes');
+  });
+});
+
+describe('Sidebar', () => {
+  it('is a named nav; the active item has aria-current="page"', () => {
+    render(<Sidebar label="Main navigation" groups={groups} />);
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(
+      within(nav)
+        .getByRole('link', { name: /Bookings/ })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+    expect(
+      within(nav).getByRole('link', { name: 'Units' }).getAttribute('aria-current'),
+    ).toBeNull();
+    expect(screen.getByText('3')).toBeTruthy();
+  });
+
+  it('collapsed: icons only visually, but links keep their accessible names', () => {
+    render(<Sidebar label="Main navigation" groups={groups} collapsed />);
+    const link = screen.getByRole('link', { name: /Units/ });
+    expect(within(link).getByText('Units').className).toContain('sr-only');
+    expect(screen.getByRole('navigation').closest('[data-slot="sidebar"]')?.className).toContain(
+      'w-16',
+    );
+  });
+
+  it('auto: icons only below 1280px via CSS (labels still sr-available)', () => {
+    render(<Sidebar label="N" groups={groups} collapsed="auto" />);
+    expect(screen.getByText('Units').className).toContain('xl:not-sr-only');
+  });
+});
+
+describe('Topbar', () => {
+  it('renders its three areas inside a banner', () => {
+    render(
+      <Topbar start={<span>Logo</span>} center={<span>Search</span>} end={<span>User</span>} />,
+    );
+    const banner = screen.getByRole('banner');
+    for (const t of ['Logo', 'Search', 'User']) expect(within(banner).getByText(t)).toBeTruthy();
+  });
+});
+
+describe('AppShell', () => {
+  const renderShell = (
+    navOpen: boolean,
+    onNavOpenChange = vi.fn(),
+    children: ReactNode = 'content',
+  ) =>
+    render(
+      <AppShell
+        navOpen={navOpen}
+        onNavOpenChange={onNavOpenChange}
+        navTitle="Main navigation"
+        closeLabel="Close"
+        sidebar={(placement) => <div data-placement={placement}>nav-{placement}</div>}
+        topbar={<Topbar start={<span>Top</span>} />}
+      >
+        {children}
+      </AppShell>,
+    );
+
+  it('has a focusable <main id="main"> for the skip link and renders the rail', () => {
+    renderShell(false);
+    const main = screen.getByRole('main');
+    expect(main.id).toBe('main');
+    expect(main.getAttribute('tabindex')).toBe('-1');
+    expect(screen.getByText('nav-rail')).toBeTruthy();
+    expect(screen.queryByText('nav-drawer')).toBeNull();
+  });
+
+  it('opens the drawer (a named dialog) and closes it with its close button', async () => {
+    const onNavOpenChange = vi.fn();
+    renderShell(true, onNavOpenChange);
+    const drawer = screen.getByRole('dialog', { name: 'Main navigation' });
+    expect(within(drawer).getByText('nav-drawer')).toBeTruthy();
+    await userEvent.setup().click(within(drawer).getByRole('button', { name: 'Close' }));
+    expect(onNavOpenChange).toHaveBeenCalledWith(false);
+  });
+});

@@ -29,6 +29,7 @@ export { LandIcon } from './LandIcon.js';
 export { LandownerIcon } from './LandownerIcon.js';
 export { LanguageIcon } from './LanguageIcon.js';
 export { MaterialIcon } from './MaterialIcon.js';
+export { MenuIcon } from './MenuIcon.js';
 export { MoneyReceiptIcon } from './MoneyReceiptIcon.js';
 export { MoonIcon } from './MoonIcon.js';
 export { ParkingIcon } from './ParkingIcon.js';

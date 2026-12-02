@@ -1,7 +1,92 @@
-// @nexus/ui — Shared React components. P0-06 adds the first primitives; P0-08 adds the
-// design tokens, the remaining primitives, composites, layout and Storybook.
+// @nexus/ui — the design system (docs/11 §3.6, docs/14). Styles: `@nexus/ui/styles.css`.
+// No API calls, no router, no hard-coded text: data and labels come in as props.
 export { cn } from './lib/cn.js';
+
+// Primitives (shadcn/ui on Radix)
+export { Badge, type BadgeProps, badgeVariants } from './primitives/badge.js';
 export { Button, type ButtonProps, buttonVariants } from './primitives/button.js';
+export {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from './primitives/card.js';
+export { Checkbox } from './primitives/checkbox.js';
+export {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  type DialogContentProps,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+  DialogTrigger,
+} from './primitives/dialog.js';
+export { Input } from './primitives/input.js';
+export {
+  Popover,
+  PopoverAnchor,
+  PopoverClose,
+  PopoverContent,
+  PopoverTrigger,
+} from './primitives/popover.js';
+export {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from './primitives/select.js';
+export {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  type SheetContentProps,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from './primitives/sheet.js';
+export { Skeleton } from './primitives/skeleton.js';
+export { Tabs, TabsContent, TabsList, TabsTrigger } from './primitives/tabs.js';
 export { Toaster, type ToasterProps } from './primitives/toaster.js';
+export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './primitives/tooltip.js';
 // Apps call `toast()` from here, never from sonner directly, so the library can change.
 export { toast } from 'sonner';
+
+// Composites
+export { ConfirmDialog, type ConfirmDialogProps } from './composites/ConfirmDialog.js';
+export { DateText, type DateTextProps } from './composites/DateText.js';
+export { EmptyState, type EmptyStateProps } from './composites/EmptyState.js';
+export { ErrorState, type ErrorStateProps } from './composites/ErrorState.js';
+export { MoneyText, type MoneyTextProps } from './composites/MoneyText.js';
+export { PageHeader, type PageHeaderProps } from './composites/PageHeader.js';
+export { StatCard, type StatCardComparison, type StatCardProps } from './composites/StatCard.js';
+export {
+  isStatusTone,
+  STATUS_TONES,
+  StatusBadge,
+  type StatusBadgeProps,
+  type StatusTone,
+} from './composites/StatusBadge.js';
+
+// Layout
+export { AppShell, type AppShellProps } from './layout/AppShell.js';
+export { type BreadcrumbItem, Breadcrumbs, type BreadcrumbsProps } from './layout/Breadcrumbs.js';
+export type { LinkComponent, LinkLikeProps } from './layout/link.js';
+export {
+  Sidebar,
+  type SidebarGroup,
+  type SidebarItem,
+  type SidebarProps,
+} from './layout/Sidebar.js';
+export { Topbar, type TopbarProps } from './layout/Topbar.js';

@@ -7,6 +7,14 @@ const config: StorybookConfig = {
   stories: ['../src/**/*.stories.@(ts|tsx)'],
   addons: ['@storybook/addon-docs', '@storybook/addon-a11y'],
   core: { disableTelemetry: true },
+  // Tailwind CSS 4 compiles .storybook/preview.css (tokens + utilities) like the apps do.
+  viteFinal: async (viteConfig) => {
+    const [{ mergeConfig }, { default: tailwindcss }] = await Promise.all([
+      import('vite'),
+      import('@tailwindcss/vite'),
+    ]);
+    return mergeConfig(viteConfig, { plugins: [tailwindcss()] });
+  },
 };
 
 export default config;

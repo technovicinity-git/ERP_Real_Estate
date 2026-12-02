@@ -1,0 +1,215 @@
+import { render, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import { ConfirmDialog } from '../../src/composites/ConfirmDialog.js';
+import { DateText } from '../../src/composites/DateText.js';
+import { EmptyState } from '../../src/composites/EmptyState.js';
+import { ErrorState } from '../../src/composites/ErrorState.js';
+import { MoneyText } from '../../src/composites/MoneyText.js';
+import { PageHeader } from '../../src/composites/PageHeader.js';
+import { StatCard } from '../../src/composites/StatCard.js';
+import { StatusBadge } from '../../src/composites/StatusBadge.js';
+
+const user = () => userEvent.setup();
+
+describe('PageHeader', () => {
+  it('renders one h1 with status, meta and actions', () => {
+    render(
+      <PageHeader
+        title="SL-2026-0042"
+        status={<span>Active</span>}
+        description="Sale agreement"
+        meta={<span>Customer: Rahim</span>}
+        actions={<button type="button">Print</button>}
+        primaryAction={<button type="button">Receive payment</button>}
+      />,
+    );
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('SL-2026-0042');
+    for (const t of ['Active', 'Sale agreement', 'Customer: Rahim'])
+      expect(screen.getByText(t)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Receive payment' })).toBeTruthy();
+  });
+
+  it('omits empty areas', () => {
+    const { container } = render(<PageHeader title="Bookings" />);
+    expect(container.querySelectorAll('p')).toHaveLength(0);
+  });
+});
+
+describe('EmptyState', () => {
+  it('shows title, description and action, with a configurable heading level', () => {
+    render(
+      <EmptyState
+        title="No bookings yet"
+        description="Create the first one."
+        action={<button type="button">Create booking</button>}
+        headingLevel={3}
+      />,
+    );
+    expect(screen.getByRole('heading', { level: 3, name: 'No bookings yet' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create booking' })).toBeTruthy();
+  });
+});
+
+describe('ErrorState', () => {
+  it('is an alert with reference and a retry button', async () => {
+    const onRetry = vi.fn();
+    render(
+      <ErrorState
+        title="Something went wrong"
+        reference="Error ref: req_1"
+        onRetry={onRetry}
+        retryLabel="Try again"
+      />,
+    );
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.getByText('Error ref: req_1')).toBeTruthy();
+    await user().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('has no retry button without onRetry', () => {
+    render(<ErrorState title="Failed" />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('ConfirmDialog', () => {
+  const base = {
+    open: true,
+    onOpenChange: vi.fn(),
+    title: 'Cancel MR-0042?',
+    description: 'This reverses its accounting entries.',
+    confirmLabel: 'Cancel receipt',
+    cancelLabel: 'Keep receipt',
+  };
+
+  it('is an alertdialog stating the consequence; danger tone styles the confirm button', () => {
+    render(<ConfirmDialog {...base} tone="danger" onConfirm={vi.fn()} />);
+    const dialog = screen.getByRole('alertdialog', { name: 'Cancel MR-0042?' });
+    expect(dialog.textContent).toContain('This reverses its accounting entries.');
+    expect(screen.getByRole('button', { name: 'Cancel receipt' }).className).toContain('bg-danger');
+  });
+
+  it('type-to-confirm keeps the action disabled until the phrase matches', async () => {
+    const onConfirm = vi.fn();
+    render(
+      <ConfirmDialog
+        {...base}
+        onConfirm={onConfirm}
+        confirmPhrase="MR-0042"
+        confirmPhraseLabel="Type MR-0042 to confirm"
+      />,
+    );
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel receipt' });
+    expect(confirm.disabled).toBe(true);
+    await user().type(screen.getByRole('textbox', { name: 'Type MR-0042 to confirm' }), 'MR-0042');
+    expect(confirm.disabled).toBe(false);
+    await user().click(confirm);
+    expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
+  it('waits for an async onConfirm, then closes', async () => {
+    const onOpenChange = vi.fn();
+    let finish: () => void = () => undefined;
+    const onConfirm = () => new Promise<void>((resolve) => (finish = resolve));
+    render(<ConfirmDialog {...base} onOpenChange={onOpenChange} onConfirm={onConfirm} />);
+    await user().click(screen.getByRole('button', { name: 'Cancel receipt' }));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Keep receipt' }).disabled).toBe(
+      true,
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
+    finish();
+    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+});
+
+describe('StatusBadge', () => {
+  it('always shows text, with the tone as data and colour', () => {
+    render(<StatusBadge tone="sold">Sold</StatusBadge>);
+    const badge = screen.getByText('Sold').closest('[data-slot="status-badge"]')!;
+    expect(badge.getAttribute('data-tone')).toBe('sold');
+    expect(badge.className).toContain('bg-status-sold-subtle');
+  });
+
+  it('solid variant and unknown tones fall back to neutral', () => {
+    render(
+      <>
+        <StatusBadge tone="available" variant="solid">
+          A
+        </StatusBadge>
+        <StatusBadge tone="purple-ish">B</StatusBadge>
+      </>,
+    );
+    expect(screen.getByText('A').parentElement?.className).toContain('bg-status-available ');
+    expect(screen.getByText('B').parentElement?.getAttribute('data-tone')).toBe('neutral');
+  });
+});
+
+describe('MoneyText', () => {
+  it('shows ৳ with lakh grouping and gives screen readers the currency code', () => {
+    const { container } = render(<MoneyText amount="125000" locale="en" />);
+    expect(container.querySelector('[aria-hidden="true"]')?.textContent).toBe('৳1,25,000.00');
+    expect(container.querySelector('.sr-only')?.textContent).toBe('BDT 1,25,000.00');
+    expect(container.firstElementChild?.className).toContain('tabular-nums');
+  });
+
+  it('uses Bangla digits in BN and highlights negatives on request', () => {
+    const { container } = render(<MoneyText amount="-1500" locale="bn" highlightNegative />);
+    expect(container.textContent).toContain('-৳১,৫০০.০০');
+    expect(container.firstElementChild?.className).toContain('text-danger');
+  });
+
+  it('rejects a float-ish or invalid amount', () => {
+    expect(() => render(<MoneyText amount="1e5" locale="en" />)).toThrow();
+  });
+});
+
+describe('DateText', () => {
+  it('renders a business date as a <time> with machine-readable value', () => {
+    render(<DateText value="2026-12-01" locale="bn" />);
+    const time = screen.getByText('০১ ডিসে ২০২৬');
+    expect(time.tagName).toBe('TIME');
+    expect(time.getAttribute('datetime')).toBe('2026-12-01');
+  });
+
+  it('relative mode shows "ago" text with the exact time in the title', () => {
+    const value = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    render(<DateText value={value} locale="en" mode="relative" />);
+    const time = screen.getByText('3 hours ago');
+    expect(time.getAttribute('title')).toMatch(/\d{2} \w{3} \d{4}, \d{1,2}:\d{2} [AP]M/);
+  });
+});
+
+describe('StatCard', () => {
+  it('shows label, value and the comparison as text', () => {
+    render(
+      <StatCard
+        label="Collection this month"
+        value="৳1,87,50,000.00"
+        comparison={{ direction: 'up', text: '+12% vs last month' }}
+        sparkline={[1, 3, 2, 5]}
+      />,
+    );
+    expect(screen.getByText('Collection this month')).toBeTruthy();
+    expect(screen.getByText('+12% vs last month').parentElement?.className).toContain(
+      'text-success',
+    );
+  });
+
+  it('negative sentiment colours an increase red; loading announces itself', () => {
+    const { rerender } = render(
+      <StatCard
+        label="Overdue"
+        value="x"
+        comparison={{ direction: 'up', text: '+4%', sentiment: 'negative' }}
+      />,
+    );
+    expect(screen.getByText('+4%').parentElement?.className).toContain('text-danger');
+    rerender(<StatCard label="Overdue" value="x" loading loadingLabel="Loading…" />);
+    expect(screen.getByRole('status').textContent).toContain('Loading…');
+    expect(screen.queryByText('x')).toBeNull();
+  });
+});

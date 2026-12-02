@@ -114,7 +114,11 @@ packages/icons/
   scripts/build-icons.ts       svgo + svgr pipeline (`pnpm icons:build`)
 
 packages/ui/
+  .storybook/                  Storybook (Tailwind via @tailwindcss/vite, self-hosted fonts, locale/theme/density toolbar)
+  e2e/stories.spec.ts          every story × (BN laptop, BN phone, EN dark): no clipped text, no page scroll, axe, no console errors
   src/
+    styles/                    tokens.css (values), theme.css (Tailwind utilities), index.css → `@nexus/ui/styles.css`
+    stories/                   Foundations/Tokens, Icons/Gallery, story helpers (EN/BN copy, nav fixture)
     primitives/                shadcn-based: Button, Input, Select, Checkbox, Dialog, Sheet, Popover, Tooltip, Tabs, Badge, Card, Skeleton, Toast
     composites/                PageHeader, Toolbar, SearchInput, FilterBar, EmptyState, ErrorState, ConfirmDialog, StatusBadge, MoneyText, DateText, AmountInput, LookupSelect, FileUploader, Timeline, StatCard, KeyValueList
     data-grid/                 DataGrid (sorting, filtering, pagination, virtual rows, column picker, bulk actions)
@@ -216,7 +220,11 @@ export type IconProps = React.SVGProps<SVGSVGElement> & {
 
 ### 3.6 Reusable components
 - **Check `packages/ui` before writing markup.** If a pattern appears twice, extract it to `packages/ui` (composites) with props, variants (`cva`) and a story.
-- Components are presentational: no API calls inside `packages/ui` (data comes via props or via hooks in `features/`). Exception: `LookupSelect` accepts a `useOptions` hook prop.
+- Components are presentational: no API calls inside `packages/ui` (data comes via props or via hooks in `features/`). Exception: `LookupSelect` accepts a `useOptions` hook prop. **Enforced**: ESLint forbids `fetch`/`XMLHttpRequest`/`WebSocket`/`EventSource` and imports of `@tanstack/*`, `@nexus/api-client`, `axios`, `next`/`next/*` in `packages/ui/src`; `test/ui-contract.test.ts` scans the source too.
+- **No text inside `packages/ui`** (AGENTS §3 rule 7): every visible or accessible string is a prop, required where accessibility depends on it (`DialogContent closeLabel`, `SheetContent closeLabel`, `Breadcrumbs label`, `Sidebar label`, `AppShell navTitle/closeLabel`, `ErrorState retryLabel` with `onRetry`). Apps pass `t(...)`. So `ui` never needs the i18n provider and works in Server Components.
+- **No router inside `packages/ui`**: link-rendering components take `linkComponent` (default `<a>`); apps pass `next/link`.
+- File names: primitives keep shadcn's lowercase names (`button.tsx`, several parts per file); composites and layout are `PascalCase.tsx`, one component each. Stories sit next to the component (`X.stories.tsx`); tests in `test/unit/`. `test/ui-contract.test.ts` fails if a component has no story or no `describe('<Name>')`.
+- Icon sizes are limited to the scale 12/14/16/20/24/32 (`IconSize`); long labels (especially Bangla) wrap rather than truncate — truncate only with the full text in `title`.
 - Each shared component: typed props, `className` passthrough, forwardRef where relevant, accessible (labels, focus, keyboard), EN/BN-safe (no fixed widths that break Bangla text), dark-mode ready via tokens, and a Storybook story + basic test.
 - Domain display components standardize formatting: `MoneyText` (BDT, lakh/crore grouping option, BN digits), `DateText`, `StatusBadge` (colors from workflow metadata), `UnitStatusChip`.
 - Storybook (`pnpm storybook`, http://localhost:6006) documents all `packages/ui` and `packages/icons` components. It lives in `packages/ui` (`.storybook/`, stories in `packages/ui/src/**/*.stories.tsx`, including the icon gallery `Icons/Gallery`) with the a11y addon (WCAG 2.2 AA). CI builds it and checks the expected stories exist (`scripts/check-storybook.mjs`).
@@ -233,6 +241,7 @@ export type IconProps = React.SVGProps<SVGSVGElement> & {
 - Switching is instant: `setLocale()` loads the dictionary, re-renders client components, sets the cookie and `<html lang>`, and returns the new `t` (e.g. for a toast in the new language); then `router.refresh()` re-renders server components — no full reload (14 §7).
 - Text in another language than the page (e.g. "বাংলা" on an English page) is wrapped in an element with `lang`, so screen readers and fonts switch (`:lang(bn)` uses the Bengali font, line-height 1.6).
 - Brand names and each language's own name (`LOCALE_NAMES`) are not translated.
+- **Formatting** (`@nexus/i18n`, framework-free; also for print templates): `formatMoney(amount, { locale })` → `৳1,25,000.00` / `৳১,২৫,০০০.০০` (South-Asian grouping by default, `grouping: 'international'` optional, BN uses Bangla digits by default, other currencies by code, half-up rounding via `@nexus/contracts`, amounts are **strings** — `Intl.NumberFormat` formats the string exactly, never a float); `moneyAccessibleText` (screen readers hear "BDT …"); `formatNumber`; `formatDate` (`dd MMM yyyy`, BN month names; business dates never shift, timestamps shown in Asia/Dhaka); `formatDateTime`; `formatRelative`; `toBanglaDigits`. UI components: `MoneyText`, `DateText`.
 
 ## 4. Testing
 | Level | Tool | Minimum |
@@ -279,7 +288,10 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | Tailwind CSS | 4.3.x | CSS-first config in `globals.css` (`@source` scans `packages/ui`); `@tailwindcss/postcss`, `tw-animate-css` 1.4.x |
 | class-variance-authority / clsx / tailwind-merge | 0.7.x / 2.1.x / 3.7.x | `cn()` + variants in `packages/ui` |
 | sonner | 2.0.x | toasts, wrapped as `Toaster` + `toast` in `@nexus/ui` (apps never import it directly) |
-| @radix-ui/react-slot | 1.5.x | `asChild` |
+| radix-ui | 1.8.x | unified Radix package for all shadcn primitives (replaced `@radix-ui/react-slot`) |
+| culori | 4.0.x | token contrast test (dev) |
+| @fontsource/inter, @fontsource/noto-sans-bengali | 5.3.x | self-hosted fonts in Storybook (apps use next/font) |
+| @tailwindcss/vite | 4.3.x | Tailwind in Storybook |
 | shadcn CLI | 4.23.x | components are copied into `packages/ui` |
 | Vitest | 5.1.x | |
 | Playwright | 1.65.x | E2E + PDF rendering in `erp-worker`; `@axe-core/playwright` 4.14.x for WCAG checks |

@@ -32,6 +32,7 @@ import { LandIcon } from './LandIcon.js';
 import { LandownerIcon } from './LandownerIcon.js';
 import { LanguageIcon } from './LanguageIcon.js';
 import { MaterialIcon } from './MaterialIcon.js';
+import { MenuIcon } from './MenuIcon.js';
 import { MoneyReceiptIcon } from './MoneyReceiptIcon.js';
 import { MoonIcon } from './MoonIcon.js';
 import type { IconName } from './names.js';
@@ -81,6 +82,7 @@ export const generatedRegistry: Readonly<Record<IconName, ComponentType<IconProp
   landowner: LandownerIcon,
   language: LanguageIcon,
   material: MaterialIcon,
+  menu: MenuIcon,
   'money-receipt': MoneyReceiptIcon,
   moon: MoonIcon,
   parking: ParkingIcon,

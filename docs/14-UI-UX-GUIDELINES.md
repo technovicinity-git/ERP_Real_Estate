@@ -21,6 +21,7 @@ This document is binding. A task that adds or changes a screen is not done until
 ## 2. Design system (lives in `packages/ui`)
 
 ### 2.1 Tokens (CSS variables, light + dark)
+Implemented in `packages/ui/src/styles/tokens.css` (values) and `theme.css` (Tailwind utilities), shipped as `@nexus/ui/styles.css`. Each semantic and status colour has four tokens: `--x` (solid fill/graphic), `--x-foreground` (text on solid), `--x-subtle` (badge background), `--x-subtle-foreground` (text on subtle) → utilities `bg-status-sold-subtle text-status-sold-subtle-foreground`, etc. Radii are utilities `rounded-control` (6) / `rounded-card` (10) / `rounded-dialog` (14); elevation `shadow-1..3`; density-aware sizes `h-row`, `h-control`, `h-control-sm`; type size 13 = `text-label`. **Every text/background pair is tested for WCAG AA in light and dark** (`packages/ui/test/unit/tokens.test.ts`) — change a colour, run the tests. Review them in Storybook → Foundations/Tokens.
 | Group | Tokens |
 |---|---|
 | Color – brand | `--primary`, `--primary-foreground`, `--accent` (configurable per client via settings: logo color) |
@@ -39,7 +40,7 @@ Numbers: tabular figures (`font-variant-numeric: tabular-nums`) in tables and mo
 ### 2.2 Theming
 - Light (default) and dark mode; per-user setting + system default.
 - Client branding from settings: logo, primary color (auto-checked for AA contrast; adjusted if failing), login page image.
-- Density: comfortable / compact (row height 44 → 34 px).
+- Density: comfortable / compact (row height 44 → 34 px). Set `data-density="compact"` on `<html>`; tokens `--row-height` / `--control-height` switch, so every `h-row` / `h-control` follows.
 
 ## 3. Layout & navigation
 

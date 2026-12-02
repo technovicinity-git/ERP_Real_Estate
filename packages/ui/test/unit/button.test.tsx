@@ -36,7 +36,7 @@ describe('Button', () => {
     );
     const cls = screen.getByRole('button').className;
     expect(cls).toContain('border');
-    expect(cls).toContain('h-8');
+    expect(cls).toContain('h-control-sm'); // density token (32px, 28px compact)
     expect(cls).toContain('px-8');
     expect(cls).not.toContain('px-3'); // overridden by className
   });
