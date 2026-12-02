@@ -1,7 +1,9 @@
-// Core platform tables (docs/06-DATABASE-SCHEMA.md §2). P0-04 creates tenants and
-// companies; branches, users and the rest follow in P1-01.
+// Core platform tables (docs/06-DATABASE-SCHEMA.md §2): tenants and companies (P0-04);
+// branches, users and the identity part of RBAC — roles, user_roles, user_company_access
+// (P1-01). Role permissions, overrides and the permission catalog follow with P1-04.
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
   char,
   check,
@@ -12,6 +14,7 @@ import {
   smallint,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -69,6 +72,218 @@ export const companies = pgTable(
       .where(sql`${t.deletedAt} is null`),
     check('companies_fiscal_year_start_check', sql`${t.fiscalYearStart} between 1 and 12`),
     check('companies_base_currency_check', sql`${t.baseCurrency} ~ '^[A-Z]{3}$'`),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+/** A branch / office of a company (06 §2). */
+export const branches = pgTable(
+  'branches',
+  {
+    ...standardColumns({ companyScoped: true }),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    address: jsonb('address').$type<Record<string, unknown>>(),
+    active: boolean('active').notNull().default(true),
+  },
+  (t) => [
+    foreignKey({
+      name: 'branches_tenant_id_fk',
+      columns: [t.tenantId],
+      foreignColumns: [tenants.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'branches_company_id_fk',
+      columns: [t.companyId],
+      foreignColumns: [companies.id],
+    }).onDelete('restrict'),
+    index('branches_tenant_id_idx').on(t.tenantId),
+    index('branches_company_id_idx').on(t.companyId),
+    uniqueIndex('branches_company_code_uq')
+      .on(t.companyId, t.code)
+      .where(sql`${t.deletedAt} is null`),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+export const USER_STATUSES = ['active', 'inactive', 'locked'] as const;
+export type UserStatus = (typeof USER_STATUSES)[number];
+
+/** People who sign in (06 §2, 09 §1). Usernames and e-mails are unique per tenant, ignoring case. */
+export const users = pgTable(
+  'users',
+  {
+    ...standardColumns(),
+    /** Lower-case login name: letters, digits and . _ - (3–64). */
+    username: text('username').notNull(),
+    email: text('email'),
+    phone: text('phone'),
+    fullName: text('full_name').notNull(),
+    /** argon2id PHC string (`@nexus/core-auth` hashPassword). Never selected by default APIs. */
+    passwordHash: text('password_hash').notNull(),
+    locale: text('locale').notNull().default('en'),
+    tz: text('tz').notNull().default('Asia/Dhaka'),
+    status: text('status').$type<UserStatus>().notNull().default('active'),
+    mfaEnabled: boolean('mfa_enabled').notNull().default(false),
+    /** TOTP secret, encrypted at rest (P1-03). */
+    mfaSecretEnc: text('mfa_secret_enc'),
+    lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+    /** Soft reference to hr_employees (optional module → no FK, 06 §1). */
+    employeeId: uuid('employee_id'),
+    /** Drives the `team` data scope (09 §2.3). */
+    managerUserId: uuid('manager_user_id').references((): AnyPgColumn => users.id, {
+      onDelete: 'restrict',
+    }),
+    mustChangePassword: boolean('must_change_password').notNull().default(false),
+  },
+  (t) => [
+    foreignKey({
+      name: 'users_tenant_id_fk',
+      columns: [t.tenantId],
+      foreignColumns: [tenants.id],
+    }).onDelete('restrict'),
+    index('users_tenant_id_idx').on(t.tenantId),
+    index('users_manager_user_id_idx').on(t.managerUserId),
+    index('users_employee_id_idx').on(t.employeeId),
+    uniqueIndex('users_tenant_username_uq')
+      .on(t.tenantId, sql`lower(${t.username})`)
+      .where(sql`${t.deletedAt} is null`),
+    uniqueIndex('users_tenant_email_uq')
+      .on(t.tenantId, sql`lower(${t.email})`)
+      .where(sql`${t.deletedAt} is null and ${t.email} is not null`),
+    check('users_username_check', sql`${t.username} ~ '^[a-z0-9._-]{3,64}$'`),
+    check('users_status_check', sql`${t.status} in ('active', 'inactive', 'locked')`),
+    check('users_locale_check', sql`${t.locale} in ('en', 'bn')`),
+    check('users_manager_not_self_check', sql`${t.managerUserId} <> ${t.id}`),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+/**
+ * Roles are bundles of permission keys (09 §2); code never checks a role's key or name.
+ * `is_super_admin` roles bypass permission checks and can only be system roles.
+ */
+export const roles = pgTable(
+  'roles',
+  {
+    ...standardColumns(),
+    key: text('key').notNull(),
+    /** I18nText: { en, bn? } */
+    name: jsonb('name').$type<{ en: string; bn?: string }>().notNull(),
+    description: text('description'),
+    isSystem: boolean('is_system').notNull().default(false),
+    isSuperAdmin: boolean('is_super_admin').notNull().default(false),
+    /** Vendor role template this role started from (04 §3.1 #13). */
+    templateKey: text('template_key'),
+    templateVersion: text('template_version'),
+    /** The client admin changed it: package updates never overwrite it. */
+    clientModified: boolean('client_modified').notNull().default(false),
+    active: boolean('active').notNull().default(true),
+  },
+  (t) => [
+    foreignKey({
+      name: 'roles_tenant_id_fk',
+      columns: [t.tenantId],
+      foreignColumns: [tenants.id],
+    }).onDelete('restrict'),
+    index('roles_tenant_id_idx').on(t.tenantId),
+    uniqueIndex('roles_tenant_key_uq')
+      .on(t.tenantId, t.key)
+      .where(sql`${t.deletedAt} is null`),
+    check('roles_key_check', sql`${t.key} ~ '^[a-z][a-z0-9_]{1,63}$'`),
+    check('roles_super_admin_is_system_check', sql`not ${t.isSuperAdmin} or ${t.isSystem}`),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+/**
+ * Columns of link tables (assignments): tenant for RLS and who/when, but no soft delete,
+ * version or custom fields — an assignment is removed outright (and audited, P1-04).
+ */
+const linkColumns = () => ({
+  id: uuid('id').primaryKey().$defaultFn(newId),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: uuid('updated_by'),
+});
+
+/** Role assignments; `company_id` null = in every company the user can access (06 §2). */
+export const userRoles = pgTable(
+  'user_roles',
+  {
+    ...linkColumns(),
+    userId: uuid('user_id').notNull(),
+    roleId: uuid('role_id').notNull(),
+    companyId: uuid('company_id'),
+  },
+  (t) => [
+    foreignKey({
+      name: 'user_roles_tenant_id_fk',
+      columns: [t.tenantId],
+      foreignColumns: [tenants.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'user_roles_user_id_fk',
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'user_roles_role_id_fk',
+      columns: [t.roleId],
+      foreignColumns: [roles.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'user_roles_company_id_fk',
+      columns: [t.companyId],
+      foreignColumns: [companies.id],
+    }).onDelete('restrict'),
+    index('user_roles_tenant_id_idx').on(t.tenantId),
+    index('user_roles_role_id_idx').on(t.roleId),
+    index('user_roles_company_id_idx').on(t.companyId),
+    // One assignment per (user, role, company); "all companies" (null) counts as a value.
+    unique('user_roles_user_role_company_uq')
+      .on(t.userId, t.roleId, t.companyId)
+      .nullsNotDistinct(),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+/** Which companies (and optionally which branches) a user may work in (06 §2). */
+export const userCompanyAccess = pgTable(
+  'user_company_access',
+  {
+    ...linkColumns(),
+    userId: uuid('user_id').notNull(),
+    companyId: uuid('company_id').notNull(),
+    /** null = all branches of the company. */
+    branchIds: uuid('branch_ids').array(),
+    /** The company a new session/tab starts in. */
+    isDefault: boolean('is_default').notNull().default(false),
+  },
+  (t) => [
+    foreignKey({
+      name: 'user_company_access_tenant_id_fk',
+      columns: [t.tenantId],
+      foreignColumns: [tenants.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'user_company_access_user_id_fk',
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'user_company_access_company_id_fk',
+      columns: [t.companyId],
+      foreignColumns: [companies.id],
+    }).onDelete('restrict'),
+    index('user_company_access_tenant_id_idx').on(t.tenantId),
+    index('user_company_access_company_id_idx').on(t.companyId),
+    unique('user_company_access_user_company_uq').on(t.userId, t.companyId),
+    uniqueIndex('user_company_access_one_default_uq')
+      .on(t.userId)
+      .where(sql`${t.isDefault}`),
     tenantIsolation(),
   ],
 ).enableRLS();

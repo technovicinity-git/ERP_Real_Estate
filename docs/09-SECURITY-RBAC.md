@@ -2,6 +2,8 @@
 
 ## 1. Authentication
 - Username/email + password (argon2id; min 10 chars; breached-password check optional offline list).
+  - Implemented in `@nexus/core-auth` (`hashPassword`/`verifyPassword`, `@node-rs/argon2`). Parameters: the OWASP argon2id baseline m = 19 MiB, t = 2, p = 1, stored in each hash, so they can be raised later without breaking old hashes. Length is counted in characters (Bangla counts per character), 10–256.
+  - The seeded admin (06 §1.1) has `must_change_password`. The initial password comes from `SEED_ADMIN_PASSWORD`, or is generated (20 characters, no look-alikes) and printed once; re-seeding never resets it.
 - Optional TOTP MFA per user; mandatory for roles flagged `requireMfa` (e.g. Super Admin, Accountant approvers).
 - Sessions: server-side session table, opaque token in HttpOnly cookie; idle timeout 30 min (setting), absolute 12h; revoke all sessions on password change.
 - Account lockout: 5 failed attempts → 15 min lock; audit log entries.

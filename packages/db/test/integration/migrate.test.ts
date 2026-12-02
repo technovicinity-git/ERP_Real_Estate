@@ -1,4 +1,5 @@
 // AC (P0-04): migrations create the core tables, with RLS and the app role set up.
+import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import pg from 'pg';
@@ -8,6 +9,19 @@ import { journalTable, MIGRATIONS_SCHEMA, runMigrations } from '../../src/migrat
 import { startTestDatabase, type TestDatabase } from '../support/postgres.js';
 
 const DEMO_MODULE = fileURLToPath(new URL('../fixtures/module-demo', import.meta.url));
+/** Every SQL file in migrations/ is one journal entry. */
+const CORE_MIGRATIONS = readdirSync(
+  fileURLToPath(new URL('../../migrations', import.meta.url)),
+).filter((f) => f.endsWith('.sql')).length;
+const CORE_TABLES = [
+  'branches',
+  'companies',
+  'roles',
+  'tenants',
+  'user_company_access',
+  'user_roles',
+  'users',
+];
 
 let db: TestDatabase;
 let client: pg.Client;
@@ -28,12 +42,12 @@ afterAll(async () => {
 });
 
 describe('core migrations', () => {
-  it('create tenants and companies', async () => {
+  it('create the core tables (06 §2)', async () => {
     const rows = await query<{ table_name: string }>(
       `select table_name from information_schema.tables
         where table_schema = 'public' order by table_name`,
     );
-    expect(rows.map((r) => r.table_name)).toEqual(['companies', 'tenants']);
+    expect(rows.map((r) => r.table_name)).toEqual(CORE_TABLES);
   });
 
   it('give companies every standard column (docs/06 §1) with the right types', async () => {
@@ -59,22 +73,25 @@ describe('core migrations', () => {
     expect(col('cf')).toMatchObject({ data_type: 'jsonb', is_nullable: 'NO' });
   });
 
-  it('enable RLS with a tenant_isolation policy for the app role on both tables', async () => {
+  it('enable RLS with a tenant_isolation policy for the app role on EVERY table', async () => {
+    // Any future table without RLS fails here (06 §1: RLS on all tenant tables).
     const rls = await query<{ relname: string; relrowsecurity: boolean }>(
-      `select relname, relrowsecurity from pg_class
-        where relname in ('tenants', 'companies') order by relname`,
+      `select c.relname, c.relrowsecurity from pg_class c
+         join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind = 'r' order by c.relname`,
     );
-    expect(rls).toEqual([
-      { relname: 'companies', relrowsecurity: true },
-      { relname: 'tenants', relrowsecurity: true },
-    ]);
+    expect(rls).toEqual(CORE_TABLES.map((relname) => ({ relname, relrowsecurity: true })));
     const policies = await query<{ tablename: string; policyname: string; roles: string }>(
-      `select tablename, policyname, roles::text from pg_policies order by tablename`,
+      `select tablename, policyname, roles::text from pg_policies
+        where schemaname = 'public' order by tablename`,
     );
-    expect(policies).toEqual([
-      { tablename: 'companies', policyname: 'tenant_isolation', roles: '{nexus_app}' },
-      { tablename: 'tenants', policyname: 'tenant_isolation', roles: '{nexus_app}' },
-    ]);
+    expect(policies).toEqual(
+      CORE_TABLES.map((tablename) => ({
+        tablename,
+        policyname: 'tenant_isolation',
+        roles: '{nexus_app}',
+      })),
+    );
   });
 
   it('the app login role is not a superuser, cannot bypass RLS and owns nothing', async () => {
@@ -100,7 +117,7 @@ describe('core migrations', () => {
 
   it('record each applied migration in the core journal', async () => {
     const rows = await query(`select hash from ${MIGRATIONS_SCHEMA}."${journalTable('core')}"`);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(CORE_MIGRATIONS);
   });
 });
 
@@ -108,7 +125,7 @@ describe('runner', () => {
   it('is idempotent: a re-run applies nothing', async () => {
     await runMigrations({ connectionString: db.ownerUrl });
     const rows = await query(`select 1 from ${MIGRATIONS_SCHEMA}."${journalTable('core')}"`);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(CORE_MIGRATIONS);
   });
 
   it('serializes concurrent runners with an advisory lock', async () => {

@@ -23,6 +23,7 @@ PostgreSQL 16+. Drizzle ORM schema lives in `packages/db` (core) and `modules/*/
 - `runMigrations({ connectionString, modules })` (`packages/db`) applies **core first, then each enabled module in dependency order**. Each folder has its own journal table `drizzle.__migrations_<key>`, so a disabled module's migrations never run and enabling it later just applies its folder (04 §3.3).
 - A session advisory lock serializes concurrent runners (e.g. two api replicas starting at once). Migrations always run as the owner, never as `nexus_api`.
 - Dev: `pnpm --filter @nexus/db db:migrate` (reads `MIGRATION_DATABASE_URL` from the root `.env`).
+- First run: `pnpm --filter @nexus/erp-api db:seed` → `seedInstance()` (`packages/db/src/seed.ts`), as the owner like migrations. In one transaction, under an advisory lock, it creates: tenant → company (BDT, fiscal year July) → branch `HO` → system role `super_admin` (`is_system`, `is_super_admin`) → admin user (`must_change_password`) → `user_roles` (all companies) → `user_company_access` (default company). It is **idempotent** by tenant code: a re-run changes nothing and never resets the admin's password. The password is hashed by `@nexus/core-auth` (injected, so `db` doesn't depend on auth). Env: `SEED_*` in `.env.example`.
 
 ## 2. Core / platform tables
 
@@ -55,6 +56,19 @@ rbac_change_log(id, actor_id, target_type[role|user], target_id, before jsonb, a
 -- features (local copy of what the signed license enables)
 feature_state(feature_key pk, enabled bool, data_mode[active|readonly|hidden], source_license_id, updated_at)
 sessions(id, user_id, token_hash, ip, user_agent, created_at, expires_at, revoked_at)
+```
+
+**Implemented so far (P0-04, P1-01)**: `tenants`, `companies`, `branches`, `users`, `roles`, `user_roles`, `user_company_access` — all with RLS `tenant_isolation`. Constraints beyond the columns:
+
+| Table | Constraints |
+|---|---|
+| `branches` | company-scoped standard columns; FK tenant + company; unique `(company_id, code)` where not deleted |
+| `users` | `username` lower-case `^[a-z0-9._-]{3,64}$`; unique `(tenant_id, lower(username))` and `(tenant_id, lower(email))` (email optional) where not deleted — a soft-deleted user frees both; `status` ∈ active/inactive/locked; `locale` ∈ en/bn (default en); `tz` default Asia/Dhaka; `manager_user_id` FK users (not self); `employee_id` soft reference (HR is optional); `password_hash` = argon2id PHC string |
+| `roles` | `key` `^[a-z][a-z0-9_]{1,63}$` unique per tenant; `name` is `I18nText`; `is_super_admin` requires `is_system` |
+| `user_roles` | **link table**: `id`, `tenant_id`, created/updated columns, no `version`/`deleted_at`/`cf` (assignments are removed outright and audited); unique `(user_id, role_id, company_id)` with `NULLS NOT DISTINCT` (null = all companies counts once) |
+| `user_company_access` | link table (as above); unique `(user_id, company_id)`; at most one `is_default` per user; `branch_ids` null = all branches |
+
+```sql
 api_keys(id, tenant_id, name, key_hash, scopes text[], expires_at, last_used_at)
 
 -- metadata

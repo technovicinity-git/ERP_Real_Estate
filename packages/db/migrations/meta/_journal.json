@@ -15,6 +15,13 @@
       "when": 1796121554019,
       "tag": "0001_core_tenants_companies",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796194566620,
+      "tag": "0002_core_identity",
+      "breakpoints": true
     }
   ]
 }

@@ -26,6 +26,9 @@ Backing services run in Docker; the apps run on your machine.
 cp .env.example .env  # optional — compose.yaml has the same defaults
 pnpm install
 pnpm dev:up           # start Postgres, Valkey, Mailpit, RustFS; waits until all are healthy
+pnpm build            # once: the db/seed commands run the built packages
+pnpm --filter @nexus/db db:migrate     # create/upgrade the schema (owner role)
+pnpm --filter @nexus/erp-api db:seed   # first run: tenant, company, super admin (re-run is a no-op)
 pnpm dev:ps           # status
 pnpm dev:logs         # follow logs
 pnpm dev:down         # stop (data is kept)
@@ -38,6 +41,9 @@ pnpm dev:reset        # stop AND delete all local data volumes
 | Valkey 8.1    | `localhost:6379` (Redis protocol, password in `.env`)                              |
 | Mailpit       | SMTP `localhost:1025`, inbox UI http://localhost:8025                              |
 | RustFS (S3)   | API http://localhost:9000, console http://localhost:9001, bucket `nexus-files`     |
+
+Sign in (from P1-02) as `admin` with `SEED_ADMIN_PASSWORD` from `.env.example`; leave it
+empty to get a generated password printed once. Either way it must be changed at first login.
 
 Credentials are in `.env.example` and are for local development only. If a port is
 taken, change it in `.env` (e.g. `POSTGRES_PORT=5433`) and also in the matching connection

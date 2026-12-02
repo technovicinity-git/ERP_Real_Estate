@@ -16,5 +16,9 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@node-rs/argon2": "2.2.2",
+    "@nexus/contracts": "workspace:*"
   }
 }

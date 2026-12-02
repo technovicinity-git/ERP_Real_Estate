@@ -349,6 +349,7 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | supertest | 7.3.x | API tests |
 | tsx | 4.23.x | `pnpm dev` watch mode for Node apps |
 | decimal.js | 10.6.x | private clone in `@nexus/contracts`, half-up |
+| @node-rs/argon2 | 2.2.x | argon2id password hashing in `@nexus/core-auth`; prebuilt napi binaries (no install script, fits pnpm `allowBuilds`) |
 | date-fns / @date-fns/tz | 4.4.x / 1.5.x | business-date helpers in `@nexus/contracts` |
 | @vitest/coverage-v8 | 5.1.x | must match Vitest's version |
 | PostgreSQL | 16 (image `postgres:16.16`) | uuidv7 generated in the app |
