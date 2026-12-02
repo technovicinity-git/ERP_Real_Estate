@@ -9,6 +9,12 @@ const CI = Boolean(process.env['CI']);
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
+  // `pnpm test:e2e` runs this suite and the other one at the same time (turbo). At the
+  // default 50% of cores each, 16 browsers + 2 servers saturate a 16-thread machine and
+  // slow-but-correct steps miss their assertion window. 25% each leaves headroom.
+  ...(CI ? {} : { workers: '25%' }),
+  // Production build on a busy machine: give each assertion 10 s (a stuck state still fails).
+  expect: { timeout: 10_000 },
   forbidOnly: CI,
   retries: CI ? 1 : 0,
   reporter: CI
