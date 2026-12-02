@@ -77,7 +77,11 @@ apps/erp-web/
     shell/ErpShell.tsx  CompanySwitcher.tsx  NavToggle.tsx  SidebarCollapseToggle.tsx  LanguageToggle.tsx  ThemeToggle.tsx
     shell/use-shell-data.ts   menu + companies as a TanStack query (fixture until P1-02 /auth/me, P2-11 /meta/bootstrap)
     shell/to-sidebar-groups.tsx  Menu metadata → Sidebar groups (locale labels, DynamicIcon, active item)
-    states/                   NotFoundContent, ErrorContent, LoadingContent (shared by root and (app) pages)
+    shell/CommandPalette.tsx  ShortcutsDialog.tsx  shortcuts.ts  use-global-shortcuts.ts   palette + "?" sheet + one key handler
+    shell/NotificationsBell.tsx  use-notifications.ts  notifications-api.ts (stand-in until the API)
+    shell/FavoriteToggle.tsx  use-favorites.ts  use-record-recent.ts  OfflineNotice.tsx  use-online.ts  BrandLink.tsx
+    states/                   NotFoundContent, ErrorContent, LoadingContent, AccessDeniedContent (shared by root and (app) pages)
+  src/lib/branding.ts                             server: client brand → AA-safe CSS tokens inlined by the root layout
     real-estate/availability/AvailabilityGrid.tsx
     real-estate/collections/CollectionEntry.tsx
   src/lib/                                        app-only helpers (no API calls), e.g. locale.ts
@@ -153,6 +157,7 @@ Rules:
 8. Company switch → `queryClient.clear()` (all data is company-scoped). Wired in `providers.tsx` with `bindCompanyScope(session, …)` from `@nexus/stores` (fires only on a real change); `clear()` also aborts in-flight requests of the old company. The page content is keyed by company, so it remounts and every query refetches for the new company; grid selections are cleared too.
 9. Server Components may prefetch with `HydrationBoundary` for first-load speed.
 10. Hooks get the HTTP client from context (`useHttp()` under `<ApiClientProvider http={…}>`), never from a module-level singleton (SSR-safe; tests inject their own). The app creates the client once with `getContext()` returning the current `companyId`/`locale`, so a switch applies to the next request.
+11. Offline: TanStack's `onlineManager` is the single source (`useOnline()` in `features/shell/use-online.ts`). Queries pause offline and refetch on reconnect. Forms disable Save with `useCanSave()`, and the shell shows the offline banner.
 
 Example:
 ```ts
@@ -209,6 +214,7 @@ Generic metadata hooks (`useEntityList(entity, itemSchema, params)`, `useEntityR
 | `preferences` | `density`, `sidebarCollapsed` | cookie `nexus_prefs` (`density=compact&sidebar=1`), read by the root layout so `<html data-density>` and the sidebar are right on first paint; bad values → defaults |
 | `ui` | `mobileNavOpen`, `commandPaletteOpen`, `shortcutsOpen` (one modal at a time), `closeAll` | no |
 | `grid` | row-id selection per `gridId` (ids only, never rows) | no |
+| `nav` | `favorites` (≤ 20) and `recent` (≤ 10, newest first, unique by href): `{ href, label: {en,bn?}, icon? }` links the user chose — not API data; `toggleFavorite`, `removeFavorite`/`restoreFavorite` and `clearRecent`/`restoreRecent` (for Undo), `addRecent` | `localStorage` `nexus.nav` (per device, validated; in-app hrefs only) until a server-side user-preferences API (then only the storage changes) |
 
 - **Language** is owned by `I18nProvider` (`@nexus/i18n`: dictionary loading, `nexus_locale` cookie, `<html lang>`), not by a store. **Theme** stays with next-themes (own persistence + no-flash script).
 - `persist` only for preferences and the tab's company — never tokens or PII.
@@ -310,7 +316,7 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | TypeScript | 6.0.x | Not 7.x: typescript-eslint supports TypeScript `<6.1` |
 | ESLint / typescript-eslint | 10.x / 8.74.x | |
 | Prettier | 3.10.x | |
-| Next.js | 16.4.x | React 19.3.x; Turbopack build; `next typegen` before `tsc`. Next 16 changed many APIs — check the docs bundled in `node_modules/next/dist/docs/` (per app) rather than older examples. `agentRules: false` stops `next dev` writing its own `AGENTS.md`; the root one is the only rules file. Open the dev server at `http://localhost:3000`: Next 16 blocks dev resources for other hosts (e.g. `127.0.0.1`) unless listed in `allowedDevOrigins` |
+| Next.js | 16.4.x | React 19.3.x; Turbopack build; `next typegen` before `tsc`. Next 16 changed many APIs — check the docs bundled in `node_modules/next/dist/docs/` (per app) rather than older examples. `agentRules: false` stops `next dev` writing its own `AGENTS.md`; the root one is the only rules file. turbo `build` outputs exclude `.next/standalone/**`: on Windows, standalone output contains pnpm symlinks with `/` targets that turbo cannot read (`os error 123`), and nothing needs it cached (E2E uses `next start`; the Docker image builds its own). Open the dev server at `http://localhost:3000`: Next 16 blocks dev resources for other hosts (e.g. `127.0.0.1`) unless listed in `allowedDevOrigins` |
 | next-themes | 0.4.x | light/dark/system via `class` on `<html>` |
 | Express | 5.3.x | native async error handling |
 | Drizzle ORM / drizzle-kit | 0.45.4 / 0.31.11 | stable line; evaluate 1.0 when GA |
@@ -322,7 +328,8 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | Zustand | 5.1.x | only in `packages/stores` (ESLint); vanilla `createStore` + `<StoresProvider>`, `persist`, `devtools` |
 | Tailwind CSS | 4.3.x | CSS-first config in `globals.css` (`@source` scans `packages/ui`); `@tailwindcss/postcss`, `tw-animate-css` 1.4.x |
 | class-variance-authority / clsx / tailwind-merge | 0.7.x / 2.1.x / 3.7.x | `cn()` + variants in `packages/ui` |
-| sonner | 2.0.x | toasts, wrapped as `Toaster` + `toast` in `@nexus/ui` (apps never import it directly) |
+| sonner | 2.0.x | toasts, wrapped as `Toaster` + `toast` + `toastWithUndo` in `@nexus/ui` (apps never import it directly); the toast region is labelled "Messages" (the bell is "Notifications") |
+| cmdk | 1.1.x | `Command` / `CommandDialog` primitive in `@nexus/ui` (shadcn Command): filtered combobox + listbox for the command palette |
 | radix-ui | 1.8.x | unified Radix package for all shadcn primitives (replaced `@radix-ui/react-slot`) |
 | culori | 4.0.x | token contrast test (dev) |
 | @fontsource/inter, @fontsource/noto-sans-bengali | 5.3.x | self-hosted fonts in Storybook (apps use next/font) |
