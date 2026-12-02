@@ -162,3 +162,43 @@ test.describe('Bangla browser', () => {
     await expect(heading(page)).toHaveText(BN.title);
   });
 });
+
+// P0-10: display preferences come from the `nexus_prefs` cookie and are rendered by the
+// server, so the first paint is already right (no flash, no hydration mismatch).
+test.describe('display preferences', () => {
+  const rowHeight = (page: Page) =>
+    page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--row-height').trim(),
+    );
+
+  test('renders compact density on first paint from the cookie', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await context.addCookies([
+      { name: 'nexus_prefs', value: 'density=compact&sidebar=0', url: baseURL ?? '' },
+    ]);
+    const response = await page.goto('/');
+    // In the server HTML itself, not added later by script:
+    expect(await response?.text()).toMatch(/<html[^>]*data-density="compact"/);
+    await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
+    expect(await rowHeight(page)).toBe('34px');
+  });
+
+  test('defaults to comfortable without a cookie, and ignores a bad one', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-density', 'comfortable');
+    expect(await rowHeight(page)).toBe('44px');
+
+    await context.addCookies([
+      { name: 'nexus_prefs', value: 'density=huge&sidebar=maybe', url: baseURL ?? '' },
+    ]);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-density', 'comfortable');
+  });
+});

@@ -6,6 +6,7 @@ import { Inter, Noto_Sans_Bengali } from 'next/font/google';
 import type { ReactNode } from 'react';
 
 import { getRequestLocale } from '../lib/locale';
+import { getRequestPreferences } from '../lib/preferences';
 import { Providers } from './providers';
 
 // Fonts are downloaded at build time and self-hosted (docs/14 §2.1).
@@ -31,7 +32,7 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const locale = await getRequestLocale();
+  const [locale, preferences] = await Promise.all([getRequestLocale(), getRequestPreferences()]);
   const messages = await loadMessages(locale);
   const t = await getTranslator(locale);
 
@@ -39,11 +40,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     // suppressHydrationWarning: next-themes sets the theme class before hydration.
     <html
       lang={locale}
+      data-density={preferences.density}
       className={`${inter.variable} ${bengali.variable}`}
       suppressHydrationWarning
     >
       <body>
-        <Providers locale={locale} messages={messages}>
+        <Providers locale={locale} messages={messages} preferences={preferences}>
           {/* First focusable element: lets keyboard users skip the header (14 §8). */}
           <a
             href="#main"

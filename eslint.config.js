@@ -10,6 +10,13 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import simpleImportSort from 'eslint-plugin-simple-import-sort';
 import tseslint from 'typescript-eslint';
 
+/** Zustand stores live only in @nexus/stores, so every store is reviewed in one place
+ *  and none can cache server data (docs/11 §3.4). */
+const ZUSTAND_ONLY_IN_STORES = {
+  paths: [{ name: 'zustand', message: 'Use a store from @nexus/stores (docs/11 §3.4).' }],
+  patterns: [{ group: ['zustand/*'], message: 'Use a store from @nexus/stores (docs/11 §3.4).' }],
+};
+
 /** Next.js apps (App Router). */
 const NEXT_APPS = ['apps/erp-web', 'apps/control-web'];
 
@@ -57,12 +64,14 @@ export default defineConfig(
               name: 'lucide-react',
               message: 'Use icons from @nexus/icons (AGENTS.md §2, docs/11 §3.5).',
             },
+            ...ZUSTAND_ONLY_IN_STORES.paths,
           ],
           patterns: [
             {
               group: ['lucide-react/*'],
               message: 'Use icons from @nexus/icons (AGENTS.md §2, docs/11 §3.5).',
             },
+            ...ZUSTAND_ONLY_IN_STORES.patterns,
           ],
         },
       ],
@@ -95,6 +104,7 @@ export default defineConfig(
               name: 'next',
               message: 'packages/ui is framework-agnostic; take a linkComponent prop.',
             },
+            ...ZUSTAND_ONLY_IN_STORES.paths,
           ],
           patterns: [
             { group: ['lucide-react/*'], message: 'Use icons from @nexus/icons.' },
@@ -102,6 +112,7 @@ export default defineConfig(
               group: ['next/*', '@nexus/api-client/*', '@tanstack/*'],
               message: 'Not in packages/ui (docs/11 §3.6).',
             },
+            ...ZUSTAND_ONLY_IN_STORES.patterns,
           ],
         },
       ],
@@ -110,6 +121,60 @@ export default defineConfig(
         ...['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) => ({
           name,
           message: 'packages/ui makes no API calls (docs/11 §3.6); pass data in as props.',
+        })),
+      ],
+    },
+  },
+
+  // packages/stores holds client state only (docs/11 §3.4): no server data, so no API
+  // client, no fetching and no TanStack Query in its source. Zustand is allowed here.
+  {
+    files: ['packages/stores/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'lucide-react', message: 'Use icons from @nexus/icons (AGENTS.md §2).' },
+            { name: 'axios', message: 'Stores never fetch: server data lives in TanStack Query.' },
+          ],
+          patterns: [
+            { group: ['lucide-react/*'], message: 'Use icons from @nexus/icons.' },
+            { group: ['next', 'next/*'], message: 'Stores are framework-agnostic.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['packages/stores/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'lucide-react', message: 'Use icons from @nexus/icons (AGENTS.md §2).' },
+            { name: 'axios', message: 'Stores never fetch: server data lives in TanStack Query.' },
+            {
+              name: '@nexus/api-client',
+              message: 'No server data in stores (docs/11 §3.4); use a TanStack Query hook.',
+            },
+          ],
+          patterns: [
+            { group: ['lucide-react/*'], message: 'Use icons from @nexus/icons.' },
+            { group: ['next', 'next/*'], message: 'Stores are framework-agnostic.' },
+            {
+              group: ['@tanstack/*', '@nexus/api-client/*'],
+              message: 'No server data in stores (docs/11 §3.4); use a TanStack Query hook.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) => ({
+          name,
+          message: 'Stores never fetch: server data lives in TanStack Query (docs/11 §3.4).',
         })),
       ],
     },

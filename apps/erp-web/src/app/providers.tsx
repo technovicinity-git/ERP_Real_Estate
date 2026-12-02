@@ -1,5 +1,6 @@
 'use client';
-// App-wide client providers (docs/11 §3.2): theme, i18n, TanStack Query + API client, toasts.
+// App-wide client providers (docs/11 §3.2): theme, i18n, client stores, TanStack Query + API
+// client, toasts.
 import {
   ApiClientProvider,
   createHttpClient,
@@ -9,10 +10,17 @@ import {
 } from '@nexus/api-client';
 import type { Locale, Messages } from '@nexus/i18n';
 import { I18nProvider, useI18n } from '@nexus/i18n/react';
+import {
+  bindCompanyScope,
+  type Preferences,
+  StoresProvider,
+  useSessionStore,
+  useStoreApis,
+} from '@nexus/stores';
 import { toast, Toaster } from '@nexus/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, useTheme } from 'next-themes';
-import { type ReactNode, useEffect, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useState } from 'react';
 
 /** Same origin; next.config rewrites /api/* to erp-api (Caddy does it in production). */
 const API_BASE_URL = '/api/v1';
@@ -20,17 +28,21 @@ const API_BASE_URL = '/api/v1';
 interface ProvidersProps {
   locale: Locale;
   messages: Messages;
+  /** From the `nexus_prefs` cookie, read on the server. */
+  preferences: Preferences;
   children: ReactNode;
 }
 
-export function Providers({ locale, messages, children }: ProvidersProps) {
+export function Providers({ locale, messages, preferences, children }: ProvidersProps) {
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <I18nProvider locale={locale} messages={messages}>
-        <ApiProviders>
-          {children}
-          <ThemedToaster />
-        </ApiProviders>
+        <StoresProvider initialPreferences={preferences}>
+          <ApiProviders>
+            <CompanyScope>{children}</CompanyScope>
+            <ThemedToaster />
+          </ApiProviders>
+        </StoresProvider>
       </I18nProvider>
     </ThemeProvider>
   );
@@ -54,14 +66,15 @@ function createCurrentHolder(initial: Current) {
  */
 function ApiProviders({ children }: { children: ReactNode }) {
   const { t, locale } = useI18n();
+  const { session, grid } = useStoreApis();
   const [current] = useState(() => createCurrentHolder({ t, locale }));
   useEffect(() => current.set({ t, locale }), [current, t, locale]);
 
   const [http] = useState(() =>
     createHttpClient({
       baseUrl: API_BASE_URL,
-      // companyId comes from the Zustand session store (P0-10).
-      getContext: () => ({ locale: current.get().locale, companyId: null }),
+      // Read per request: a company or language switch applies to the very next call.
+      getContext: () => ({ locale: current.get().locale, companyId: session.getState().companyId }),
     }),
   );
 
@@ -86,11 +99,31 @@ function ApiProviders({ children }: { children: ReactNode }) {
     }),
   );
 
+  // All server data is company-scoped (11 §3.3 rule 8): a switch drops everything cached
+  // (clear() also aborts in-flight requests) and the grid selections of the old company.
+  useEffect(
+    () =>
+      bindCompanyScope(session, () => {
+        queryClient.clear();
+        grid.getState().clearAll();
+      }),
+    [session, grid, queryClient],
+  );
+
   return (
     <QueryClientProvider client={queryClient}>
       <ApiClientProvider http={http}>{children}</ApiClientProvider>
     </QueryClientProvider>
   );
+}
+
+/**
+ * Remounts the page when the company changes, so every query observer starts over against
+ * the cleared cache and no form keeps the old company's values.
+ */
+function CompanyScope({ children }: { children: ReactNode }) {
+  const companyId = useSessionStore((s) => s.companyId);
+  return <Fragment key={companyId ?? 'default'}>{children}</Fragment>;
 }
 
 function ThemedToaster() {

@@ -2,12 +2,16 @@
   "name": "@nexus/stores",
   "version": "0.0.0",
   "private": true,
-  "description": "Shared Zustand stores (UI, session, preferences)",
+  "description": "Shared Zustand stores (UI, session, preferences, grid)",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./preferences-cookie": {
+      "types": "./dist/preferences-cookie.d.ts",
+      "default": "./dist/preferences-cookie.js"
     }
   },
   "scripts": {
@@ -16,5 +20,21 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "zod": "4.6.7",
+    "zustand": "5.1.0"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "5.108.4",
+    "@testing-library/react": "16.3.3",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "jsdom": "31.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
   }
 }

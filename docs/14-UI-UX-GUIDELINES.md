@@ -40,7 +40,7 @@ Numbers: tabular figures (`font-variant-numeric: tabular-nums`) in tables and mo
 ### 2.2 Theming
 - Light (default) and dark mode; per-user setting + system default.
 - Client branding from settings: logo, primary color (auto-checked for AA contrast; adjusted if failing), login page image.
-- Density: comfortable / compact (row height 44 → 34 px). Set `data-density="compact"` on `<html>`; tokens `--row-height` / `--control-height` switch, so every `h-row` / `h-control` follows.
+- Density: comfortable / compact (row height 44 → 34 px). Set `data-density="compact"` on `<html>`; tokens `--row-height` / `--control-height` switch, so every `h-row` / `h-control` follows. The value is the user's preference (`preferences` store, docs/11 §3.4): the root layout renders it from the `nexus_prefs` cookie, so there is no flash on load; `setDensity()` updates the attribute and cookie at once.
 
 ## 3. Layout & navigation
 

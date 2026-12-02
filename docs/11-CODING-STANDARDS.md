@@ -144,7 +144,7 @@ Rules:
    - a query/mutation can opt out of the global toast with `meta: { silent: true }`.
 6. Money-posting mutations send `Idempotency-Key` (generated in the hook). The key is generated **once per submit** and reused if the same submit is retried, then reset after success (`useCreateRecord(entity, schema, { idempotent: true })` shows the pattern).
 7. Defaults (`createQueryClient`, `STALE_TIME`): `staleTime` 30s for lists, 5 min for metadata (plus ETag), `retry` 1 for queries **only for unexpected errors** (never for 4xx or 429) / 0 for mutations, `refetchOnWindowFocus` false for forms (`useEntityRecord`).
-8. Company switch → `queryClient.clear()` (all data is company-scoped).
+8. Company switch → `queryClient.clear()` (all data is company-scoped). Wired in `providers.tsx` with `bindCompanyScope(session, …)` from `@nexus/stores` (fires only on a real change); `clear()` also aborts in-flight requests of the old company. The page content is keyed by company, so it remounts and every query refetches for the new company; grid selections are cleared too.
 9. Server Components may prefetch with `HydrationBoundary` for first-load speed.
 10. Hooks get the HTTP client from context (`useHttp()` under `<ApiClientProvider http={…}>`), never from a module-level singleton (SSR-safe; tests inject their own). The app creates the client once with `getContext()` returning the current `companyId`/`locale`, so a switch applies to the next request.
 
@@ -191,22 +191,36 @@ export function useCreateCollection() {
 Generic metadata hooks (`useEntityList(entity, itemSchema, params)`, `useEntityRecord(entity, id, schema)`, `useCreateRecord(entity, schema)`, `useUpdateRecord(entity, schema)`, keys from `entityKeys`) power all metadata screens; module hooks exist only for module action endpoints. Hook tests use MSW with `onUnhandledFrame: 'error'`, so an unmocked request fails the test instead of reaching the network.
 
 ### 3.4 Client state: Zustand
-- Allowed: UI state (sidebar, modals, theme, density), session context (current company/branch/locale), user preferences, transient multi-step wizard state, grid selection.
-- **Not allowed**: API data, permissions copies, anything TanStack Query already caches.
-- One store per concern, small and typed; use selectors (`useUiStore(s => s.sidebarOpen)`) to avoid re-renders; `persist` only for preferences (never tokens or PII).
-- Stores are created per request-safe pattern for SSR (store provider for stores that need server-initialized values like locale).
+- Allowed: UI state (sidebar, modals, density), session context (current company/branch), user preferences, transient multi-step wizard state, grid selection.
+- **Not allowed**: API data, permissions copies, anything TanStack Query already caches. **Enforced**: ESLint blocks `@tanstack/*`, `@nexus/api-client`, `axios`, `next/*` and `fetch`/`XMLHttpRequest`/`WebSocket`/`EventSource` in `packages/stores/src`, and blocks importing `zustand` anywhere outside `packages/stores` (every store lives — and is reviewed — there); `test/stores-contract.test.ts` scans the source too.
+- One store per concern, small and typed; hooks **require** a selector (`useUiStore(s => s.commandPaletteOpen)`) so components re-render only for their slice. A selector must not build a new array/object per call (use the stable helpers, e.g. `selectSelectedIds(gridId)`).
+- **SSR-safe**: stores are vanilla `createStore` factories; `<StoresProvider>` creates them once per mount (never module singletons, so nothing leaks between server requests). `useStoreApis()` gives the store objects for wiring outside render (`getState`/`subscribe`).
+- Stores (`packages/stores`):
+
+| Store | State | Persisted |
+|---|---|---|
+| `session` | `companyId`, `branchId`; `setCompany` (clears branch; same id = no-op), `setBranch`, `reset` | `sessionStorage` `nexus.session` — **per tab** (X-Company-Id is per request, 07 §1), survives reload; restored after mount, before children's effects, so the first render matches the server; invalid data ignored |
+| `preferences` | `density`, `sidebarCollapsed` | cookie `nexus_prefs` (`density=compact&sidebar=1`), read by the root layout so `<html data-density>` and the sidebar are right on first paint; bad values → defaults |
+| `ui` | `mobileNavOpen`, `commandPaletteOpen`, `shortcutsOpen` (one modal at a time), `closeAll` | no |
+| `grid` | row-id selection per `gridId` (ids only, never rows) | no |
+
+- **Language** is owned by `I18nProvider` (`@nexus/i18n`: dictionary loading, `nexus_locale` cookie, `<html lang>`), not by a store. **Theme** stays with next-themes (own persistence + no-flash script).
+- `persist` only for preferences and the tab's company — never tokens or PII.
 
 ```ts
-// packages/stores/src/session.store.ts
-type SessionState = { companyId: string | null; branchId: string | null; locale: 'en' | 'bn';
-  setCompany: (id: string) => void; setLocale: (l: 'en' | 'bn') => void };
-export const useSessionStore = create<SessionState>()(devtools((set) => ({
-  companyId: null, branchId: null, locale: 'en',
-  setCompany: (companyId) => set({ companyId, branchId: null }),
-  setLocale: (locale) => set({ locale }),
-})));
+// packages/stores/src/ui.store.ts — the pattern every store follows
+export function createUiStore() {
+  return createStore<UiState>()(devtools((set) => ({
+    mobileNavOpen: false,
+    setMobileNavOpen: (mobileNavOpen) => set({ mobileNavOpen }, false, 'ui/setMobileNavOpen'),
+  }), devtoolsOptions('ui')));          // DevTools only in dev + when the extension exists
+}
+// packages/stores/src/provider.tsx
+export function useUiStore<T>(selector: (s: UiState) => T): T {
+  return useStore(useStores('useUiStore').ui, selector);
+}
 ```
-The browser `http` wrapper gets `companyId`/`locale` through an injected getter (wired to the session store in `providers.tsx`), never by importing a global store directly — this keeps SSR request-safe.
+The browser `http` wrapper gets `companyId` (session store) and `locale` (i18n) through an injected getter in `providers.tsx` (`session.getState().companyId`), never by importing a global store — this keeps SSR request-safe.
 
 ### 3.5 Reusable SVG icons
 - Source SVGs in `packages/icons/svg/`, kebab-case (`money-receipt.svg`), 24×24 viewBox, `stroke="currentColor"`/`fill="currentColor"`, no hard-coded colors or sizes; optimized by SVGO.
@@ -296,7 +310,7 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | @testcontainers/postgresql | 12.2.x | real PostgreSQL in API/DB tests (§4) |
 | Zod | 4.6.x | `@asteasolutions/zod-to-openapi` 9.x |
 | TanStack Query | 5.108.x | |
-| Zustand | 5.1.x | |
+| Zustand | 5.1.x | only in `packages/stores` (ESLint); vanilla `createStore` + `<StoresProvider>`, `persist`, `devtools` |
 | Tailwind CSS | 4.3.x | CSS-first config in `globals.css` (`@source` scans `packages/ui`); `@tailwindcss/postcss`, `tw-animate-css` 1.4.x |
 | class-variance-authority / clsx / tailwind-merge | 0.7.x / 2.1.x / 3.7.x | `cn()` + variants in `packages/ui` |
 | sonner | 2.0.x | toasts, wrapped as `Toaster` + `toast` in `@nexus/ui` (apps never import it directly) |
