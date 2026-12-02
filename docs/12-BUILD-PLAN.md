@@ -71,9 +71,9 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | P3-06 | Runtime agent: heartbeat loop, license refresh, package polling | M | 05 §4, 10 §5 | Offline simulation → grace → readonly |
 | P3-07 | Studio: draft storage + validation endpoint using core-metadata against release base snapshot | M | 04 §3.2 | Invalid draft blocked with errors |
 | P3-08 | Studio UI: modules/features, field editor, entity wizard | L | 04 §3.1 (1–3) | Add custom field end-to-end to runtime |
-| P3-09 | Studio UI: form designer (drag & drop, condition builder, preview) | L | 04 §3.1 (4) | Designer output validates and renders identically in runtime |
-| P3-10 | Studio UI: view, workflow designer (React Flow), automation builder | L | 04 §3.1 (5–7) | |
-| P3-11 | Studio UI: number series, print template editor (Monaco + live preview), report builder, dashboards, menus, roles, translations, settings | L | 04 §3.1 (8–15) | |
+| P3-09 | Studio UI: form designer (drag & drop, condition builder, preview) | L | 04 §3.1 (4) | Designer output validates and renders identically in runtime; Starts only after wireframe `docs/wireframes/studio-form-designer.md` is Approved |
+| P3-10 | Studio UI: view, workflow designer (React Flow), automation builder | L | 04 §3.1 (5–7) | Starts only after wireframe `docs/wireframes/studio-workflow-designer.md` is Approved |
+| P3-11 | Studio UI: number series, print template editor (Monaco + live preview), report builder, dashboards, menus, roles, translations, settings | L | 04 §3.1 (8–15) | Starts only after wireframe `docs/wireframes/studio-report-builder.md` + `docs/wireframes/studio-print-template-editor.md` is Approved |
 | P3-12 | Package build/sign/publish/diff/rollback + starter templates + copy between instances | M | 04 §3.4, §4 | Publish → runtime applies → UI shows change; rollback works |
 | P3-13 | Runtime package apply: verify signature/instanceId/version, DDL, metadata activation, status report | M | 04 §4 | Tampered package rejected |
 | P3-14 | Release registry records + monitoring dashboard + alert rules | M | 04 §5–6 | Missing heartbeat alert fires |
@@ -83,7 +83,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 |---|---|---|---|
 | P4-01 | COA (tree), templates seed, fiscal years/periods with lock | M | Real Estate BD COA seeded |
 | P4-02 | Vouchers + lines + posting service (`AccountingPublic.post/reverse`), balance & period checks, immutability trigger | L | Unbalanced rejected; posted immutable; reversal works |
-| P4-03 | Voucher entry UI (coded `acc.VoucherLines` component in metadata form), approval workflow default | M | Keyboard-friendly entry; E2E |
+| P4-03 | Voucher entry UI (coded `acc.VoucherLines` component in metadata form), approval workflow default | M | Keyboard-friendly entry; E2E; Starts only after wireframe `docs/wireframes/acc-voucher-entry.md` is Approved |
 | P4-04 | Banks, cheque books, cheque register, PDC | M | Cheque lifecycle tests |
 | P4-05 | Bank reconciliation (manual + CSV import) | M | |
 | P4-06 | Account mappings setting per company per module key | S | Missing mapping → clear 422 |
@@ -96,13 +96,13 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | P5-01 | Projects, buildings, floors, units base metadata + tables; unit status service | M | Status changes only via service |
 | P5-02 | Land parcels, landowner agreements, landowner unit allocation | M | Landowner units excluded from sale |
 | P5-03 | Price lists & premium rules; price calculator | M | Unit price tests |
-| P5-04 | Availability grid screen | M | 500 units render < 1s; status colors; click → actions |
+| P5-04 | Availability grid screen | M | 500 units render < 1s; status colors; click → actions; Starts only after wireframe `docs/wireframes/re-availability-grid.md` is Approved |
 | P5-05 | CRM leads, activities, site visits, kanban, lead capture API | M | Dedupe by phone |
 | P5-06 | Holds with expiry job; concurrency-safe | S | Race test passes |
-| P5-07 | Bookings with discount approval; applicants/nominees | M | |
+| P5-07 | Bookings with discount approval; applicants/nominees | M | Starts only after wireframe `docs/wireframes/re-booking-wizard.md` is Approved |
 | P5-08 | Payment plan templates + schedule generator + reschedule with history | L | Sum exactness tests; milestone dues |
-| P5-09 | Sales (from booking), Sale 360° screen | L | |
-| P5-10 | Collections: allocation, cheque clear/bounce, advance, idempotency, money receipt print, accounting events | L | All tests in real-estate.md §12 |
+| P5-09 | Sales (from booking), Sale 360° screen | L | Starts only after wireframe `docs/wireframes/re-sale-360.md` is Approved |
+| P5-10 | Collections: allocation, cheque clear/bounce, advance, idempotency, money receipt print, accounting events | L | All tests in real-estate.md §12; Starts only after wireframe `docs/wireframes/re-receive-payment.md` is Approved |
 | P5-11 | Late fee engine + waiver approval | M | |
 | P5-12 | Cancellation & refund; transfer; registration; handover | L | Accounting reversals correct |
 | P5-13 | Agents & commissions | M | |
@@ -129,7 +129,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | P7-02 | Leave & holidays with approvals and balances | M | |
 | P7-03 | Attendance import + rules | M | |
 | P7-04 | Salary structures, components with formulas | M | |
-| P7-05 | Payroll run, tax (slabs, projection), PF, loans, bonus, posting, bank advice, payslips | L | Known-value payroll test cases |
+| P7-05 | Payroll run, tax (slabs, projection), PF, loans, bonus, posting, bank advice, payslips | L | Known-value payroll test cases; Starts only after wireframe `docs/wireframes/hr-payroll-run.md` is Approved |
 | P7-06 | Sales (general) invoices, receipts, credit notes | M | |
 
 ## Phase 8 — BD Compliance & Payments

@@ -17,7 +17,7 @@ The vendor-only system. Hosted by you. Clients never get this code.
 | Plugins | Client plugin builds, signing, assignment |
 | Monitoring | Heartbeats, errors, disk/DB size, version drift, license anomalies |
 | Support | Tickets (simple), remote access requests (with client consent token), audit |
-| Vendor users | Roles: Owner, Admin, Consultant, Support, Finance |
+| Vendor users | Roles: Owner, Admin, Consultant, Support, Finance. Roles are bundles of **permission keys**; Studio checks keys, never role names (AGENTS rule 12). Studio keys (`studio` prefix, decided with the P0-13 wireframes; the full set is written in P3-08): `studio.form.edit`, `studio.workflow.edit`, `studio.report.edit`, `studio.print.edit`, `studio.package.publish` |
 
 ## 2. Control Plane data model (main tables)
 Drizzle schema lives in `apps/control-api/src/db` (separate database and drizzle config from the runtime's `packages/db`).
