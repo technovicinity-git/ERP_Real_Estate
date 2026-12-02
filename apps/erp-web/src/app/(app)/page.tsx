@@ -4,6 +4,7 @@ import { getTranslator, LOCALE_NAMES } from '@nexus/i18n';
 import { PageHeader } from '@nexus/ui';
 
 import { CurrentCompany } from '../../features/shell/CurrentCompany';
+import { FavoriteToggle } from '../../features/shell/FavoriteToggle';
 import { getRequestLocale } from '../../lib/locale';
 
 export default async function HomePage() {
@@ -15,6 +16,7 @@ export default async function HomePage() {
       <PageHeader
         title={t('home.title')}
         description={t('home.description')}
+        actions={<FavoriteToggle />}
         meta={
           <>
             <CurrentCompany />

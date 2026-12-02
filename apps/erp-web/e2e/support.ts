@@ -55,3 +55,11 @@ export async function screenshot(page: Page, name: string) {
 
 /** True where the sidebar is a rail (≥ 1024px); below that it is a drawer. */
 export const hasRail = (page: Page) => (page.viewportSize()?.width ?? 0) >= 1024;
+
+/**
+ * Waits until the app is interactive: the company switcher renders only after the client
+ * has hydrated and restored the tab's company, so key handlers are attached by then.
+ */
+export async function ready(page: Page) {
+  await expect(page.getByRole('combobox', { name: /^(Company|কোম্পানি) / })).toBeVisible();
+}

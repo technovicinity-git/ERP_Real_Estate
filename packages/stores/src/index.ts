@@ -8,6 +8,18 @@ export {
   selectSelectedIds,
 } from './grid.store.js';
 export {
+  createNavStore,
+  MAX_FAVORITES,
+  MAX_RECENT,
+  NAV_STORAGE_KEY,
+  type NavEntry,
+  NavEntrySchema,
+  type NavState,
+  type NavStore,
+  type NavStoreOptions,
+  selectIsFavorite,
+} from './nav.store.js';
+export {
   applyPreferences,
   createPreferencesStore,
   type PreferencesState,
@@ -30,6 +42,7 @@ export {
   StoresProvider,
   type StoresProviderProps,
   useGridStore,
+  useNavStore,
   usePreferencesStore,
   useSessionHydrated,
   useSessionStore,

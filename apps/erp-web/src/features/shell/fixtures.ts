@@ -1,6 +1,8 @@
 // Static stand-in for server data the shell needs, until the real endpoints exist:
 //   menu      → GET /meta/bootstrap (P2-11)
 //   companies → GET /auth/me (P1-02)
+//   branding  → tenant settings (P1-01): a demo client brand, so the AA-adjusting brand
+//               pipeline and the logo slot are exercised end to end (14 §2)
 // It must conform to the Menu schema (test/shell-fixtures.test.ts checks it, and that every
 // icon exists). Links to screens not built yet show the 404 page inside the shell.
 import type { Menu } from '@nexus/core-metadata';
@@ -10,8 +12,18 @@ export interface ShellCompany {
   name: string;
 }
 
+export interface ShellBranding {
+  /** The client's name: shown next to the logo, and the logo's text alternative. */
+  name: string;
+  /** Same-origin path or URL of the logo (square works best), or null for none. */
+  logoUrl: string | null;
+  /** Brand colour (#rrggbb); adjusted for AA contrast before use. Null = Nexus default. */
+  primaryColor: string | null;
+}
+
 export interface ShellData {
   menu: Menu;
+  branding: ShellBranding;
   companies: readonly ShellCompany[];
   /** The user's default company: used when this tab has not chosen one. */
   defaultCompanyId: string;
@@ -112,6 +124,11 @@ export const SHELL_FIXTURE: ShellData = {
         ],
       },
     ],
+  },
+  branding: {
+    name: 'Nexus Demo Developers',
+    logoUrl: '/brand/demo-logo.svg',
+    primaryColor: '#0e7490',
   },
   companies: [
     { id: '0190f5a2-0000-7000-8000-000000000001', name: 'Nexus Developers Ltd.' },

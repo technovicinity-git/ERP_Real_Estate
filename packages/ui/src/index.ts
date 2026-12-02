@@ -16,6 +16,18 @@ export {
 } from './primitives/card.js';
 export { Checkbox } from './primitives/checkbox.js';
 export {
+  Command,
+  CommandDialog,
+  type CommandDialogProps,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from './primitives/command.js';
+export {
   Dialog,
   DialogClose,
   DialogContent,
@@ -61,7 +73,17 @@ export { Tabs, TabsContent, TabsList, TabsTrigger } from './primitives/tabs.js';
 export { Toaster, type ToasterProps } from './primitives/toaster.js';
 export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './primitives/tooltip.js';
 // Apps call `toast()` from here, never from sonner directly, so the library can change.
+export { toastWithUndo, type UndoToastOptions } from './lib/toast.js';
 export { toast } from 'sonner';
+// Client branding: AA-safe brand tokens (server-safe, pure).
+export {
+  BRAND_SURFACES,
+  brandCss,
+  type BrandModeTokens,
+  type BrandTokens,
+  brandTokens,
+  contrastRatio,
+} from './lib/brand.js';
 
 // Composites
 export { ConfirmDialog, type ConfirmDialogProps } from './composites/ConfirmDialog.js';
@@ -69,6 +91,7 @@ export { DateText, type DateTextProps } from './composites/DateText.js';
 export { EmptyState, type EmptyStateProps } from './composites/EmptyState.js';
 export { ErrorState, type ErrorStateProps } from './composites/ErrorState.js';
 export { MoneyText, type MoneyTextProps } from './composites/MoneyText.js';
+export { OfflineBanner, type OfflineBannerProps } from './composites/OfflineBanner.js';
 export { PageHeader, type PageHeaderProps } from './composites/PageHeader.js';
 export { StatCard, type StatCardComparison, type StatCardProps } from './composites/StatCard.js';
 export {

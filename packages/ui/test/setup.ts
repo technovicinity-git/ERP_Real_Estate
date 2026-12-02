@@ -15,9 +15,10 @@ proto['releasePointerCapture'] ??= () => undefined;
 proto['setPointerCapture'] ??= () => undefined;
 proto['scrollIntoView'] ??= () => undefined;
 
-if (!('matchMedia' in window)) {
+if (typeof window.matchMedia !== 'function') {
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
+    writable: true,
     value: (query: string) => ({
       matches: false,
       media: query,

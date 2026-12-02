@@ -12,6 +12,7 @@ import {
 import { useStore } from 'zustand';
 
 import { createGridStore, type GridState, type GridStore } from './grid.store.js';
+import { createNavStore, type NavState, type NavStore } from './nav.store.js';
 import {
   createPreferencesStore,
   type PreferencesState,
@@ -26,6 +27,7 @@ export interface Stores {
   preferences: PreferencesStore;
   ui: UiStore;
   grid: GridStore;
+  nav: NavStore;
 }
 
 const StoresContext = createContext<Stores | null>(null);
@@ -45,6 +47,7 @@ export function createStores(initialPreferences?: Partial<Preferences>): Stores 
     preferences: createPreferencesStore(initialPreferences),
     ui: createUiStore(),
     grid: createGridStore(),
+    nav: createNavStore(),
   };
 }
 
@@ -54,16 +57,18 @@ export function StoresProvider({ initialPreferences, stores, children }: StoresP
     <StoresContext.Provider value={value}>
       {/* Before the children: sibling effects run in order, so the tab's company is
           restored before any child's query fetches. */}
-      <SessionHydrator session={value.session} />
+      <Hydrator stores={value} />
       {children}
     </StoresContext.Provider>
   );
 }
 
-function SessionHydrator({ session }: { session: SessionStore }) {
+/** Restores the persisted stores (tab's company, favorites/recent) after mount. */
+function Hydrator({ stores }: { stores: Stores }) {
   useEffect(() => {
-    void session.persist.rehydrate();
-  }, [session]);
+    void stores.session.persist.rehydrate();
+    void stores.nav.persist.rehydrate();
+  }, [stores]);
   return null;
 }
 
@@ -103,6 +108,10 @@ export function usePreferencesStore<T>(selector: (state: PreferencesState) => T)
 
 export function useUiStore<T>(selector: (state: UiState) => T): T {
   return useStore(useStores('useUiStore').ui, selector);
+}
+
+export function useNavStore<T>(selector: (state: NavState) => T): T {
+  return useStore(useStores('useNavStore').nav, selector);
 }
 
 export function useGridStore<T>(selector: (state: GridState) => T): T {

@@ -40,6 +40,10 @@ Numbers: tabular figures (`font-variant-numeric: tabular-nums`) in tables and mo
 ### 2.2 Theming
 - Light (default) and dark mode; per-user setting + system default.
 - Client branding from settings: logo, primary color (auto-checked for AA contrast; adjusted if failing), login page image.
+  - Implemented in `@nexus/ui` `brandTokens(hex)` / `brandCss()`. The brand colour becomes `--primary`, `--primary-foreground`, `--ring`, `--accent` and `--accent-foreground` for light **and** dark. Lightness is moved in OKLCH (the hue stays the client's) until every pair passes AA: primary on background and surface ≥ 4.5, button text on primary ≥ 4.5, accent text on accent ≥ 4.5. Other tokens are never overridden.
+  - The root layout inlines the CSS in `<head>` (server-rendered, no flash).
+  - The logo sits in the topbar next to the client name (decorative, `alt=""`; the name stays the link's accessible name on phones).
+  - Source: tenant settings (P1-01); until then a demo brand in `features/shell/fixtures.ts`.
 - Density: comfortable / compact (row height 44 → 34 px). Set `data-density="compact"` on `<html>`; tokens `--row-height` / `--control-height` switch, so every `h-row` / `h-control` follows. The value is the user's preference (`preferences` store, docs/11 §3.4): the root layout renders it from the `nexus_prefs` cookie, so there is no flash on load; `setDensity()` updates the attribute and cookie at once.
 
 ## 3. Layout & navigation
@@ -59,6 +63,12 @@ Numbers: tabular figures (`font-variant-numeric: tabular-nums`) in tables and mo
 ```
 - **Sidebar**: module groups (from metadata menus, filtered by RBAC + features), collapsible to icons, favorites (pin any menu/report/record), recent items. Remembers state (Zustand `ui.store`).
 - **Topbar**: company/branch switcher, **command palette** (Ctrl+K: navigate, search records, run actions like "New collection"), quick-create menu, notifications, approval inbox count, user menu (profile, language EN/BN, theme, density, shortcuts, logout).
+- **Built so far (P0-11/P0-12)**:
+  - **Sidebar:** Favorites and Recent (5) groups above the modules. Each group's list is labelled by its heading. Only the module group marks `aria-current`.
+  - **Topbar:** brand, company switcher, "Search…" (opens the palette), notifications bell, theme, language.
+  - **Command palette:** favorites, recent, every visible page (matches EN **and** BN labels), and actions: pin/unpin this page, language, dark mode, switch company, density, sidebar, clear recent, shortcuts.
+  - **Favorites/recent:** per device (localStorage, `nav` store) until a user-preferences API exists. Recent records menu pages; records join with P2-11.
+  - **Not yet:** record search, quick-create, user menu and the approval count come with their APIs (P2-07, P1-02, P2 workflow).
 - **Breadcrumbs** always; page title = document number or record title.
 - **Tabs for multiple open records?** No browser-in-browser tabs; instead open in new browser tab (middle-click supported everywhere — all navigation uses real links).
 - Role-based **home dashboard** as landing page.
@@ -134,13 +144,13 @@ Grouped sections with left nav, explanation text for each setting, "changed" ind
 ## 6. Feedback & communication
 | Situation | Pattern |
 |---|---|
-| Success | Toast (bottom-right, 4 s) with link to record; undo when possible |
+| Success | Toast (bottom-right, 4 s) with link to record; undo when possible (`toastWithUndo`, 6 s: a real button, reachable with Alt+T then Tab; the timer pauses on focus) |
 | Destructive / money actions | Confirm dialog stating consequence ("This will reverse MR-0042 and its accounting entries"), danger button, type-to-confirm for bulk/irreversible |
 | Validation error | Inline + summary; never only a toast |
 | Server/network error | Friendly message + retry + request ID ("Error ref: req_01J…") for support |
-| Offline/connection lost | Top banner; disable save; auto-retry on reconnect |
+| Offline/connection lost | Top banner (`OfflineBanner`, `role="status"`) at the top of the content; disable save (`useCanSave()`); auto-retry on reconnect (TanStack `onlineManager` pauses queries and refetches on reconnect) + "Back online" toast |
 | License read-only / grace | Persistent banner for admins with days left; users see clear "read-only mode" message on blocked actions |
-| Permission denied | Hide unavailable actions; if a link is opened directly, show "You don't have access to this — contact your administrator" page |
+| Permission denied | Hide unavailable actions; if a link is opened directly, show "You don't have access to this — contact your administrator" page (`AccessDeniedContent`: shown by `(app)/error.tsx` for a `FORBIDDEN` API error, with its request id; `/access-denied` for route guards) |
 | Long jobs (import, report, payroll) | Progress indicator + notification on completion + downloadable result/error file |
 | Background notifications | Bell with unread count; in-app + optional email; deep links |
 
@@ -169,7 +179,18 @@ Microcopy rules: sentence case, verbs on buttons ("Receive payment", not "Submit
 ## 10. Help & onboarding
 - First-login checklist for admins (company setup, users, opening balances, first project, number series check).
 - Contextual help: field help text (metadata), "?" popovers, link to user guide section per screen.
-- Keyboard shortcuts sheet (`?`).
+- Keyboard shortcuts sheet (`?`). One list (`features/shell/shortcuts.ts`) drives both the handler and the sheet:
+
+| Keys | Action |
+|---|---|
+| Ctrl/⌘ + K | Open or close the command palette (also while typing in a field) |
+| `?` | Show the shortcuts sheet |
+| `[` | Collapse or expand the sidebar |
+| Alt + T | Go to messages (toasts), e.g. to Undo |
+| Esc | Close a dialog, menu or drawer |
+| Tab (first) | Skip to main content |
+
+Single-key shortcuts never fire while typing (inputs, text areas, selects, comboboxes, rich text) or with a modifier held.
 - Empty states teach ("Projects hold your buildings and units. Create your first project.").
 - Demo/training instance with sample data (installer option).
 - "What's new" panel after updates (from release changelog).
@@ -228,7 +249,9 @@ A module screen is **complete** only when all applicable items are done:
 - [ ] No console errors/warnings; Lighthouse/axe not regressed
 
 ## 14. Process
-- **Design first for complex screens**: low-fidelity wireframe (Figma or Excalidraw) reviewed before coding: availability grid, booking wizard, sale 360°, receive payment, voucher entry, payroll run, Studio designers.
+- **Design first for complex screens**: low-fidelity wireframe reviewed before coding: availability grid, booking wizard, sale 360°, receive payment, voucher entry, payroll run, Studio designers (form, workflow, report, print template).
+  - Format: **Markdown + ASCII in `docs/wireframes/`** (source of truth, diffable in PRs; Figma/Excalidraw optional as extra material). Every wireframe has the same 8 sections (purpose & permissions, layout per breakpoint, states, interactions & keyboard, data & rules, EN/BN, acceptance notes, open questions) — see `docs/wireframes/README.md` and its review checklist.
+  - Status Draft → Changes requested → Approved, recorded in the README approval log. **A screen's build task starts only when its wireframe is Approved** (stated in each task's AC in 12); a later flow change updates the wireframe first. `test/wireframes.test.ts` keeps the set complete and the statuses consistent.
 - **Usability testing**: before pilot go-live, 5 real users per persona (collection officer, sales exec, accountant) perform scripted tasks; target task success ≥ 90%, "receive payment" < 30 s, "create booking" < 4 min. Fix issues before release.
 - **Feedback in product**: "Send feedback" in user menu (screenshot + text → vendor support via control plane).
 - **UX debt** tracked as issues with label `ux` and fixed each sprint.

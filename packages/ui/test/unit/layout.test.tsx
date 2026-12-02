@@ -53,6 +53,31 @@ describe('Breadcrumbs', () => {
 });
 
 describe('Sidebar', () => {
+  it("names each group's list by its heading", () => {
+    render(
+      <Sidebar
+        label="Main navigation"
+        groups={[
+          { id: 'recent', label: 'Recent', items: [{ id: 'r1', label: 'Dashboard', href: '/' }] },
+          {
+            id: 'home',
+            label: 'Home',
+            items: [{ id: 'h1', label: 'Dashboard', href: '/', active: true }],
+          },
+        ]}
+      />,
+    );
+    const home = screen.getByRole('list', { name: 'Home' });
+    expect(within(home).getByRole('link', { name: 'Dashboard' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+    expect(
+      within(screen.getByRole('list', { name: 'Recent' }))
+        .getByRole('link')
+        .getAttribute('aria-current'),
+    ).toBeNull();
+  });
+
   it('is a named nav; the active item has aria-current="page"', () => {
     render(<Sidebar label="Main navigation" groups={groups} />);
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });

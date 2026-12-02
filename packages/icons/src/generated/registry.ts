@@ -6,6 +6,7 @@ import { AgentIcon } from './AgentIcon.js';
 import { AlertIcon } from './AlertIcon.js';
 import { ApprovalIcon } from './ApprovalIcon.js';
 import { BankIcon } from './BankIcon.js';
+import { BellIcon } from './BellIcon.js';
 import { BookingIcon } from './BookingIcon.js';
 import { BuildingIcon } from './BuildingIcon.js';
 import { CashIcon } from './CashIcon.js';
@@ -25,12 +26,15 @@ import { EmployeeIcon } from './EmployeeIcon.js';
 import { FilterIcon } from './FilterIcon.js';
 import { FloorIcon } from './FloorIcon.js';
 import { HelpIcon } from './HelpIcon.js';
+import { HistoryIcon } from './HistoryIcon.js';
 import { InfoIcon } from './InfoIcon.js';
 import { InstallmentIcon } from './InstallmentIcon.js';
+import { KeyboardIcon } from './KeyboardIcon.js';
 import { KeyIcon } from './KeyIcon.js';
 import { LandIcon } from './LandIcon.js';
 import { LandownerIcon } from './LandownerIcon.js';
 import { LanguageIcon } from './LanguageIcon.js';
+import { LockIcon } from './LockIcon.js';
 import { MaterialIcon } from './MaterialIcon.js';
 import { MenuIcon } from './MenuIcon.js';
 import { MoneyReceiptIcon } from './MoneyReceiptIcon.js';
@@ -45,17 +49,20 @@ import { ProjectIcon } from './ProjectIcon.js';
 import { ReportIcon } from './ReportIcon.js';
 import { SearchIcon } from './SearchIcon.js';
 import { SettingsIcon } from './SettingsIcon.js';
+import { StarIcon } from './StarIcon.js';
 import { SunIcon } from './SunIcon.js';
 import { TrashIcon } from './TrashIcon.js';
 import { UnitIcon } from './UnitIcon.js';
 import { UploadIcon } from './UploadIcon.js';
 import { WarehouseIcon } from './WarehouseIcon.js';
+import { WifiOffIcon } from './WifiOffIcon.js';
 
 export const generatedRegistry: Readonly<Record<IconName, ComponentType<IconProps>>> = {
   agent: AgentIcon,
   alert: AlertIcon,
   approval: ApprovalIcon,
   bank: BankIcon,
+  bell: BellIcon,
   booking: BookingIcon,
   building: BuildingIcon,
   cash: CashIcon,
@@ -75,12 +82,15 @@ export const generatedRegistry: Readonly<Record<IconName, ComponentType<IconProp
   filter: FilterIcon,
   floor: FloorIcon,
   help: HelpIcon,
+  history: HistoryIcon,
   info: InfoIcon,
   installment: InstallmentIcon,
   key: KeyIcon,
+  keyboard: KeyboardIcon,
   land: LandIcon,
   landowner: LandownerIcon,
   language: LanguageIcon,
+  lock: LockIcon,
   material: MaterialIcon,
   menu: MenuIcon,
   'money-receipt': MoneyReceiptIcon,
@@ -94,9 +104,11 @@ export const generatedRegistry: Readonly<Record<IconName, ComponentType<IconProp
   report: ReportIcon,
   search: SearchIcon,
   settings: SettingsIcon,
+  star: StarIcon,
   sun: SunIcon,
   trash: TrashIcon,
   unit: UnitIcon,
   upload: UploadIcon,
   warehouse: WarehouseIcon,
+  'wifi-off': WifiOffIcon,
 };

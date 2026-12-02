@@ -5,6 +5,7 @@ import type { Metadata, Viewport } from 'next';
 import { Inter, Noto_Sans_Bengali } from 'next/font/google';
 import type { ReactNode } from 'react';
 
+import { getBrandCss } from '../lib/branding';
 import { getRequestLocale } from '../lib/locale';
 import { getRequestPreferences } from '../lib/preferences';
 import { Providers } from './providers';
@@ -34,6 +35,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const [locale, preferences] = await Promise.all([getRequestLocale(), getRequestPreferences()]);
   const messages = await loadMessages(locale);
+  const brandCss = getBrandCss();
   const t = await getTranslator(locale);
 
   return (
@@ -44,6 +46,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       className={`${inter.variable} ${bengali.variable}`}
       suppressHydrationWarning
     >
+      {/* Client brand tokens (AA-adjusted), before first paint. Hex values only. */}
+      <head>{brandCss ? <style id="brand-tokens">{brandCss}</style> : null}</head>
       <body>
         <Providers locale={locale} messages={messages} preferences={preferences}>
           {/* First focusable element: lets keyboard users skip the header (14 §8). */}

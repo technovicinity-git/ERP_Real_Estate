@@ -1,7 +1,7 @@
 import type { Menu } from '@nexus/core-metadata';
 import { describe, expect, it } from 'vitest';
 
-import { isActivePath, toSidebarGroups } from '../src/features/shell/to-sidebar-groups';
+import { isActivePath, toNavGroup, toSidebarGroups } from '../src/features/shell/to-sidebar-groups';
 
 const menu: Menu = {
   key: 'main',
@@ -74,5 +74,24 @@ describe('toSidebarGroups', () => {
     expect(active('/')).toEqual(['home.dashboard']);
     expect(active('/real-estate/units/42')).toEqual(['re.units']);
     expect(active('/nowhere')).toEqual([]);
+  });
+});
+
+describe('toNavGroup (favorites / recent)', () => {
+  it('maps entries, never marks them active, and is null when empty', () => {
+    const group = toNavGroup(
+      'favorites',
+      'Favorites',
+      [{ href: '/real-estate/units', label: { en: 'Units', bn: 'ইউনিট' }, icon: 'unit' }],
+      'bn',
+    );
+    expect(group).toMatchObject({ id: 'favorites', label: 'Favorites' });
+    expect(group!.items[0]).toMatchObject({
+      id: 'favorites:/real-estate/units',
+      label: 'ইউনিট',
+      href: '/real-estate/units',
+    });
+    expect(group!.items[0]!.active).toBeUndefined();
+    expect(toNavGroup('recent', 'Recent', [], 'en')).toBeNull();
   });
 });

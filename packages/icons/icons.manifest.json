@@ -27,7 +27,6 @@
     "dashboard": "layout-dashboard",
     "approval": "rosette-discount-check",
     "settings": "settings",
-
     "plus": "plus",
     "edit": "pencil",
     "trash": "trash",
@@ -45,10 +44,15 @@
     "alert": "alert-triangle",
     "info": "info-circle",
     "help": "help-circle",
-
     "sun": "sun",
     "moon": "moon",
     "language": "language",
-    "menu": "menu-2"
+    "menu": "menu-2",
+    "bell": "bell",
+    "star": "star",
+    "keyboard": "keyboard",
+    "history": "history",
+    "wifi-off": "wifi-off",
+    "lock": "lock"
   }
 }

@@ -5,8 +5,18 @@ import { userEvent } from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { describe, expect, it, vi } from 'vitest';
 
+import { toastWithUndo } from '../../src/lib/toast.js';
 import { Button } from '../../src/primitives/button.js';
 import { Checkbox } from '../../src/primitives/checkbox.js';
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '../../src/primitives/command.js';
 import {
   Dialog,
   DialogContent,
@@ -170,5 +180,74 @@ describe('Toaster', () => {
       toast.success('MR-0042 saved');
     });
     expect(await screen.findByText('MR-0042 saved')).toBeTruthy();
+  });
+});
+
+describe('Command', () => {
+  function Palette({ onSelect }: { onSelect: (v: string) => void }) {
+    return (
+      <Command label="Search">
+        <CommandInput aria-label="Search" placeholder="Search…" />
+        <CommandList>
+          <CommandEmpty>No results</CommandEmpty>
+          <CommandGroup heading="Navigate">
+            <CommandItem onSelect={() => onSelect('units')}>Units</CommandItem>
+            <CommandItem onSelect={() => onSelect('bookings')}>Bookings</CommandItem>
+            <CommandItem keywords={['money receipt']} onSelect={() => onSelect('collections')}>
+              Collections
+            </CommandItem>
+          </CommandGroup>
+        </CommandList>
+      </Command>
+    );
+  }
+
+  it('filters as you type and runs the highlighted option with Enter', async () => {
+    const onSelect = vi.fn();
+    render(<Palette onSelect={onSelect} />);
+    const input = screen.getByRole('combobox', { name: 'Search' });
+    await user().type(input, 'book');
+    expect(screen.queryByRole('option', { name: 'Units' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'Bookings' })).toBeTruthy();
+    await user().keyboard('{Enter}');
+    expect(onSelect).toHaveBeenCalledWith('bookings');
+  });
+
+  it('matches keywords, moves with arrow keys, and shows the empty text', async () => {
+    const onSelect = vi.fn();
+    render(<Palette onSelect={onSelect} />);
+    const input = screen.getByRole('combobox', { name: 'Search' });
+    await user().type(input, 'receipt');
+    expect(screen.getByRole('option', { name: 'Collections' })).toBeTruthy();
+    await user().clear(input);
+    await user().keyboard('{ArrowDown}{Enter}');
+    expect(onSelect).toHaveBeenCalledWith('bookings');
+    await user().type(input, 'zzzz');
+    expect(screen.getByText('No results')).toBeTruthy();
+  });
+
+  it('CommandDialog is a named dialog with a description', () => {
+    render(
+      <CommandDialog open title="Command palette" description="Type to search" closeLabel="Close">
+        <CommandInput aria-label="Search" />
+        <CommandList />
+      </CommandDialog>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Command palette' });
+    expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
+    expect(screen.getByText('Type to search')).toBeTruthy();
+  });
+});
+
+describe('toastWithUndo', () => {
+  it('shows the message with an Undo button that calls onUndo', async () => {
+    const onUndo = vi.fn();
+    render(<Toaster />);
+    act(() => {
+      toastWithUndo('Removed from favorites', { undoLabel: 'Undo', onUndo });
+    });
+    await user().click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Removed from favorites')).toBeTruthy();
   });
 });

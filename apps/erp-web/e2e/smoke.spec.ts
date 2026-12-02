@@ -37,10 +37,12 @@ test.describe('English browser', () => {
 
     await page.getByRole('button', { name: 'Switch language to বাংলা' }).click();
 
+    // The toast first: it shows at once and lasts 4 s, while the server refresh below can
+    // take longer than that on a busy machine.
+    await expect(page.getByText('ভাষা পরিবর্তন করে বাংলা করা হয়েছে')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'bn');
     await expect(heading(page)).toHaveText(BN.title);
     await expect(page.getByTestId('current-language')).toHaveText(BN.current);
-    await expect(page.getByText('ভাষা পরিবর্তন করে বাংলা করা হয়েছে')).toBeVisible(); // toast
     expect(
       await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload),
     ).toBe(true);

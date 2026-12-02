@@ -115,10 +115,17 @@ export function ${component}(props: IconProps) {
   }
 
   const components = svgNames.map((n) => ({ name: n, component: componentName(n) }));
+  // Same order as eslint-plugin-simple-import-sort (case-insensitive, numeric-aware, by
+  // module path), so generated code passes lint without autofix (which would make it
+  // "stale"). Path order differs from name order: "./KeyboardIcon.js" < "./KeyIcon.js".
+  const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+  const byPath = [...components].sort((a, b) =>
+    collator.compare(`./${a.component}.js`, `./${b.component}.js`),
+  );
   files.set(
     'index.ts',
     await pretty(
-      `${HEADER}\n${components.map((c) => `export { ${c.component} } from './${c.component}.js';`).join('\n')}\n`,
+      `${HEADER}\n${byPath.map((c) => `export { ${c.component} } from './${c.component}.js';`).join('\n')}\n`,
       'index.ts',
     ),
   );
@@ -134,9 +141,6 @@ export type IconName = (typeof ICON_NAMES)[number];
       'names.ts',
     ),
   );
-  // Same order as eslint-plugin-simple-import-sort (case-insensitive, numeric-aware), so
-  // generated code passes lint without autofix (which would make it "stale").
-  const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
   const siblingImports = [
     ...components.map((c) => ({
       from: `./${c.component}.js`,

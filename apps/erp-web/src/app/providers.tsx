@@ -16,6 +16,8 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, useTheme } from 'next-themes';
 import { type ReactNode, useEffect, useState } from 'react';
 
+import { GlobalShortcuts } from '../features/shell/use-global-shortcuts';
+
 /** Same origin; next.config rewrites /api/* to erp-api (Caddy does it in production). */
 const API_BASE_URL = '/api/v1';
 
@@ -32,6 +34,7 @@ export function Providers({ locale, messages, preferences, children }: Providers
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <I18nProvider locale={locale} messages={messages}>
         <StoresProvider initialPreferences={preferences}>
+          <GlobalShortcuts />
           <ApiProviders>
             {/* The page content is keyed by company inside ErpShell (remount on switch). */}
             {children}
@@ -114,5 +117,12 @@ function ApiProviders({ children }: { children: ReactNode }) {
 
 function ThemedToaster() {
   const { resolvedTheme } = useTheme();
-  return <Toaster theme={resolvedTheme === 'dark' ? 'dark' : 'light'} />;
+  const { t } = useI18n();
+  return (
+    <Toaster
+      theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+      // Not sonner's default "Notifications": that is the bell (14 §6).
+      containerAriaLabel={t('shell.toasts.label')}
+    />
+  );
 }

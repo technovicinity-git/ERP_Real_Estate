@@ -5,7 +5,7 @@
 //   true   — icons only, labels in tooltips (user collapsed it)
 //   'auto' — icons only below 1280px, full from 1280px (14 §3.2); labels stay available
 //            to screen readers at every width.
-import type { ReactNode } from 'react';
+import { type ReactNode, useId } from 'react';
 
 import { cn } from '../lib/cn.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../primitives/tooltip.js';
@@ -51,6 +51,7 @@ export function Sidebar({
   className,
 }: SidebarProps) {
   const Link = linkComponent;
+  const idBase = useId();
   const auto = collapsed === 'auto';
   // Visible label: hidden when collapsed (sr-only keeps the link's accessible name).
   const labelClass = collapsed === true ? 'sr-only' : auto ? 'sr-only xl:not-sr-only' : '';
@@ -71,6 +72,7 @@ export function Sidebar({
           <div key={group.id} className="mb-3">
             {group.label ? (
               <div
+                id={`${idBase}-${group.id}`}
                 className={cn(
                   'px-2 pb-1 text-xs font-medium text-muted-foreground',
                   collapsed === true ? 'sr-only' : auto ? 'sr-only xl:not-sr-only' : '',
@@ -79,7 +81,11 @@ export function Sidebar({
                 {group.label}
               </div>
             ) : null}
-            <ul className="flex flex-col gap-0.5">
+            {/* The group heading names its list ("Recent ▸ Dashboard" vs "Home ▸ Dashboard"). */}
+            <ul
+              className="flex flex-col gap-0.5"
+              aria-labelledby={group.label ? `${idBase}-${group.id}` : undefined}
+            >
               {group.items.map((item) => {
                 const link = (
                   <Link

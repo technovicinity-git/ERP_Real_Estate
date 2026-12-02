@@ -1,23 +1,34 @@
 'use client';
-// The runtime app shell (14 §3): sidebar from menu metadata, topbar with the company
-// switcher, theme and language, and the page in <main>. The page content is keyed by the
+// The runtime app shell (14 §3): sidebar (favorites, recent, menu metadata), topbar
+// (brand, company switcher, search, notifications, theme, language), the command palette,
+// shortcuts sheet and offline banner, and the page in <main>. The page content is keyed by the
 // tab's company, so a company switch remounts it (fresh queries, no stale form values)
 // while the shell itself stays put.
 import { visibleMenu } from '@nexus/core-metadata';
 import { useI18n } from '@nexus/i18n/react';
-import { usePreferencesStore, useSessionStore, useUiStore } from '@nexus/stores';
+import { useNavStore, usePreferencesStore, useSessionStore, useUiStore } from '@nexus/stores';
 import { AppShell, type LinkComponent, Sidebar, Topbar } from '@nexus/ui';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Fragment, type ReactNode, useEffect, useMemo } from 'react';
 
+import { BrandLink } from './BrandLink';
+import { CommandPalette } from './CommandPalette';
 import { CompanySwitcher } from './CompanySwitcher';
 import { LanguageToggle } from './LanguageToggle';
 import { NavToggle } from './NavToggle';
+import { NotificationsBell } from './NotificationsBell';
+import { OfflineNotice } from './OfflineNotice';
+import { SearchButton } from './SearchButton';
+import { ShortcutsDialog } from './ShortcutsDialog';
 import { SidebarCollapseToggle } from './SidebarCollapseToggle';
 import { ThemeToggle } from './ThemeToggle';
-import { toSidebarGroups } from './to-sidebar-groups';
+import { toNavGroup, toSidebarGroups } from './to-sidebar-groups';
+import { useRecordRecent } from './use-record-recent';
 import { useShellData } from './use-shell-data';
+
+/** Recent pages shown in the sidebar (the palette shows them too). */
+const SIDEBAR_RECENT = 5;
 
 /**
  * Menu links don't prefetch on sight: a real menu has dozens of entries, and prefetching
@@ -36,6 +47,10 @@ export function ErpShell({ children }: { children: ReactNode }) {
   const setNavOpen = useUiStore((s) => s.setMobileNavOpen);
   const collapsed = usePreferencesStore((s) => s.sidebarCollapsed);
   const companyId = useSessionStore((s) => s.companyId);
+  const favorites = useNavStore((s) => s.favorites);
+  const recent = useNavStore((s) => s.recent);
+
+  useRecordRecent();
 
   // Following a link closes the drawer.
   useEffect(() => {
@@ -43,8 +58,13 @@ export function ErpShell({ children }: { children: ReactNode }) {
   }, [pathname, setNavOpen]);
 
   const groups = useMemo(
-    () => toSidebarGroups(visibleMenu(menu, canSeeEverything), locale, pathname),
-    [menu, locale, pathname],
+    () =>
+      [
+        toNavGroup('favorites', t('shell.favorites.group'), favorites, locale),
+        toNavGroup('recent', t('shell.recent.group'), recent.slice(0, SIDEBAR_RECENT), locale),
+        ...toSidebarGroups(visibleMenu(menu, canSeeEverything), locale, pathname),
+      ].filter((g) => g !== null),
+    [menu, locale, pathname, favorites, recent, t],
   );
   const navLabel = t('shell.nav.label');
 
@@ -69,17 +89,14 @@ export function ErpShell({ children }: { children: ReactNode }) {
           start={
             <>
               <NavToggle />
-              <Link
-                href="/"
-                className="rounded-control text-base font-semibold whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {t('app.name')}
-              </Link>
+              <BrandLink />
               <CompanySwitcher />
             </>
           }
+          center={<SearchButton />}
           end={
             <div className="flex items-center gap-2">
+              <NotificationsBell />
               <ThemeToggle />
               <LanguageToggle />
             </div>
@@ -87,7 +104,10 @@ export function ErpShell({ children }: { children: ReactNode }) {
         />
       }
     >
+      <OfflineNotice />
       <Fragment key={companyId ?? 'default'}>{children}</Fragment>
+      <CommandPalette />
+      <ShortcutsDialog />
     </AppShell>
   );
 }

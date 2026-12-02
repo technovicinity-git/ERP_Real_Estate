@@ -7,6 +7,7 @@ import { DateText } from '../../src/composites/DateText.js';
 import { EmptyState } from '../../src/composites/EmptyState.js';
 import { ErrorState } from '../../src/composites/ErrorState.js';
 import { MoneyText } from '../../src/composites/MoneyText.js';
+import { OfflineBanner } from '../../src/composites/OfflineBanner.js';
 import { PageHeader } from '../../src/composites/PageHeader.js';
 import { StatCard } from '../../src/composites/StatCard.js';
 import { StatusBadge } from '../../src/composites/StatusBadge.js';
@@ -211,5 +212,14 @@ describe('StatCard', () => {
     rerender(<StatCard label="Overdue" value="x" loading loadingLabel="Loading…" />);
     expect(screen.getByRole('status').textContent).toContain('Loading…');
     expect(screen.queryByText('x')).toBeNull();
+  });
+});
+
+describe('OfflineBanner', () => {
+  it('is a polite status with its title and description', () => {
+    render(<OfflineBanner title="You’re offline" description="Changes can’t be saved." />);
+    const banner = screen.getByRole('status');
+    expect(banner.textContent).toContain('You’re offline');
+    expect(banner.textContent).toContain('Changes can’t be saved.');
   });
 });

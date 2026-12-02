@@ -99,7 +99,9 @@ test.describe('navigation', () => {
     allowConsoleError(page, NOT_FOUND_LOAD);
     await page.goto('/');
     await showNav(page);
-    const dashboard = nav(page).getByRole('link', { name: 'Dashboard' });
+    const dashboard = nav(page)
+      .getByRole('list', { name: 'Home' })
+      .getByRole('link', { name: 'Dashboard' });
     await expect(dashboard).toHaveAttribute('aria-current', 'page');
     await screenshot(page, 'en-shell');
 
@@ -109,10 +111,9 @@ test.describe('navigation', () => {
     // The shell stays: navigation and company switcher are still there.
     await expect(companySwitcher(page)).toBeVisible();
     await showNav(page);
-    await expect(nav(page).getByRole('link', { name: 'Units' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    await expect(
+      nav(page).getByRole('list', { name: 'Real estate' }).getByRole('link', { name: 'Units' }),
+    ).toHaveAttribute('aria-current', 'page');
   });
 });
 
@@ -149,10 +150,9 @@ test.describe('navigation drawer (< 1024px)', () => {
     await menuButton.click();
     const drawer = page.getByRole('dialog', { name: 'Main navigation' });
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    await expect(
+      drawer.getByRole('list', { name: 'Home' }).getByRole('link', { name: 'Dashboard' }),
+    ).toHaveAttribute('aria-current', 'page');
     await expectNoA11yViolations(page);
     await screenshot(page, 'en-drawer');
 
