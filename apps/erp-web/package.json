@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@nexus/api-client": "workspace:*",
+    "@nexus/core-metadata": "workspace:*",
     "@nexus/i18n": "workspace:*",
     "@nexus/icons": "workspace:*",
     "@nexus/stores": "workspace:*",

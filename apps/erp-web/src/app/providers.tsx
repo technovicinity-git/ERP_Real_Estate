@@ -10,17 +10,11 @@ import {
 } from '@nexus/api-client';
 import type { Locale, Messages } from '@nexus/i18n';
 import { I18nProvider, useI18n } from '@nexus/i18n/react';
-import {
-  bindCompanyScope,
-  type Preferences,
-  StoresProvider,
-  useSessionStore,
-  useStoreApis,
-} from '@nexus/stores';
+import { bindCompanyScope, type Preferences, StoresProvider, useStoreApis } from '@nexus/stores';
 import { toast, Toaster } from '@nexus/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, useTheme } from 'next-themes';
-import { Fragment, type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 
 /** Same origin; next.config rewrites /api/* to erp-api (Caddy does it in production). */
 const API_BASE_URL = '/api/v1';
@@ -39,7 +33,8 @@ export function Providers({ locale, messages, preferences, children }: Providers
       <I18nProvider locale={locale} messages={messages}>
         <StoresProvider initialPreferences={preferences}>
           <ApiProviders>
-            <CompanyScope>{children}</CompanyScope>
+            {/* The page content is keyed by company inside ErpShell (remount on switch). */}
+            {children}
             <ThemedToaster />
           </ApiProviders>
         </StoresProvider>
@@ -115,15 +110,6 @@ function ApiProviders({ children }: { children: ReactNode }) {
       <ApiClientProvider http={http}>{children}</ApiClientProvider>
     </QueryClientProvider>
   );
-}
-
-/**
- * Remounts the page when the company changes, so every query observer starts over against
- * the cleared cache and no form keeps the old company's values.
- */
-function CompanyScope({ children }: { children: ReactNode }) {
-  const companyId = useSessionStore((s) => s.companyId);
-  return <Fragment key={companyId ?? 'default'}>{children}</Fragment>;
 }
 
 function ThemedToaster() {

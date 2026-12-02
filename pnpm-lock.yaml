@@ -279,6 +279,9 @@ importers:
       '@nexus/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
       '@nexus/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -414,7 +417,11 @@ importers:
 
   packages/core-events: {}
 
-  packages/core-metadata: {}
+  packages/core-metadata:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/core-numbering: {}
 

@@ -1,7 +1,14 @@
 'use client';
 // <StoresProvider> + selector hooks (docs/11 §3.4). Stores are created per provider mount,
 // never as module singletons, so nothing leaks between server requests (SSR-safe).
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useStore } from 'zustand';
 
 import { createGridStore, type GridState, type GridStore } from './grid.store.js';
@@ -64,6 +71,20 @@ function useStores(hook: string): Stores {
   const stores = useContext(StoresContext);
   if (!stores) throw new Error(`${hook}() must be used inside <StoresProvider>`);
   return stores;
+}
+
+/**
+ * False until this tab's saved company has been restored (and always false on the server
+ * and during hydration, so the HTML matches). Lets the company switcher show a skeleton
+ * instead of flashing the default company after a reload.
+ */
+export function useSessionHydrated(): boolean {
+  const { session } = useStores('useSessionHydrated');
+  return useSyncExternalStore(
+    (onChange) => session.persist.onFinishHydration(onChange),
+    () => session.persist.hasHydrated(),
+    () => false,
+  );
 }
 
 /** The store objects themselves, for wiring outside render (getState/subscribe). */

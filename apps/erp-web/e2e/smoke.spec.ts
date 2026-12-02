@@ -1,57 +1,20 @@
 // AC (P0-06): the app renders in EN and BN with a toggle. Also covers the docs/14 §13
 // UX checklist: keyboard path, light/dark, axe (WCAG 2.2 AA), no console errors, and
 // EN + BN screenshots per viewport.
-import path from 'node:path';
+import type { Page } from '@playwright/test';
 
-import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
+import {
+  allowConsoleError,
+  expect,
+  expectNoA11yViolations,
+  heading,
+  NOT_FOUND_LOAD,
+  screenshot,
+  test,
+} from './support';
 
 const EN = { title: 'Welcome to Nexus ERP', current: 'Current language: English' };
 const BN = { title: 'Nexus ERP-তে স্বাগতম', current: 'বর্তমান ভাষা: বাংলা' };
-
-const consoleErrors = new WeakMap<Page, string[]>();
-const allowedErrors = new WeakMap<Page, RegExp[]>();
-
-test.beforeEach(({ page }) => {
-  const errors: string[] = [];
-  consoleErrors.set(page, errors);
-  allowedErrors.set(page, []);
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
-  page.on('pageerror', (err) => errors.push(err.message));
-});
-
-test.afterEach(({ page }) => {
-  const allowed = allowedErrors.get(page) ?? [];
-  const unexpected = (consoleErrors.get(page) ?? []).filter(
-    (text) => !allowed.some((pattern) => pattern.test(text)),
-  );
-  expect(unexpected, 'browser console errors').toEqual([]);
-});
-
-/** Lets one test accept a specific, expected browser error (nothing else). */
-function allowConsoleError(page: Page, pattern: RegExp) {
-  allowedErrors.get(page)?.push(pattern);
-}
-
-const heading = (page: Page) => page.getByRole('heading', { level: 1 });
-
-async function expectNoA11yViolations(page: Page) {
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
-}
-
-/** EN/BN screenshots for the PR (docs/14 §13): test-results/screenshots/<viewport>-<name>.png */
-async function screenshot(page: Page, name: string) {
-  const { project } = test.info();
-  await page.screenshot({
-    path: path.join(project.outputDir, 'screenshots', `${project.name}-${name}.png`),
-    fullPage: true,
-  });
-}
 
 // Chromium derives Accept-Language from the `locale` option, so set the locale (a header
 // override would be replaced by it).
@@ -104,12 +67,18 @@ test.describe('English browser', () => {
     await expect(skip).toBeFocused();
     await expect(skip).toBeVisible(); // becomes visible on focus
 
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Dark mode' })).toBeFocused();
-    await page.keyboard.press('Tab');
+    // The skip link jumps over the sidebar and topbar to the content…
+    await page.keyboard.press('Enter');
+    await expect(page.locator('main#main')).toBeFocused();
+
+    // …and the topbar controls are right before it: the language switch is the last one.
+    await page.keyboard.press('Shift+Tab');
     const languageButton = page.getByRole('button', { name: 'Switch language to বাংলা' });
     await expect(languageButton).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('button', { name: 'Dark mode' })).toBeFocused();
 
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
     await expect(heading(page)).toHaveText(BN.title);
   });
@@ -144,7 +113,7 @@ test.describe('English browser', () => {
 
   test('shows a translated 404 page', async ({ page }) => {
     // Chromium reports the deliberate 404 document load itself; nothing else is allowed.
-    allowConsoleError(page, /^Failed to load resource: .*status of 404/);
+    allowConsoleError(page, NOT_FOUND_LOAD);
     const response = await page.goto('/no-such-page');
     expect(response?.status()).toBe(404);
     await expect(heading(page)).toHaveText('Page not found');

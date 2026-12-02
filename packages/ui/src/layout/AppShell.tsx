@@ -4,7 +4,7 @@
 //             sidebar uses collapsed="auto");
 //   < 1024px  the sidebar opens as a drawer (Sheet) from the topbar's menu button.
 // The drawer's open state is controlled by the app (the Zustand ui store, P0-10).
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 
 import { cn } from '../lib/cn.js';
 import { Sheet, SheetContent, SheetTitle } from '../primitives/sheet.js';
@@ -37,13 +37,31 @@ export function AppShell({
   mainId = 'main',
   className,
 }: AppShellProps) {
+  // The drawer is opened by an app button, not a Radix trigger, so Radix can't return focus
+  // on close by itself: remember what had focus when it opened and go back there (14 §8).
+  const openerRef = useRef<HTMLElement | null>(null);
   return (
     <div data-slot="app-shell" className={cn('flex min-h-dvh bg-background', className)}>
       <aside className="sticky top-0 hidden h-dvh shrink-0 border-r lg:block">
         {sidebar('rail')}
       </aside>
       <Sheet open={navOpen} onOpenChange={onNavOpenChange}>
-        <SheetContent side="left" closeLabel={closeLabel} className="w-72 p-0 lg:hidden">
+        <SheetContent
+          side="left"
+          closeLabel={closeLabel}
+          className="w-72 p-0 lg:hidden"
+          onOpenAutoFocus={() => {
+            openerRef.current =
+              document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            const opener = openerRef.current;
+            if (opener?.isConnected) {
+              event.preventDefault();
+              opener.focus();
+            }
+          }}
+        >
           <SheetTitle className="sr-only">{navTitle}</SheetTitle>
           {sidebar('drawer')}
         </SheetContent>

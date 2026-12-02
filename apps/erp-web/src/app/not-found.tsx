@@ -1,24 +1,13 @@
-// 404 page (14 §6): EmptyState with a way back.
-import { getTranslator } from '@nexus/i18n';
-import { Button, EmptyState } from '@nexus/ui';
-import Link from 'next/link';
+// 404 for any URL without a page. It renders inside the app shell so the user keeps their
+// navigation, and — unlike a catch-all page calling notFound() under a loading boundary —
+// the response status stays a real 404. (app)/not-found.tsx handles notFound() from pages.
+import { ErpShell } from '../features/shell/ErpShell';
+import { NotFoundContent } from '../features/states/NotFoundContent';
 
-import { getRequestLocale } from '../lib/locale';
-
-export default async function NotFound() {
-  const t = await getTranslator(await getRequestLocale());
+export default function NotFound() {
   return (
-    <main id="main" tabIndex={-1} className="outline-none">
-      <EmptyState
-        headingLevel={1}
-        title={t('state.notFound.title')}
-        description={t('state.notFound.description')}
-        action={
-          <Button asChild>
-            <Link href="/">{t('state.notFound.home')}</Link>
-          </Button>
-        }
-      />
-    </main>
+    <ErpShell>
+      <NotFoundContent />
+    </ErpShell>
   );
 }

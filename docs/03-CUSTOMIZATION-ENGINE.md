@@ -41,6 +41,28 @@ All are JSON documents validated by Zod schemas in `packages/core-metadata`.
 - **Labels**: metadata carries inline `I18nText` (`{ en, bn }`), overridable per client with `Translation` overlay operations. Coded UI (components, toasts, errors) uses translation keys via `t()` from `packages/i18n`.
 - **Access**: metadata never references role keys. Anything access-controlled references a permission key (`menu.<key>`, `form.<key>`, `view.<key>`, `report.<key>`, `dashboard.<key>`, `wf.<workflow>.<transition>`) — see 09 §2.1. Clients can rename, clone or delete roles without breaking vendor metadata.
 
+### 2.1 `I18nText` and `Menu` (implemented in `packages/core-metadata`)
+```ts
+type I18nText = { en: string; bn?: string };   // en required; missing bn falls back to en (resolveText)
+
+type Menu = {
+  key: string;                                 // "main"
+  groups: {                                    // a module or area, e.g. Real estate
+    key: string;                               // dotted snake_case, e.g. "re"
+    label: I18nText;
+    items: {                                   // ≥ 1 per group
+      key: string;                             // "re.units" — unique across the menu
+      label: I18nText;
+      icon?: string;                           // kebab-case name from @nexus/icons ("money-receipt")
+      path: string;                            // app route, "/real-estate/units" (absolute, no host, no trailing /)
+    }[];
+  }[];
+};
+```
+- Two levels (groups → items), the shape the sidebar shows; deeper nesting is added only if the Studio menu editor needs it.
+- An item is visible when the user holds `menu.<item key>` (`menuPermission`, `visibleMenu(menu, can)`); a group with no visible item disappears.
+- Until `/meta/bootstrap` (P2-11) the runtime uses a static fixture that must parse with `MenuSchema` (`apps/erp-web/src/features/shell/fixtures.ts`).
+
 ## 3. Entity definition
 
 ```ts

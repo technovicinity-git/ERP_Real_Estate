@@ -31,6 +31,7 @@ export {
   type StoresProviderProps,
   useGridStore,
   usePreferencesStore,
+  useSessionHydrated,
   useSessionStore,
   useStoreApis,
   useUiStore,

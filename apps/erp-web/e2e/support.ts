@@ -1,0 +1,57 @@
+// Shared E2E helpers (docs/14 §13 checklist): every test fails on unexpected browser console
+// errors; axe (WCAG 2.2 AA); EN/BN screenshots per viewport for the PR.
+import path from 'node:path';
+
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page, test as base } from '@playwright/test';
+
+const allowedErrors = new WeakMap<Page, RegExp[]>();
+
+export const test = base.extend<{ consoleGuard: void }>({
+  consoleGuard: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
+      allowedErrors.set(page, []);
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') errors.push(msg.text());
+      });
+      page.on('pageerror', (err) => errors.push(err.message));
+      await use();
+      const allowed = allowedErrors.get(page) ?? [];
+      const unexpected = errors.filter((text) => !allowed.some((pattern) => pattern.test(text)));
+      expect(unexpected, 'browser console errors').toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export { expect };
+
+/** Lets one test accept a specific, expected browser error (nothing else). */
+export function allowConsoleError(page: Page, pattern: RegExp) {
+  allowedErrors.get(page)?.push(pattern);
+}
+
+/** Chromium reports a deliberate 404 load itself. */
+export const NOT_FOUND_LOAD = /^Failed to load resource: .*status of 404/;
+
+export const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+
+export async function expectNoA11yViolations(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+}
+
+/** EN/BN screenshots for the PR (docs/14 §13): test-results/screenshots/<viewport>-<name>.png */
+export async function screenshot(page: Page, name: string) {
+  const { project } = test.info();
+  await page.screenshot({
+    path: path.join(project.outputDir, 'screenshots', `${project.name}-${name}.png`),
+    fullPage: true,
+  });
+}
+
+/** True where the sidebar is a rail (≥ 1024px); below that it is a drawer. */
+export const hasRail = (page: Page) => (page.viewportSize()?.width ?? 0) >= 1024;

@@ -1,25 +1,11 @@
 'use client';
-// Route-level error state (14 §6): ErrorState with retry and a support reference.
-import { useI18n } from '@nexus/i18n/react';
-import { ErrorState } from '@nexus/ui';
+// Route error outside the app shell (incl. a failing shell); inside it, (app)/error.tsx.
+import { ErrorContent, type ErrorPageProps } from '../features/states/ErrorContent';
 
-interface ErrorPageProps {
-  error: Error & { digest?: string };
-  reset: () => void;
-}
-
-export default function ErrorPage({ error, reset }: ErrorPageProps) {
-  const { t } = useI18n();
+export default function ErrorPage(props: ErrorPageProps) {
   return (
-    <main id="main" tabIndex={-1} className="outline-none">
-      <ErrorState
-        headingLevel={1}
-        title={t('state.error.title')}
-        description={t('state.error.description')}
-        reference={error.digest ? t('state.error.reference', { ref: error.digest }) : undefined}
-        onRetry={reset}
-        retryLabel={t('state.error.retry')}
-      />
+    <main id="main" tabIndex={-1} className="p-4 outline-none sm:p-6">
+      <ErrorContent {...props} />
     </main>
   );
 }

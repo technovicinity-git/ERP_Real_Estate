@@ -1,0 +1,121 @@
+// Static stand-in for server data the shell needs, until the real endpoints exist:
+//   menu      → GET /meta/bootstrap (P2-11)
+//   companies → GET /auth/me (P1-02)
+// It must conform to the Menu schema (test/shell-fixtures.test.ts checks it, and that every
+// icon exists). Links to screens not built yet show the 404 page inside the shell.
+import type { Menu } from '@nexus/core-metadata';
+
+export interface ShellCompany {
+  id: string;
+  name: string;
+}
+
+export interface ShellData {
+  menu: Menu;
+  companies: readonly ShellCompany[];
+  /** The user's default company: used when this tab has not chosen one. */
+  defaultCompanyId: string;
+}
+
+export const SHELL_FIXTURE: ShellData = {
+  menu: {
+    key: 'main',
+    groups: [
+      {
+        key: 'home',
+        label: { en: 'Home', bn: 'হোম' },
+        items: [
+          {
+            key: 'home.dashboard',
+            label: { en: 'Dashboard', bn: 'ড্যাশবোর্ড' },
+            icon: 'dashboard',
+            path: '/',
+          },
+        ],
+      },
+      {
+        key: 're',
+        label: { en: 'Real estate', bn: 'রিয়েল এস্টেট' },
+        items: [
+          {
+            key: 're.projects',
+            label: { en: 'Projects', bn: 'প্রকল্প' },
+            icon: 'project',
+            path: '/real-estate/projects',
+          },
+          {
+            key: 're.units',
+            label: { en: 'Units', bn: 'ইউনিট' },
+            icon: 'unit',
+            path: '/real-estate/units',
+          },
+          {
+            key: 're.bookings',
+            label: { en: 'Bookings', bn: 'বুকিং' },
+            icon: 'booking',
+            path: '/real-estate/bookings',
+          },
+          {
+            key: 're.sales',
+            label: { en: 'Sales', bn: 'বিক্রয়' },
+            icon: 'contract',
+            path: '/real-estate/sales',
+          },
+          {
+            key: 're.collections',
+            label: { en: 'Collections', bn: 'আদায়' },
+            icon: 'money-receipt',
+            path: '/real-estate/collections',
+          },
+        ],
+      },
+      {
+        key: 'acc',
+        label: { en: 'Accounting', bn: 'হিসাব' },
+        items: [
+          {
+            key: 'acc.vouchers',
+            label: { en: 'Vouchers', bn: 'ভাউচার' },
+            icon: 'cash',
+            path: '/accounting/vouchers',
+          },
+          {
+            key: 'acc.ledger',
+            label: { en: 'General ledger', bn: 'সাধারণ খতিয়ান' },
+            icon: 'bank',
+            path: '/accounting/ledger',
+          },
+        ],
+      },
+      {
+        key: 'crm',
+        label: { en: 'CRM', bn: 'সিআরএম' },
+        items: [
+          {
+            key: 'crm.leads',
+            label: { en: 'Leads', bn: 'লিড' },
+            icon: 'agent',
+            path: '/crm/leads',
+          },
+        ],
+      },
+      {
+        key: 'rpt',
+        label: { en: 'Reports', bn: 'রিপোর্ট' },
+        items: [
+          {
+            key: 'rpt.collections',
+            label: { en: 'Collection report', bn: 'আদায় রিপোর্ট' },
+            icon: 'report',
+            path: '/reports/collections',
+          },
+        ],
+      },
+    ],
+  },
+  companies: [
+    { id: '0190f5a2-0000-7000-8000-000000000001', name: 'Nexus Developers Ltd.' },
+    { id: '0190f5a2-0000-7000-8000-000000000002', name: 'Nexus Properties Ltd.' },
+  ],
+  defaultCompanyId: '0190f5a2-0000-7000-8000-000000000001',
+};

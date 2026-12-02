@@ -64,14 +64,20 @@ apps/erp-web/
   src/app/
     layout.tsx                                    <html lang>, fonts, skip link, Providers
     providers.tsx                                 QueryClientProvider, theme, i18n, toaster
-    loading.tsx  error.tsx  not-found.tsx         translated loading / error / 404 states
+    loading.tsx  error.tsx                        translated loading / error states outside the shell (own <main>)
+    not-found.tsx                                 404 for unknown URLs, rendered inside the shell (real 404 status)
     (auth)/login/page.tsx
-    (app)/layout.tsx                              app shell (sidebar, topbar, company switcher)
+    (app)/layout.tsx                              app shell (sidebar, topbar, company switcher) → features/shell/ErpShell
+    (app)/loading.tsx  error.tsx  not-found.tsx   the same states inside the shell's <main>
+    (app)/page.tsx                                home (dashboard placeholder)
     (app)/[module]/[entity]/page.tsx              generic list (metadata)
     (app)/[module]/[entity]/[id]/page.tsx         generic form (metadata)
     (app)/real-estate/availability/page.tsx       specialized screen
   src/features/                                   app-specific feature components
-    shell/LanguageToggle.tsx  shell/ThemeToggle.tsx
+    shell/ErpShell.tsx  CompanySwitcher.tsx  NavToggle.tsx  SidebarCollapseToggle.tsx  LanguageToggle.tsx  ThemeToggle.tsx
+    shell/use-shell-data.ts   menu + companies as a TanStack query (fixture until P1-02 /auth/me, P2-11 /meta/bootstrap)
+    shell/to-sidebar-groups.tsx  Menu metadata → Sidebar groups (locale labels, DynamicIcon, active item)
+    states/                   NotFoundContent, ErrorContent, LoadingContent (shared by root and (app) pages)
     real-estate/availability/AvailabilityGrid.tsx
     real-estate/collections/CollectionEntry.tsx
   src/lib/                                        app-only helpers (no API calls), e.g. locale.ts
@@ -206,6 +212,9 @@ Generic metadata hooks (`useEntityList(entity, itemSchema, params)`, `useEntityR
 
 - **Language** is owned by `I18nProvider` (`@nexus/i18n`: dictionary loading, `nexus_locale` cookie, `<html lang>`), not by a store. **Theme** stays with next-themes (own persistence + no-flash script).
 - `persist` only for preferences and the tab's company — never tokens or PII.
+- `useSessionHydrated()` is false on the server and until the tab's company is restored: anything that shows the current company (switcher, "Current company") renders a skeleton until then, so a reload never flashes the default company.
+
+**App shell (erp-web, P0-11)**: `(app)/layout.tsx` renders `ErpShell` = `AppShell` + `Sidebar` (menu metadata via `visibleMenu` → `toSidebarGroups`; rail collapsed from `preferences.sidebarCollapsed`, drawer below 1024px from `ui.mobileNavOpen`, closed on navigation) + `Topbar` (menu button, app name, company switcher, theme, language). Only the page content inside `<main>` is keyed by company, so a company switch remounts the page but not the shell. Menu links use `prefetch={false}` (a real menu has dozens of entries; they load on click). The drawer returns focus to the button that opened it (`AppShell`).
 
 ```ts
 // packages/stores/src/ui.store.ts — the pattern every store follows

@@ -8,6 +8,7 @@ import {
   StoresProvider,
   useGridStore,
   usePreferencesStore,
+  useSessionHydrated,
   useSessionStore,
   useStoreApis,
   useUiStore,
@@ -77,6 +78,21 @@ describe('StoresProvider', () => {
     expect(screen.getByTestId('c').textContent).toBe('co-saved');
   });
 
+  it('useSessionHydrated is false on first render, true once the tab’s company is restored', () => {
+    const seen: boolean[] = [];
+    function Probe() {
+      seen.push(useSessionHydrated());
+      return null;
+    }
+    render(
+      <StoresProvider>
+        <Probe />
+      </StoresProvider>,
+    );
+    expect(seen[0]).toBe(false);
+    expect(seen.at(-1)).toBe(true);
+  });
+
   it('a selector re-renders only for its slice', () => {
     const stores = createStores();
     let renders = 0;
@@ -103,6 +119,7 @@ describe('StoresProvider', () => {
     ['useUiStore', () => useUiStore((s) => s.mobileNavOpen)],
     ['useGridStore', () => useGridStore((s) => s.selection)],
     ['useStoreApis', () => useStoreApis()],
+    ['useSessionHydrated', () => useSessionHydrated()],
   ])('%s outside the provider throws a clear error', (name, hook) => {
     function Broken() {
       hook();

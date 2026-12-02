@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppShell } from '../../src/layout/AppShell.js';
@@ -127,5 +127,35 @@ describe('AppShell', () => {
     expect(within(drawer).getByText('nav-drawer')).toBeTruthy();
     await userEvent.setup().click(within(drawer).getByRole('button', { name: 'Close' }));
     expect(onNavOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('returns focus to the button that opened the drawer when it closes', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <AppShell
+          navOpen={open}
+          onNavOpenChange={setOpen}
+          navTitle="Main navigation"
+          closeLabel="Close"
+          sidebar={(placement) => <div>nav-{placement}</div>}
+          topbar={
+            <button type="button" onClick={() => setOpen(true)}>
+              Open menu
+            </button>
+          }
+        >
+          content
+        </AppShell>
+      );
+    }
+    render(<Harness />);
+    const user = userEvent.setup();
+    const opener = screen.getByRole('button', { name: 'Open menu' });
+    await user.click(opener);
+    expect(screen.getByRole('dialog', { name: 'Main navigation' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
   });
 });
