@@ -96,6 +96,7 @@ Hard dependencies must be enabled. Optional dependencies are soft references onl
 | `reports` | `core_admin` (always on) | — |
 | `accounting` | `core_admin` | — |
 | `real_estate` | `core_admin`, `accounting` | `crm`, `payments_sslcommerz`, `inventory` (construction consumption) |
+| `group_housing` | `core_admin`, `accounting`, `real_estate` | `crm`, `payments_sslcommerz`, `inventory`, `purchase` (materials / work orders charged to tasks) |
 | `crm` | `core_admin` | `real_estate` |
 | `inventory` | `core_admin`, `accounting` | `purchase` |
 | `purchase` | `core_admin`, `accounting`, `inventory` | `bd_compliance` |
@@ -129,7 +130,7 @@ features: [{
 
 #### Studio UI
 - Tree with checkboxes, search, "expand all", price total live-updated, and a **"what will be removed"** panel (entities, menus, reports, permissions) for each deselection.
-- **Edition presets**: Starter / Standard / Enterprise, plus starter templates (Apartment Developer, Plot Developer, Rental Manager) as starting selections; then adjust per client.
+- **Edition presets**: Starter / Standard / Enterprise, plus starter templates (Apartment Developer, Plot Developer, Rental Manager, **Group Housing Developer** = `group_housing` with all features + `real_estate.apartment` + `real_estate.landowner` + `real_estate.land_acquisition`) as starting selections; then adjust per client.
 - Dependency handling: selecting a feature auto-selects what it depends on (shown); deselecting something others depend on asks to deselect dependents too, or blocks.
 - Selection is saved with the client's subscription → goes into the **signed license** (`modules`, `features`, `disabledItems`, `disabledFeatureData`) and the **config package**.
 - The **license is authoritative**. `features` is a full explicit list of **every** enabled feature (no implicit defaults). A package can never enable anything; the runtime uses license ∩ package.

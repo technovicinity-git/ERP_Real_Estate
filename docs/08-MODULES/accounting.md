@@ -3,8 +3,17 @@
 Depends on: `core_admin`. Every other module posts through this module's public service.
 
 ## 1. Features
+### 1.1 Books: company books and fund books
+Every accounting record belongs to a **book** = a company row. `kind = 'company'` is a legal entity's own books. `kind = 'fund'` is a **fund book** that holds money on behalf of others — used for a group project's **joint account** (group-housing §7):
+- It has its own chart of accounts (template **"Project Joint Account"**), fiscal year, number series, bank accounts, vouchers, ledgers and reports — the normal engine, filtered to that book.
+- It is never consolidated into the parent company's statements (it is shown separately, e.g. "Funds held for projects").
+- A voucher belongs to exactly one book. Money between books moves only as an approved **inter-book transfer**, which creates a paired voucher in each book (e.g. the company covering a cost overrun).
+- Members are party sub-ledgers in the fund book (the member ledger).
+- Access follows company access (09 §2.5): staff see a fund book only if granted its company; members never see books, only their portal ledger view.
+- Closing a group project closes its fund book (no new postings).
+
 - Chart of accounts (tree, 5 types: asset, liability, equity, income, expense; group vs ledger accounts; control accounts for AR/AP/Advance; account codes configurable length).
-- COA templates: "Real Estate BD" (seeded), "General Trading".
+- COA templates: "Real Estate BD" (seeded), "General Trading", "Project Joint Account" (fund books, §1.1).
 - Fiscal years (BD default July–June, configurable) and periods with lock.
 - Vouchers: Journal (JV), Payment (PV), Receipt (RV), Contra (CV), Debit Note, Credit Note, Opening. Multi-line, party per line, cost center / project per line, narration, attachments.
 - Multi-currency: transaction currency + base amount; exchange gain/loss on settlement.

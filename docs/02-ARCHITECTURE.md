@@ -92,6 +92,8 @@ See `03-CUSTOMIZATION-ENGINE.md`. Summary:
 - **Base metadata** comes from module manifests (code).
 - **Overlay metadata** comes from the client's config package (Studio).
 - At boot / package install, they are **merged** into the **effective metadata**, cached in Redis and memory, versioned.
+- **Member portal**: group-housing members (users of kind `member`, 09 §1.1) use a separate area of erp-web (`/portal`, own layout, no office shell, data scope `self`) — one app and one API, but members can only reach portal routes and their own records (group-housing §13).
+- **Books**: a client's company books and each group project's **joint account** are separate accounting books (company rows of kind `company` / `fund`, accounting.md §1.1) — members' money never shares a ledger with the company's.
 - erp-web fetches effective metadata (`GET /api/v1/meta/...`) and renders forms, lists, menus dynamically via `packages/ui` renderer. Specialized screens (e.g. unit availability grid, installment schedule) are coded React components that still read field metadata for labels/visibility/custom fields.
 
 ## 5. Tenancy & companies

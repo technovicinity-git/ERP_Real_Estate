@@ -111,6 +111,25 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | P5-16 | Reports & management dashboard (real-estate.md §8) | L | |
 | P5-17 | Default automations (SMS reminders) + BN/EN print templates (money receipt, allotment letter, agreement, statement, handover letter) | M | |
 
+## Phase 5b — Group Housing (`08-MODULES/group-housing.md`)
+Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **complex screen** needs an approved wireframe first (14 §14); the wireframe tasks come first.
+| ID | Task | Size | AC |
+|---|---|---|---|
+| P5b-00 | Wireframes: BOQ & budget editor, joint account dashboard, execution task board, lottery draw, replacement wizard, member portal | M | Stored in `docs/wireframes` and Approved |
+| P5b-01 | Fund books: `companies.kind/parent_company_id/project_id`, "Project Joint Account" COA template, inter-book transfer (paired vouchers), fund books excluded from company consolidation | M | A voucher belongs to one book; transfer creates both sides; consolidation excludes funds |
+| P5b-02 | Group lands, land units (reserve/sell/release), land owners; land register | M | Concurrent sell of one unit → one wins; landowner units unsellable |
+| P5b-03 | Members (register once), Groups, group-to-land assignment with unit preview, stay-or-exit decisions | M | Duplicate NID/phone blocked; stay copies to roster |
+| P5b-04 | Unit sales + payments + receipt print (company books), entry from registration | M | Receipt EN/BN; postings balance |
+| P5b-05 | Group projects (`delivery_model = group`), requirements, roster, unassigned lists; fund book auto-created | M | |
+| P5b-06 | Committees and seats from roster; registration workflow | S | Non-roster seat rejected |
+| P5b-07 | Planning: BOQ, budget reconciliation, plan versions with approval, installment derivation, tasks/milestones timeline | L | Budget = BOQ + contingency to approve; derivation sums exactly; revision changes future months only; Starts only after its wireframe is Approved |
+| P5b-08 | Funding: deposits into the fund book, monthly collection grid, member ledger, reconciliation job, runway | L | Reconciliation detects both kinds of mismatch; Starts only after its wireframe is Approved |
+| P5b-09 | Execution: task board, funding check transition, overrun policies with approval, task expenses (+ purchase/inventory charges), spend by category | L | Unfunded task can't start; each overrun policy posts correctly; Starts only after its wireframe is Approved |
+| P5b-10 | Defaults & replacement: defaulter job, replacement with settlement and fund-book effect, transfer checklist | L | Future installments move to the incoming member; Starts only after its wireframe is Approved |
+| P5b-11 | Allocation: entitlement check, verifiable lottery (commit-reveal, reproducible), allocation both ways, allotment letters, handover, project closure | L | Same seed → same result; closure blocked with balance/open handover; Starts only after its wireframe is Approved |
+| P5b-12 | Member portal (`/portal`, users of kind `member`, scope `self`, invitations, online payment) | L | A member can't reach any other member's data, incl. by direct ids; Starts only after its wireframe is Approved |
+| P5b-13 | Reports, report index, company dashboard (pipeline, collection, needs-attention), default automations and print templates | M | |
+
 ## Phase 6 — Purchase & Inventory
 | ID | Task | Size | AC |
 |---|---|---|---|
@@ -167,6 +186,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | M2 Control | P3 | Configure a client in Studio, publish, license enforced |
 | M3 Finance | P4 | Accounting usable standalone |
 | M4 Real Estate MVP | P5 | **First pilot client can go live** (with accounting) |
+| M4b Group Housing | P5b | A group-housing client runs land → Groups → project → funding → construction → lottery → closure, with members on the portal |
 | M5 Full V1 | P6–P8 | Purchase, inventory, HR/payroll, BD compliance, online payments |
 | M6 Production-ready | P9 | Protected builds, installer, updates, backups |
 

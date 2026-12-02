@@ -141,6 +141,17 @@ Grouped sections with left nav, explanation text for each setting, "changed" ind
 | **Voucher entry** | Spreadsheet-like lines, account search by code or name, auto-balance hint ("Difference: 5,000 Dr"), keyboard-only entry, templates for recurring vouchers |
 | **Approval inbox** | Grouped by type, key facts visible without opening, approve/reject inline with comment, bulk approve (when allowed), mobile-friendly |
 
+### 5.1 Group housing screens (group-housing §15)
+| Screen | Must have |
+|---|---|
+| **BOQ & budget editor** | Category tree with BOQ items, live budget summary, a reconciliation bar that turns red when budget ≠ BOQ + contingency, version diff vs the approved plan, submit for approval |
+| **Joint account dashboard** | Balance, committed, available, runway (months), this month expected vs collected, reconciliation status with drill-down to differences |
+| **Execution task board** | Kanban planned → funded → in progress → done; every card shows planned vs actual and its funding check; tasks blocked by funds are marked with the shortfall; the "Fund" action shows the check before confirming |
+| **Lottery draw** | Steps: verify entitlements = inventory → commit seed (show hash to witnesses) → draw (sequence visible) → reveal seed → result both ways (member → apartment, apartment → member) → verification report; print for the committee |
+| **Replacement wizard** | Outgoing → incoming member → settlement preview (paid, deductions, refund, dues transferred) → transfer checklist → approval |
+| **Member portal** | Phone-first, four pages (My account, My installments, My apartment, Project progress), big numbers for due/paid, receipts as PDF, no office navigation |
+| **Company dashboard** | Lifecycle pipeline across lands and projects, this month's collection, needs-attention queue with one-click actions |
+
 ## 6. Feedback & communication
 | Situation | Pattern |
 |---|---|

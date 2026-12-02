@@ -14,10 +14,11 @@ The flagship module. Depends on: `core_admin`, `accounting`, `crm` (optional), `
 | `real_estate.agents` | Agents/brokers and commissions |
 | `real_estate.rental` | Lease contracts and rent billing |
 | `real_estate.online_payment` | SSLCommerz payment links for installments |
-| `real_estate.customer_portal` | (later) customer login to see statement |
+| `real_estate.customer_portal` | Customer login to see statement — uses the same member portal area as group housing (group-housing §13): customers are users of kind `member`, data scope `self` |
 
 ## 2. Master data
 ### 2.1 Project (`re_projects`)
+`delivery_model[developer|group]` (default `developer`): `group` projects are run by the Group Housing module (`08-MODULES/group-housing.md`); everything below applies to both.
 `code, name, name_bn, type[apartment|plot|commercial|mixed], company_id, cost_center_id (auto-created), address/location (division, district, upazila, mouza), land_area_katha, land_area_decimal, approval_no (RAJUK/CDA/etc.), approval_date, storeys, basements, total_units, launch_date, expected_handover_date, status[planning|launched|under_construction|completed|handed_over|closed], project_manager_id, description, images, documents`.
 
 ### 2.2 Land (`re_land_parcels`) — flag `land_acquisition`

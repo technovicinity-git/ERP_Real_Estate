@@ -14,6 +14,12 @@
   - Audit actions written by auth: `login`, `login_failed`, `lockout`, `logout`, `password_change` (`audit_log`, append-only).
 - Password reset via email/SMS OTP (6 digits, 10 min, single use).
 - API keys for integrations: hashed, scoped, expirable.
+
+### 1.1 Member users (portal)
+- `users.kind = 'member'` (group-housing members; real-estate customers with `customer_portal`). Same login, sessions, lockout and password policy as staff.
+- Members hold only the **portal permission set** (`gh.portal.*`, data scope `self`); staff permissions can't be granted to a member user (the admin UI and the API refuse).
+- After sign-in members land in `/portal`; office routes return 403 for them. Every portal endpoint filters by the member's own `party_id`/member id **in the query** (scope `self`), never by an id from the request.
+- Invited from the member record: an e-mail/SMS link sets the first password; counted against the license's member-user limit, not named staff users.
 - SSO (Google/Microsoft) — later, as plugin.
 
 ## 2. Authorization model (fully admin-controllable RBAC)
@@ -45,7 +51,7 @@ RBAC (client admin, ERP admin panel)                     → WHO can do WHAT, on
 | Setting | Example |
 |---|---|
 | **Allow** (checkbox) | `re.booking.create` ✓ |
-| **Data scope** | `own` / `team` (my subordinates via `users.manager_user_id`) / `branch` / `project` / `company` / `all` |
+| **Data scope** | `own` / `team` (my subordinates via `users.manager_user_id`) / `branch` / `project` / `company` / `all`; `self` = records that belong to the signed-in member (portal, §1.1) |
 | **Conditions** (optional, JSONLogic) | can edit booking only while `status = draft` |
 | **Amount limit** (optional) | approve discount up to 200,000 BDT; cancel collection up to 50,000 BDT; post voucher up to 1,000,000 BDT |
 | **Time window** (optional) | allowed only 9:00–20:00, or only within N days of document date (back-date control) |
@@ -60,6 +66,7 @@ Enforced in the API (unreadable fields stripped, `FIELD_FORBIDDEN` on writes, ex
 - **User-level overrides**: grant or deny one permission directly to a user, with optional expiry (e.g. temporary access during audit).
 - **Delegation**: user delegates their approvals/roles to another user for a date range (leave cover); audited.
 - **Effective rule**: union of all role grants → explicit **deny overrides win** → widest scope among grants applies → lowest restriction on limits (highest limit) among grants → vendor-locked removed.
+- **No role switcher** (decided with the group-housing feature review): a user does not "act as" one role at a time; access is always the union above. Admins check another person's view with "view as user" (§2.6). Roles are never checked by name (AGENTS rule 12).
 
 ### 2.6 Admin UI (ERP → Admin → Access Control)
 1. **Roles list**: users count, last changed, clone, deactivate.

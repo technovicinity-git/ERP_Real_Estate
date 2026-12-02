@@ -58,6 +58,7 @@ Everything a client sees (modules, forms, fields, workflows, print templates, re
 | Customization | Only vendor team, via Master ERP Studio → signed config package |
 | Custom code | Plugin system; core is identical for every client |
 | Feature selection | Vendor selects/deselects modules → features → sub-features → items per client in Master ERP; deselected = fully absent (no tables, menus, permissions, APIs); locked by signed license |
+| Delivery models | Developer sales (`real_estate`) and group-based housing (`group_housing`: buyer Groups, joint account, committees, lottery, member portal) — licensed separately or together |
 | RBAC | Fully controlled by client admin: roles, permission matrix, data scope, amount limits, field-level access, approval rights, per-company roles, overrides, delegation, SoD rules |
 | Licensing | Yearly subscription; modules + user count; Ed25519-signed license; online check-in |
 | UI/UX | Design system + fixed screen patterns + per-screen production checklist (doc 14); WCAG 2.2 AA; usability-tested before go-live |

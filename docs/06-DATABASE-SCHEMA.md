@@ -30,11 +30,16 @@ PostgreSQL 16+. Drizzle ORM schema lives in `packages/db` (core) and `modules/*/
 ```sql
 tenants(id, code, name, status, settings jsonb)
 companies(id, tenant_id, code, name, legal_name, bin, tin, trade_license, address jsonb,
-          base_currency char(3), fiscal_year_start smallint, logo_file_id, letterhead_file_id, active)
+          base_currency char(3), fiscal_year_start smallint, logo_file_id, letterhead_file_id, active,
+          kind[company|fund] default 'company', parent_company_id null, project_id null)
+  -- kind='fund': a group project's joint account book (accounting.md §1.1); parent = the developer
+  --   company, project_id = soft ref to re_projects. The company switcher lists kind='company' only.
 branches(id, tenant_id, company_id, code, name, address jsonb, active)
 users(id, tenant_id, username, email, phone, full_name, password_hash, locale, tz,
       status[active|inactive|locked], mfa_enabled, mfa_secret_enc, last_login_at,
-      employee_id null, manager_user_id null, must_change_password)
+      employee_id null, manager_user_id null, must_change_password,
+      kind[staff|member] default 'staff', party_id null)
+  -- kind='member': group-housing member portal user (09 §1.1); party_id links to the member's party
   -- manager_user_id drives the `team` scope (09 §2.3); synced from HR when hr_payroll is enabled
 -- RBAC (see 09 §2)
 permissions_catalog(key pk, module, feature_key, entity, action, label jsonb, group_path, risk, supports_scope, supports_limit)
@@ -99,7 +104,10 @@ outbox_events(id, tenant_id, event_type, aggregate, aggregate_id, payload jsonb,
 
 -- files & docs
 files(id, tenant_id, storage[local|s3], path, original_name, mime, size, sha256, uploaded_by, created_at)
-attachments(id, tenant_id, entity, record_id, file_id, category, note)
+attachments(id, tenant_id, entity, record_id, file_id, category, note,
+            version int default 1, supersedes_id null, revision_note)
+  -- document revisions: a new version of a design/planning document supersedes the previous
+  --   attachment; history is kept and listed per record (core-admin "Documents")
 print_jobs(id, tenant_id, template_key, entity, record_id, file_id, status, created_by, created_at)
 
 -- communication

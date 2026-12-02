@@ -9,6 +9,7 @@ Primary: **real estate companies in Bangladesh**, then South Asia / Middle East.
 | Segment | Typical needs |
 |---|---|
 | Apartment developers | Projects → buildings → floors → flats, landowner (joint-venture) share, bookings, installment collection, construction costing, handover, registration |
+| Group housing developers | Buyer Groups buy units on a land, then fund their project through a joint account: members & Groups, committees, BOQ/budget planning, installments derived from the budget, construction against available funds, defaults & replacement, lottery allocation, member portal (`08-MODULES/group-housing.md`) |
 | Land / plot developers | Land acquisition (mouza, dag, khatian), plot layout, plot booking, installment, mutation & registration |
 | Commercial developers | Shops/office spaces, parking, sale + lease |
 | Property managers / rental | Lease contracts, monthly rent, service charge, utilities, maintenance tickets |
@@ -27,6 +28,9 @@ Primary: **real estate companies in Bangladesh**, then South Asia / Middle East.
 | **Project Engineer / Manager** | ERP Runtime | Construction budgets, requisitions, progress |
 | **HR Officer** | ERP Runtime | Employees, attendance, payroll |
 | **Management** | ERP Runtime | Dashboards, sales/collection/cash position |
+| **Funding / project accountant** (group housing) | ERP Runtime | Joint-account collections, member ledgers, reconciliation, task funding |
+| **Committee member** (group housing) | ERP Runtime (limited) / Member portal | Approve plan revisions, replacements, overrun cover; witness the lottery |
+| **Group member** (group housing) | Member portal (inside erp-web) | Own units, installments, payments, apartment, project progress |
 
 ## 4. Product components
 1. **Master ERP (Control Plane)** — vendor-hosted. Client registry, module catalog, Studio (customization), package builder, license server, release/update server, instance monitoring, billing of subscriptions.
@@ -62,6 +66,7 @@ Not configurable without code (≈10–20%): new integrations, complex calculati
 | Core/Admin | ✅ | Users, roles, companies, branches, settings, audit |
 | Accounting | ✅ | COA, vouchers, GL, AP/AR, bank, cost centers (projects), statements |
 | Real Estate | ✅ | Projects, land, inventory of units, booking, sales, installments, collections, landowner, handover, registration, commissions, rental (basic) |
+| Group Housing | ✅ | Group lands & land units, members & Groups, unit sales, group projects & roster, committees, BOQ/budget/installment derivation, joint account (fund books), execution with funding check, defaults & replacement, lottery allocation & closure, member portal (`08-MODULES/group-housing.md`) |
 | CRM | ✅ (light) | Leads, follow-ups, site visits — real estate sales need it |
 | Purchase | ✅ | Requisition, PO, GRN, supplier bills |
 | Inventory | ✅ | Construction materials per site/warehouse, issues to projects |

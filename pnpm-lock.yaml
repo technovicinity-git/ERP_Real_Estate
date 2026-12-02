@@ -365,6 +365,8 @@ importers:
 
   modules/crm: {}
 
+  modules/group-housing: {}
+
   modules/hr-payroll: {}
 
   modules/inventory: {}

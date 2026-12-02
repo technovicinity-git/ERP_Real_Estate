@@ -178,6 +178,33 @@ POST /real-estate/sales/:id/handover
 GET  /real-estate/sales/:id/statement
 POST /real-estate/payment-links                      SSLCommerz link for dues
 
+# Group housing (08-MODULES/group-housing.md)
+POST /group-housing/land-units/:id/reserve|release   concurrency-safe (like holds)
+POST /group-housing/unit-sales                       {landId, unitIds, memberId|newMember, price} (Idempotency-Key)
+POST /group-housing/unit-sales/:id/payments          receipt in company books (Idempotency-Key)
+POST /group-housing/groups/:id/members               assign members + units (preview: GET …/unit-preview)
+POST /group-housing/groups/:id/decisions             {decision: stay|exit, trigger}
+POST /group-housing/projects                         {landIds, groupIds, requirements} → creates fund book
+POST /group-housing/projects/:id/plan-versions/:v/submit|approve
+POST /group-housing/projects/:id/installment-plans/derive   {method, tenureMonths, startMonth} (preview with ?dryRun=1)
+POST /group-housing/deposits                         member installment into the fund book (Idempotency-Key)
+GET  /group-housing/projects/:id/joint-account       balance, committed, available, runway, reconciliation
+POST /group-housing/projects/:id/reconcile           run the funding reconciliation checks
+POST /group-housing/tasks/:id/fund                   funding check + transition (422 BUSINESS_RULE rule=insufficient_funds)
+POST /group-housing/tasks/:id/overrun-cover          {policy, amount} → approval
+POST /group-housing/replacements                     {outgoingRosterId, incomingMemberId} → settlement preview
+POST /group-housing/lottery-draws                    prepare (entitlement check) → commit seed hash
+POST /group-housing/lottery-draws/:id/draw|reveal    draw in sequence; reveal seed; GET …/verify re-runs it
+POST /group-housing/projects/:id/close               closure checklist + final reconciliation
+
+# Member portal (scope self — only the signed-in member's records; 09 §1.1)
+GET  /portal/me                                      account, units, Groups, payment position
+GET  /portal/installments                            schedule, paid vs due, ledger
+GET  /portal/receipts/:id/pdf
+GET  /portal/apartment                               allocation + handover steps
+GET  /portal/projects/:id/progress                   milestones, tasks by state, now/next
+POST /portal/payment-links                           online payment of own dues (if payments_sslcommerz)
+
 # Accounting
 POST /accounting/vouchers/:id/post
 POST /accounting/vouchers/:id/reverse

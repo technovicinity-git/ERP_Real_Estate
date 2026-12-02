@@ -62,7 +62,7 @@ packages/
   i18n/               Translation loader + en/bn base dictionaries
 modules/
   core-admin/ accounting/ inventory/ purchase/ sales/ hr-payroll/
-  real-estate/ crm/ reports/ bd-compliance/ payments-sslcommerz/
+  real-estate/ group-housing/ crm/ reports/ bd-compliance/ payments-sslcommerz/
 plugins/              Client-specific plugins (separate private build)
 docs/                 This documentation
 ```
