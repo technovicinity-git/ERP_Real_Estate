@@ -28,12 +28,11 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-  toast,
 } from '@nexus/ui';
 import Link from 'next/link';
 import { useId, useMemo, useState } from 'react';
 
-import { ErrorAlert, HistoryList, QueryState, useLabel } from '../common';
+import { announceWrite, ErrorAlert, HistoryList, QueryState, useLabel } from '../common';
 import {
   changeCount,
   filterCatalog,
@@ -45,6 +44,7 @@ import { SodWarnings } from '../users/UserRolesTab';
 import { FieldAccessGrid } from './FieldAccessGrid';
 import { MONEY_INPUT, PermissionMatrix } from './PermissionMatrix';
 import { ResourcesPanel } from './ResourcesPanel';
+import { RoleActions } from './RoleActions';
 
 type Tab = 'permissions' | 'resources' | 'fields' | 'users' | 'history';
 
@@ -119,7 +119,8 @@ function Editor({
     save.mutate(toGrants(state), {
       onSuccess: (res) => {
         setWarnings(res.warnings);
-        toast.success(t('admin.saved'));
+        // Held for a second admin: nothing changed — back to what is saved.
+        if (announceWrite(res, t)) setState(saved);
       },
     });
   };
@@ -138,6 +139,7 @@ function Editor({
           />
         }
         title={label(role.name)}
+        actions={<RoleActions role={role} />}
         status={
           <StatusBadge tone={role.active ? 'success' : 'neutral'}>
             {role.active ? t('admin.roles.active') : t('admin.roles.inactive')}
@@ -184,6 +186,7 @@ function Editor({
               onChange={setState}
               readOnly={readOnly}
               invalidLimits={invalidLimits}
+              fieldEntities={catalog.fieldEntities}
             />
           ) : (
             <p className="text-sm text-muted-foreground">{t('admin.roles.noMatch')}</p>

@@ -1,10 +1,11 @@
 # Access Control · Users, roles, permission matrix, separation of duties
 
-**Status:** Draft · **Gates:** P1-04b · **Sources:** docs/09 §2.6–2.7, docs/14 §4.1–4.6, docs/08-MODULES/core-admin.md
+**Status:** Draft · **Gates:** P1-04b, P1-04c · **Sources:** docs/09 §2.6–2.7, docs/14 §4.1–4.6, docs/08-MODULES/core-admin.md
 
 > Built together with P1-04b (decision of 2026-12-03: wireframe and code reviewed together). Approve
-> or request changes in the P1-04b review; P1-04c (view-as, compare, import/export, delegation and
-> data-assignment screens, time-window/condition editors, second-admin approval) extends these screens.
+> or request changes in the P1-04b review. P1-04c (view-as, compare, import/export, delegation and
+> data-assignment screens, branch access, time-window/condition editors, second-admin approval)
+> extends these screens — §9, reviewed with the P1-04c code.
 
 ## 1. Purpose & context
 
@@ -101,7 +102,8 @@ The save bar spans the screen width at the bottom.
 - Roles: key `^[a-z][a-z0-9_]{1,63}$` (fixed after creation), EN/BN names. Clone copies permissions and
   field access. Delete only when nobody holds it. Super Admin can't be edited, cloned or deleted.
 - Matrix: one scope per row (portal rows fixed to `self`, scope-less keys `all`); limits only on
-  limit-capable keys, money with 2 decimals; conditions/time windows kept as-is (edited in P1-04c).
+  limit-capable keys, money with 2 decimals; time windows and conditions per grant in the Restrictions
+  dialog (P1-04c, §9).
 - Separation of duties: on save of a role, on giving a role, on an allow override — block → refused
   (422 `sod_conflict`), warn → saved with warnings.
 - Guards: the last active Super Admin can't lose the role or be deactivated; nobody removes their own
@@ -125,5 +127,64 @@ The save bar spans the screen width at the bottom.
 
 ## 8. Open questions
 
-1. Should "Give a role" also offer a branch limit per company now, or wait for branch access in P1-04c?
-2. Should high-risk ticks ask for a confirmation in the matrix before the second-admin approval of P1-04c exists?
+1. ~~Should "Give a role" also offer a branch limit per company?~~ Answered in P1-04c: branches are
+   chosen per company on the Companies tab (one source: `user_company_access.branch_ids`), not per role.
+2. ~~Should high-risk ticks ask for a confirmation in the matrix?~~ Answered in P1-04c: no extra
+   confirmation; with second-admin approval on, the save is held and says "Sent for approval".
+3. Self-service delegation ("I'm on leave, my approvals go to Rafi") from the user's own profile —
+   which phase?
+
+## 9. P1-04c additions
+
+```
+User header:   Salma Begum  [Active]            [View as this user]
+               ┌ View as Salma Begum? ─────────────────────────────────────┐
+               │ You will see exactly what they see … read-only, audited.  │
+               │ (refused: "This user has access you don't have:" + keys)  │
+               │                                  [Cancel] [View as this user] │
+               └───────────────────────────────────────────────────────────┘
+Every page while viewing (sticky, warning tone):
+ ⚠ Viewing as Salma Begum. Read-only: nothing can be changed. 24 min left.     [Stop viewing]
+
+Role editor header:  [Compare] [Export JSON] [Export Excel]
+Matrix row:   users │ ☑ ☐ ☐ … │ Other │ Scope [This company ▾] │ Restrictions [read · restricted] [update]
+  Restrictions: View users ───────────────────────────────────────────────
+   Time window   ☑ Only during these hours  From [09:00] To [18:00]
+                 Days ☐Sun ☐Mon … ☑Fri      Back-dating limit (days) [  ]
+   Conditions    ⓘ saved now, take effect when the rules engine is enabled
+                 Which rules must hold [All ▾]
+                 [status      ] [equal to ▾] [draft      ] [Remove]
+                 [Add a rule]                               [Cancel] [Apply]
+
+Roles list:  [Compare] [Import role] [New role]
+  Import a role:  Role file [choose .json/.xlsx]  →  "Role assigner: 4 permissions, 0 field rules."
+                  ⚠ left out: hr.payroll.run — not in this ERP
+                  What to do [Replace the permissions of "Role assigner" ▾ | Create a new role]
+                  Changes (2)  core.user.read  Own → This company …       [Choose another file] [Import]
+Compare roles:   First role [▾]  Second role [▾]   "3 differences"  ☑ Differences only
+                 Permission │ Role A │ Role B   (differences tinted + "(different)" for screen readers)
+
+User tabs: … Overrides · Assignments · Delegation · Effective permissions · History
+  Companies:   Company │ Access ☑ │ Default ◉ │ Branches ☑ All branches / ☑ Dhaka office ☐ Chattogram
+  Assignments: Projects — "Available when the module is installed." (or list + search + Assign/Remove)
+  Delegation:  From │ To │ What │ Dates │ Status │ [Revoke]   +  "Delegate Salma's work" form
+               (To, What: approvals only / all work of the roles, roles subset, from–until, reason)
+
+Admin → Access approvals
+  ☑ High-risk grants need a second administrator   (2 people can approve …)
+  Show [Waiting ▾]
+  ┌ Role permissions: Role assigner ─────────────────────────── [Waiting] ┐
+  │ Asked by System Administrator · 5 min ago                              │
+  │ core.role.delete  Not granted → This company  [High risk]              │
+  │ [Approve] [Reject]        (own request: "another administrator must decide" + [Withdraw]) │
+  └────────────────────────────────────────────────────────────────────────┘
+```
+
+- **States**: loading skeletons, empty ("Nothing is waiting for approval", "No delegations."), errors
+  inline with plain words (self-approval, change already pending, too few approvers, module missing,
+  out of date); a held save toasts "Sent for approval" and leaves the role as it was.
+- **Keyboard**: every control reachable in order; Restrictions open with Enter; dialogs trap focus and
+  return it. **Phone**: approvals and compare stack; tables scroll inside their card.
+- **Acceptance (E2E)**: view as Salma → only her menus, masked e-mails, writes refused, Stop, audit
+  start/stop; export a role as JSON, import it as a new role → identical; tick a high-risk key with
+  approval on → held; a second admin approves → applied.

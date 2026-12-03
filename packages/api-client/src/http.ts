@@ -18,6 +18,10 @@ export interface RequestOptions<S extends z.ZodType | undefined = undefined> {
   /** Query parameters. Objects (e.g. `filter`) are sent as JSON (07 §3); arrays repeat. */
   query?: Record<string, QueryValue>;
   body?: unknown;
+  /** A file sent as-is, with its own type as Content-Type (uploads). Instead of `body`. */
+  file?: Blob;
+  /** `blob`: the body is returned as a Blob (downloads), not parsed as JSON. */
+  responseType?: 'json' | 'blob';
   /** Response schema: the parsed, typed body is returned; a mismatch throws INTERNAL. */
   schema?: S;
   /** For money-posting actions (07 §1). One key per user action. */
@@ -142,6 +146,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
       ...opts.headers,
     };
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (opts.file) headers['Content-Type'] = opts.file.type || 'application/octet-stream';
     if (MUTATING.has(method)) {
       const csrf = getCsrf();
       if (csrf) headers[CSRF_HEADER] = csrf;
@@ -159,6 +164,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
         credentials: 'include',
         signal,
         ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+        ...(opts.file ? { body: opts.file } : {}),
       });
     } catch (cause) {
       // The caller cancelled (TanStack Query unmount/refetch): let that abort propagate.
@@ -168,6 +174,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
 
     if (!response.ok) throw await toApiError(response);
     if (response.status === 204) return undefined;
+    if (opts.responseType === 'blob') return response.blob();
 
     const body: unknown = await response.json().catch(() => undefined);
     if (!opts.schema) return body;

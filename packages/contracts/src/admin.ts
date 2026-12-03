@@ -1,15 +1,21 @@
-// Access Control & user administration API shapes (docs/07 §4.6, 09 §2.6–2.7, P1-04b).
+// Access Control & user administration API shapes (docs/07 §4.6, 09 §2.6–2.7, P1-04b/c).
 import { z } from 'zod';
 
 import { MoneyString } from './money.js';
 import { PageQuery, paginated } from './pagination.js';
-import { DataScopeSchema, FieldAccessLevelSchema } from './rbac.js';
+import {
+  DataScopeSchema,
+  FieldAccessLevelSchema,
+  GrantConditionSchema,
+  TimeWindowSchema,
+} from './rbac.js';
 
 export const LabelSchema = z.object({ en: z.string().min(1), bn: z.string().optional() });
 export type Label = z.infer<typeof LabelSchema>;
 
 const Uuid = z.uuid();
 const IsoDateTime = z.iso.datetime({ offset: true });
+const IsoDate = z.iso.date();
 
 // ------------------------------------------------------------------ catalog
 
@@ -99,9 +105,9 @@ export const RoleGrantSchema = z.object({
   key: z.string().min(3),
   scope: DataScopeSchema,
   amountLimit: MoneyString.nullable().optional(),
-  /** Conditions / time windows are edited in P1-04c; kept as-is when present. */
-  conditions: z.unknown().optional(),
-  timeWindow: z.unknown().optional(),
+  /** JSONLogic subset (09 §2.3); fails closed until the rules engine (P2-02) evaluates it. */
+  conditions: GrantConditionSchema.nullable().optional(),
+  timeWindow: TimeWindowSchema.nullable().optional(),
 });
 export type RoleGrant = z.infer<typeof RoleGrantSchema>;
 
@@ -142,10 +148,22 @@ export const SodWarningSchema = z.object({
 });
 export type SodWarning = z.infer<typeof SodWarningSchema>;
 
-/** Answer of RBAC writes: the change is saved; `warnings` lists SoD rules in warn mode. */
+/** A change held for a second administrator's approval (09 §2.7), answered with HTTP 202. */
+export const PendingChangeRefSchema = z.object({
+  id: Uuid,
+  /** The high-risk permissions the change would give. */
+  highRiskKeys: z.array(z.string()),
+});
+export type PendingChangeRef = z.infer<typeof PendingChangeRefSchema>;
+
+/**
+ * Answer of RBAC writes: the change is saved (`warnings` lists SoD rules in warn mode), or —
+ * with `pending` and HTTP 202 — it waits for a second administrator and nothing changed yet.
+ */
 export const RbacWriteResponseSchema = z.object({
   id: Uuid.optional(),
   warnings: z.array(SodWarningSchema),
+  pending: PendingChangeRefSchema.optional(),
 });
 export type RbacWriteResponse = z.infer<typeof RbacWriteResponseSchema>;
 
@@ -225,7 +243,14 @@ export const AdminUserDetailSchema = AdminUserRowSchema.extend({
   mustChangePassword: z.boolean(),
   lockedUntil: IsoDateTime.nullable(),
   createdAt: IsoDateTime,
-  companies: z.array(z.object({ companyId: Uuid, isDefault: z.boolean() })),
+  companies: z.array(
+    z.object({
+      companyId: Uuid,
+      isDefault: z.boolean(),
+      /** Branches the user works in there; null = all branches. */
+      branchIds: z.array(Uuid).nullable(),
+    }),
+  ),
   /** The administrator is looking at themselves (self-protection rules apply). */
   isSelf: z.boolean(),
   /** Access the caller has to each user field: what they may see and edit. */
@@ -244,7 +269,16 @@ export type UpdateUserRequest = z.infer<typeof UpdateUserRequestSchema>;
 
 export const SetUserCompaniesRequestSchema = z
   .object({
-    companies: z.array(z.object({ companyId: Uuid, isDefault: z.boolean() })).min(1),
+    companies: z
+      .array(
+        z.object({
+          companyId: Uuid,
+          isDefault: z.boolean(),
+          /** null or absent = all branches of the company. */
+          branchIds: z.array(Uuid).min(1).max(500).nullable().optional(),
+        }),
+      )
+      .min(1),
   })
   .refine((v) => v.companies.filter((c) => c.isDefault).length === 1, {
     path: ['companies'],
@@ -373,7 +407,281 @@ export type UpdateSodRuleRequest = z.infer<typeof UpdateSodRuleRequestSchema>;
 
 // ---------------------------------------------------------------- companies
 
+export const AdminBranchSchema = z.object({ id: Uuid, code: z.string(), name: z.string() });
+export type AdminBranch = z.infer<typeof AdminBranchSchema>;
+
 export const AdminCompaniesResponseSchema = z.object({
-  items: z.array(z.object({ id: Uuid, code: z.string(), name: z.string() })),
+  items: z.array(
+    z.object({
+      id: Uuid,
+      code: z.string(),
+      name: z.string(),
+      branches: z.array(AdminBranchSchema),
+    }),
+  ),
 });
 export type AdminCompaniesResponse = z.infer<typeof AdminCompaniesResponseSchema>;
+
+// ---------------------------------------------------------------- view as
+
+export const StartViewAsRequestSchema = z.object({ userId: Uuid });
+export type StartViewAsRequest = z.infer<typeof StartViewAsRequestSchema>;
+
+const PersonSchema = z.object({ id: Uuid, username: z.string(), fullName: z.string() });
+
+/** "View as user" (09 §2.6 #8): a read-only simulation of another user's access, audited. */
+export const ViewAsStateSchema = z.object({
+  /** The user being viewed as — `/auth/me` and every answer are theirs. */
+  user: PersonSchema,
+  /** The administrator who is looking. */
+  by: PersonSchema,
+  startedAt: IsoDateTime,
+  expiresAt: IsoDateTime,
+});
+export type ViewAsState = z.infer<typeof ViewAsStateSchema>;
+
+// ------------------------------------------------------------ role compare / transfer
+
+/** A grant in short: what the approval queue and the import preview show. */
+export const GrantBriefSchema = z.object({
+  scope: DataScopeSchema,
+  amountLimit: MoneyString.nullable(),
+  /** Has conditions or a time window. */
+  restricted: z.boolean(),
+});
+export type GrantBrief = z.infer<typeof GrantBriefSchema>;
+
+/** One permission that a change adds (before null), removes (after null) or alters. */
+export const KeyChangeSchema = z.object({
+  key: z.string(),
+  before: GrantBriefSchema.nullable(),
+  after: GrantBriefSchema.nullable(),
+});
+export type KeyChange = z.infer<typeof KeyChangeSchema>;
+
+export const FieldChangeSchema = z.object({
+  entity: z.string(),
+  field: z.string(),
+  before: FieldAccessLevelSchema.nullable(),
+  after: FieldAccessLevelSchema.nullable(),
+});
+export type FieldChange = z.infer<typeof FieldChangeSchema>;
+
+export const ROLE_EXPORT_FORMAT = 'nexus.role';
+
+/** A role as exported to a file and imported back (09 §2.6 #9). */
+export const RoleExportSchema = z.object({
+  format: z.literal(ROLE_EXPORT_FORMAT),
+  version: z.literal(1),
+  exportedAt: IsoDateTime,
+  role: z.object({
+    key: RoleKeySchema,
+    name: LabelSchema,
+    description: z.string().max(500).nullable(),
+  }),
+  grants: z.array(RoleGrantSchema).max(5000),
+  fieldAccess: z.array(FieldRuleSchema).max(5000),
+});
+export type RoleExport = z.infer<typeof RoleExportSchema>;
+
+export const ROLE_EXPORT_FORMATS = ['json', 'xlsx'] as const;
+export const RoleExportQuerySchema = z.object({
+  format: z.enum(ROLE_EXPORT_FORMATS).default('json'),
+});
+
+/** Why an imported permission was left out. */
+export const DroppedKeySchema = z.object({
+  key: z.string(),
+  reason: z.enum(['unknown', 'vendor_locked', 'invalid']),
+  message: z.string(),
+});
+export type DroppedKey = z.infer<typeof DroppedKeySchema>;
+
+export const ImportPreviewResponseSchema = z.object({
+  /** The file as read (dropped keys removed), to send back with the import. */
+  file: RoleExportSchema,
+  /** The role with the same key, if there is one. */
+  existing: z
+    .object({ id: Uuid, key: z.string(), name: LabelSchema, isSystem: z.boolean() })
+    .nullable(),
+  /** Compared with `existing`; with no existing role, everything is added. */
+  changes: z.array(KeyChangeSchema),
+  fieldChanges: z.array(FieldChangeSchema),
+  dropped: z.array(DroppedKeySchema),
+});
+export type ImportPreviewResponse = z.infer<typeof ImportPreviewResponseSchema>;
+
+export const ImportRoleRequestSchema = z
+  .object({
+    file: RoleExportSchema,
+    /** `create` a new role (under `key`/`name` if given), or `replace` the role with the file's key. */
+    mode: z.enum(['create', 'replace']),
+    key: RoleKeySchema.optional(),
+    name: LabelSchema.optional(),
+  })
+  .refine((v) => v.mode === 'create' || (v.key === undefined && v.name === undefined), {
+    path: ['key'],
+    message: 'A replaced role keeps its key and name',
+  });
+export type ImportRoleRequest = z.infer<typeof ImportRoleRequestSchema>;
+
+// ------------------------------------------------------- second-admin approval
+
+export const RBAC_CHANGE_KINDS = [
+  'role_permissions',
+  'role_import',
+  'role_assignment',
+  'override',
+  'delegation',
+  'setting',
+] as const;
+export type RbacChangeKind = (typeof RBAC_CHANGE_KINDS)[number];
+
+export const RBAC_CHANGE_STATUSES = [
+  'pending',
+  'applied',
+  'rejected',
+  'cancelled',
+  'stale',
+] as const;
+export type RbacChangeStatus = (typeof RBAC_CHANGE_STATUSES)[number];
+
+/** A high-risk access change and its approval (09 §2.7, `rbac_change_log`). */
+export const RbacChangeSchema = z.object({
+  id: Uuid,
+  kind: z.enum(RBAC_CHANGE_KINDS),
+  status: z.enum(RBAC_CHANGE_STATUSES),
+  requestedBy: z.object({ id: Uuid, fullName: z.string() }),
+  requestedAt: IsoDateTime,
+  decidedBy: z.object({ id: Uuid, fullName: z.string() }).nullable(),
+  decidedAt: IsoDateTime.nullable(),
+  note: z.string().nullable(),
+  role: z.object({ id: Uuid, key: z.string(), name: LabelSchema }).nullable(),
+  user: z.object({ id: Uuid, fullName: z.string() }).nullable(),
+  company: z.object({ id: Uuid, name: z.string() }).nullable(),
+  highRiskKeys: z.array(z.string()),
+  /** What the change does to permissions (empty for a setting change). */
+  changes: z.array(KeyChangeSchema),
+  /** For `setting`: the value asked for. */
+  setting: z.object({ highRiskApproval: z.boolean() }).nullable(),
+  /** The caller asked for it (they can cancel it, not decide it). */
+  mine: z.boolean(),
+});
+export type RbacChange = z.infer<typeof RbacChangeSchema>;
+
+export const RbacChangesQuerySchema = z.object({
+  status: z.enum(RBAC_CHANGE_STATUSES).optional(),
+});
+export type RbacChangesQuery = z.infer<typeof RbacChangesQuerySchema>;
+
+export const RbacChangesResponseSchema = z.object({ items: z.array(RbacChangeSchema) });
+export type RbacChangesResponse = z.infer<typeof RbacChangesResponseSchema>;
+
+export const ApproveChangeRequestSchema = z.object({
+  note: z.string().trim().max(500).optional(),
+});
+export type ApproveChangeRequest = z.infer<typeof ApproveChangeRequestSchema>;
+
+export const RejectChangeRequestSchema = z.object({ note: z.string().trim().min(1).max(500) });
+export type RejectChangeRequest = z.infer<typeof RejectChangeRequestSchema>;
+
+export const RbacSettingsSchema = z.object({
+  /** High-risk grants wait for a second administrator (09 §2.7). */
+  highRiskApproval: z.boolean(),
+  /** Active users who may approve (`core.rbac.approve`); at least 2 to turn approval on. */
+  approvers: z.number().int().min(0),
+});
+export type RbacSettings = z.infer<typeof RbacSettingsSchema>;
+
+export const UpdateRbacSettingsRequestSchema = z.object({ highRiskApproval: z.boolean() });
+export type UpdateRbacSettingsRequest = z.infer<typeof UpdateRbacSettingsRequestSchema>;
+
+// --------------------------------------------------------------- delegation
+
+export const DELEGATION_KIND_VALUES = ['approvals', 'roles'] as const;
+export const DELEGATION_STATUSES = ['upcoming', 'active', 'ended', 'revoked'] as const;
+
+/** A user passes their approvals or roles to another for a date range (09 §2.5). */
+export const DelegationSchema = z.object({
+  id: Uuid,
+  fromUser: z.object({ id: Uuid, fullName: z.string() }),
+  toUser: z.object({ id: Uuid, fullName: z.string() }),
+  kind: z.enum(DELEGATION_KIND_VALUES),
+  /** Only these roles; null = all of the delegator's roles. */
+  roles: z.array(z.object({ id: Uuid, key: z.string(), name: LabelSchema })).nullable(),
+  startsOn: IsoDate,
+  endsOn: IsoDate,
+  reason: z.string(),
+  status: z.enum(DELEGATION_STATUSES),
+  revokedAt: IsoDateTime.nullable(),
+});
+export type Delegation = z.infer<typeof DelegationSchema>;
+
+export const DelegationsResponseSchema = z.object({ items: z.array(DelegationSchema) });
+export type DelegationsResponse = z.infer<typeof DelegationsResponseSchema>;
+
+export const CreateDelegationRequestSchema = z
+  .object({
+    fromUserId: Uuid,
+    toUserId: Uuid,
+    kind: z.enum(DELEGATION_KIND_VALUES),
+    roleIds: z.array(Uuid).min(1).max(100).nullable(),
+    startsOn: IsoDate,
+    endsOn: IsoDate,
+    reason: z.string().trim().min(1).max(500),
+  })
+  .refine((v) => v.fromUserId !== v.toUserId, {
+    path: ['toUserId'],
+    message: 'Choose another person',
+  })
+  .refine((v) => v.endsOn >= v.startsOn, {
+    path: ['endsOn'],
+    message: 'The end is before the start',
+  });
+export type CreateDelegationRequest = z.infer<typeof CreateDelegationRequestSchema>;
+
+// ---------------------------------------------------------- data assignments
+
+export const DATA_ASSIGNMENT_KIND_VALUES = ['project', 'warehouse', 'department'] as const;
+export const DataAssignmentKindSchema = z.enum(DATA_ASSIGNMENT_KIND_VALUES);
+export type DataAssignmentKind = z.infer<typeof DataAssignmentKindSchema>;
+
+/** Which kinds can be assigned: a kind needs the module that owns its records. */
+export const AssignmentKindsResponseSchema = z.object({
+  items: z.array(z.object({ kind: DataAssignmentKindSchema, available: z.boolean() })),
+});
+export type AssignmentKindsResponse = z.infer<typeof AssignmentKindsResponseSchema>;
+
+export const AssignmentTargetsQuerySchema = z.object({
+  kind: DataAssignmentKindSchema,
+  q: z.string().trim().max(100).optional(),
+});
+export type AssignmentTargetsQuery = z.infer<typeof AssignmentTargetsQuerySchema>;
+
+export const AssignmentTargetSchema = z.object({
+  id: Uuid,
+  code: z.string().nullable(),
+  name: z.string(),
+});
+export type AssignmentTarget = z.infer<typeof AssignmentTargetSchema>;
+
+export const AssignmentTargetsResponseSchema = z.object({ items: z.array(AssignmentTargetSchema) });
+export type AssignmentTargetsResponse = z.infer<typeof AssignmentTargetsResponseSchema>;
+
+export const UserDataAssignmentsResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      kind: DataAssignmentKindSchema,
+      refId: Uuid,
+      /** null when the record can't be looked up (module not installed, record gone). */
+      target: AssignmentTargetSchema.nullable(),
+    }),
+  ),
+});
+export type UserDataAssignmentsResponse = z.infer<typeof UserDataAssignmentsResponseSchema>;
+
+export const SetDataAssignmentsRequestSchema = z.object({
+  kind: DataAssignmentKindSchema,
+  refIds: z.array(Uuid).max(500),
+});
+export type SetDataAssignmentsRequest = z.infer<typeof SetDataAssignmentsRequestSchema>;

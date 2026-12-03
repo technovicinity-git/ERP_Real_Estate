@@ -60,6 +60,16 @@ export const NOT_FOUND_LOAD = /^Failed to load resource: .*status of 404/;
 export const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 
 export async function expectNoA11yViolations(page: Page) {
+  // Let open/close animations (dialog fade/zoom) finish: half-faded text fails colour contrast.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        // Endless ones (skeleton pulse, spinners) never finish.
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();

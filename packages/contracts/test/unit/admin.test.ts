@@ -123,7 +123,7 @@ describe('users', () => {
         mustChangePassword: false,
         lockedUntil: null,
         createdAt: '2026-12-03T06:00:00.000Z',
-        companies: [{ companyId: A, isDefault: true }],
+        companies: [{ companyId: A, isDefault: true, branchIds: null }],
         isSelf: false,
         fields: {},
         version: 1,

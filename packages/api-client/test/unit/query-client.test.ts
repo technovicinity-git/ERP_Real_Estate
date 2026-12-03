@@ -115,6 +115,15 @@ describe('global error handling', () => {
     },
   );
 
+  it('403 VIEW_AS_ENDED goes to onViewAsEnded (P1-04c), not a toast', async () => {
+    countingHandler(403, 'VIEW_AS_ENDED');
+    const onUnexpectedError = vi.fn();
+    const onViewAsEnded = vi.fn();
+    await fetchX(createQueryClient({ onUnexpectedError, onViewAsEnded }));
+    expect(onViewAsEnded).toHaveBeenCalledOnce();
+    expect(onUnexpectedError).not.toHaveBeenCalled();
+  });
+
   it('mutation errors go through the same rules', async () => {
     server.use(
       http.post(`${API}/x`, () => HttpResponse.json(errorBody('INTERNAL', 'm'), { status: 500 })),

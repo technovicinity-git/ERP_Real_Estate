@@ -30,6 +30,7 @@ describe('loadConfig', () => {
         secretKey: KEY,
         resetCodeTtlMinutes: 10,
         mfaIssuer: 'Nexus ERP',
+        viewAsMinutes: 30,
       },
       mail: {
         host: 'localhost',

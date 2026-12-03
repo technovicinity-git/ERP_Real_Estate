@@ -33,7 +33,7 @@ import { useId, useMemo, useState } from 'react';
 import { z } from 'zod';
 
 import { Field, SelectField, useZodForm } from '../../../lib/form';
-import { ErrorAlert, QueryState, SCOPE_KEYS, useLabel } from '../common';
+import { announceWrite, ErrorAlert, QueryState, SCOPE_KEYS, useLabel } from '../common';
 import { STAFF_SCOPES } from '../matrix-model';
 import { SodWarnings } from './UserRolesTab';
 
@@ -96,7 +96,7 @@ export function UserOverridesTab({ user }: { user: AdminUserDetail }) {
         onSuccess: (res) => {
           setWarnings(res.warnings);
           form.reset(empty);
-          toast.success(t('admin.saved'));
+          announceWrite(res, t);
         },
       },
     );

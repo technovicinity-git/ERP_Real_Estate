@@ -271,3 +271,33 @@ describe('test harness', () => {
     expect(cause).toContain('"error" strategy');
   });
 });
+
+describe('files (P1-04c)', () => {
+  it('uploads a file as-is with its own Content-Type', async () => {
+    const seen: { type?: string | null; text?: string } = {};
+    server.use(
+      http.post(`${API}/upload`, async ({ request }) => {
+        seen.type = request.headers.get('content-type');
+        seen.text = await request.text();
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const file = new Blob(['{"a":1}'], { type: 'application/json' });
+    await testClient().post('/upload', { file });
+    expect(seen).toEqual({ type: 'application/json', text: '{"a":1}' });
+    const bare = new Blob(['x']);
+    await testClient().post('/upload', { file: bare });
+    expect(seen.type).toBe('application/octet-stream');
+  });
+
+  it('returns a Blob for downloads', async () => {
+    server.use(
+      http.get(
+        `${API}/file`,
+        () => new HttpResponse('hello', { headers: { 'Content-Type': 'text/plain' } }),
+      ),
+    );
+    const blob = (await testClient().get('/file', { responseType: 'blob' })) as Blob;
+    expect(await blob.text()).toBe('hello');
+  });
+});

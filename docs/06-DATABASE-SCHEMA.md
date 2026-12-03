@@ -57,16 +57,22 @@ user_permission_overrides(id, user_id, permission_key, effect[allow|deny], scope
                           reason, expires_at, created_by (granter), created_at)
 delegations(id, from_user_id, to_user_id, kind[approvals|roles], role_ids uuid[] null, starts_on, ends_on, reason, revoked_at)
 sod_rules(id, tenant_id, name jsonb, permission_a, permission_b, mode[warn|block], active)   -- pair sorted (a < b), unique per tenant
-rbac_change_log(id, actor_id, target_type[role|user], target_id, before jsonb, after jsonb, at, approved_by null)
+rbac_change_log(id, tenant_id, kind[role_permissions|role_import|role_assignment|override|delegation|setting],
+                status[pending|applied|rejected|cancelled|stale], role_id null, user_id null, company_id null,
+                payload jsonb, changes jsonb, high_risk_keys text[], base_version int null,
+                requested_by, requested_at, approved_by null, decided_at null, note null)
+                -- high-risk changes held for a second admin (09 §2.7); approved_by ≠ requested_by;
+                -- one pending change per role (partial unique index); history stays in audit_log
 
 -- features (local copy of what the signed license enables)
 feature_state(feature_key pk, enabled bool, data_mode[active|readonly|hidden], source_license_id, updated_at)
-sessions(id, user_id, token_hash, ip, user_agent, created_at, expires_at, revoked_at)
+sessions(id, user_id, token_hash, ip, user_agent, created_at, expires_at, revoked_at,
+         view_as_user_id null, view_as_started_at null, view_as_expires_at null)   -- view as user (P1-04c)
 user_recovery_codes(id, tenant_id, user_id, code_hash, created_at, used_at)          -- MFA recovery codes (P1-03)
 password_reset_codes(id, tenant_id, user_id, code_hash, expires_at, attempts, used_at, ip, created_at)  -- P1-03
 ```
 
-**Implemented so far (P0-04, P1-01–P1-04)**: `tenants`, `companies`, `branches`, `users`, `roles`, `user_roles`, `user_company_access`, `sessions`, `audit_log`, `user_recovery_codes`, `password_reset_codes`, `role_permissions`, `role_field_access`, `user_data_assignments`, `user_permission_overrides`, `delegations`, `sod_rules` (P1-04b, migration 0007) — all with RLS `tenant_isolation`. Change history is read from `audit_log` (`rbac_change`, user `create`/`update`); `rbac_change_log` (with `approved_by`) comes with the second-admin approval in P1-04c.
+**Implemented so far (P0-04, P1-01–P1-04)**: `tenants`, `companies`, `branches`, `users`, `roles`, `user_roles`, `user_company_access`, `sessions`, `audit_log`, `user_recovery_codes`, `password_reset_codes`, `role_permissions`, `role_field_access`, `user_data_assignments`, `user_permission_overrides`, `delegations`, `sod_rules` (P1-04b, migration 0007), `rbac_change_log` and the `sessions.view_as_*` columns (P1-04c, migration 0008) — all with RLS `tenant_isolation`. Change history is read from `audit_log` (`rbac_change`, user `create`/`update`, `view_as`, role `export`); `rbac_change_log` is the queue of high-risk changes waiting for a second administrator. The approval setting is `tenants.settings.rbac.highRiskApproval` (no column).
 - P1-02 adds `users.failed_login_count`, `users.locked_until`, `users.password_changed_at`.
 - `sessions` adds `csrf_token_hash`, `last_seen_at` and `revoked_reason` (logout | expired | password_change | admin | user_disabled). It is a link-style table: no `version`/`deleted_at`/`cf`.
 - `audit_log` is **append-only**: the app role has SELECT/INSERT only, and a trigger rejects UPDATE/DELETE/TRUNCATE even for owners (migration 0004). It is unpartitioned until P1-06. Its action list adds `login_failed`, `lockout`, `password_change` and `session_revoked`.

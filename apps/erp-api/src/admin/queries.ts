@@ -18,7 +18,17 @@ import type {
   UsersListQuery,
   UsersListResponse,
 } from '@nexus/contracts';
-import { AppError } from '@nexus/contracts';
+import {
+  AppError,
+  type AssignmentTarget,
+  type DataAssignmentKind,
+  DEFAULT_TIME_ZONE,
+  type Delegation,
+  type RbacChange,
+  type RbacChangeStatus,
+  toBusinessDate,
+  type UserDataAssignmentsResponse,
+} from '@nexus/contracts';
 import {
   applyFieldAccess,
   type EffectivePermissions,
@@ -34,14 +44,18 @@ import {
 } from '@nexus/core-metadata';
 import {
   auditLog,
+  branches,
   companies,
   type Database,
+  delegations,
+  rbacChangeLog,
   roleFieldAccess,
   rolePermissions,
   roles,
   sodRules,
   type Transaction,
   userCompanyAccess,
+  userDataAssignments,
   userPermissionOverrides,
   userRoles,
   users,
@@ -49,6 +63,7 @@ import {
 } from '@nexus/db';
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 
+import type { AssignmentTargetRegistry } from '../rbac/assignment-targets.js';
 import type { PermissionService } from '../rbac/permission-service.js';
 
 /** core.user fields as declared in the core_admin manifest → API property names. */
@@ -180,6 +195,10 @@ export class AdminQueries {
     return withTenant({ db: this.db, tenantId }, fn);
   }
 
+  get permissionCatalog(): PermissionCatalog {
+    return this.permissions.catalog;
+  }
+
   catalog(): AdminCatalogResponse {
     return catalogView(this.permissions.catalog, this.moduleLabels);
   }
@@ -297,14 +316,31 @@ export class AdminQueries {
     });
   }
 
+  /** Active companies with their active branches (for company and branch access). */
   async listCompanies(tenantId: string) {
-    return this.tx(tenantId, (tx) =>
-      tx
+    return this.tx(tenantId, async (tx) => {
+      const rows = await tx
         .select({ id: companies.id, code: companies.code, name: companies.name })
         .from(companies)
         .where(and(isNull(companies.deletedAt), eq(companies.active, true)))
-        .orderBy(asc(companies.name)),
-    );
+        .orderBy(asc(companies.name));
+      const branchRows = await tx
+        .select({
+          id: branches.id,
+          companyId: branches.companyId,
+          code: branches.code,
+          name: branches.name,
+        })
+        .from(branches)
+        .where(and(isNull(branches.deletedAt), eq(branches.active, true)))
+        .orderBy(asc(branches.name));
+      return rows.map((c) => ({
+        ...c,
+        branches: branchRows
+          .filter((b) => b.companyId === c.id)
+          .map(({ id, code, name }) => ({ id, code, name })),
+      }));
+    });
   }
 
   // ------------------------------------------------------------------ users
@@ -386,7 +422,11 @@ export class AdminQueries {
         .where(and(eq(users.id, userId), isNull(users.deletedAt), userScopeSql(scope)));
       if (!u) throw new AppError('NOT_FOUND', 'User not found');
       const companyRows = await tx
-        .select({ companyId: userCompanyAccess.companyId, isDefault: userCompanyAccess.isDefault })
+        .select({
+          companyId: userCompanyAccess.companyId,
+          isDefault: userCompanyAccess.isDefault,
+          branchIds: userCompanyAccess.branchIds,
+        })
         .from(userCompanyAccess)
         .where(eq(userCompanyAccess.userId, userId));
       const roleRows = await tx
@@ -545,6 +585,207 @@ export class AdminQueries {
         })
         .from(sodRules)
         .orderBy(asc(sodRules.permissionA), asc(sodRules.permissionB)),
+    );
+  }
+
+  // ------------------------------------------------------- P1-04c reads
+
+  async roleIdByKey(tenantId: string, key: string): Promise<string | null> {
+    const [row] = await this.tx(tenantId, (tx) =>
+      tx
+        .select({ id: roles.id })
+        .from(roles)
+        .where(and(eq(roles.key, key), isNull(roles.deletedAt))),
+    );
+    return row?.id ?? null;
+  }
+
+  /** The approval queue / history (09 §2.7), newest first. */
+  async changes(
+    tenantId: string,
+    callerId: string,
+    status: RbacChangeStatus | undefined,
+  ): Promise<RbacChange[]> {
+    return this.tx(tenantId, async (tx) => {
+      const rows = await tx
+        .select()
+        .from(rbacChangeLog)
+        .where(status ? eq(rbacChangeLog.status, status) : undefined)
+        .orderBy(desc(rbacChangeLog.requestedAt))
+        .limit(200);
+      const userIds = [
+        ...new Set(rows.flatMap((r) => [r.requestedBy, r.approvedBy, r.userId])),
+      ].filter((id): id is string => !!id);
+      const roleIds = [
+        ...new Set(
+          rows.flatMap((r) => [
+            r.roleId,
+            typeof r.payload.roleId === 'string' ? r.payload.roleId : null,
+          ]),
+        ),
+      ].filter((id): id is string => !!id);
+      const companyIds = [...new Set(rows.map((r) => r.companyId))].filter(
+        (id): id is string => !!id,
+      );
+      const people = userIds.length
+        ? await tx
+            .select({ id: users.id, fullName: users.fullName })
+            .from(users)
+            .where(inArray(users.id, userIds))
+        : [];
+      const roleRows = roleIds.length
+        ? await tx
+            .select({ id: roles.id, key: roles.key, name: roles.name })
+            .from(roles)
+            .where(inArray(roles.id, roleIds))
+        : [];
+      const companyRows = companyIds.length
+        ? await tx
+            .select({ id: companies.id, name: companies.name })
+            .from(companies)
+            .where(inArray(companies.id, companyIds))
+        : [];
+      const person = (id: string | null) => {
+        const p = id ? people.find((x) => x.id === id) : undefined;
+        return p ? { id: p.id, fullName: p.fullName } : null;
+      };
+      return rows.map((r): RbacChange => {
+        const roleId = r.roleId ?? (typeof r.payload.roleId === 'string' ? r.payload.roleId : null);
+        const role = roleRows.find((x) => x.id === roleId);
+        const file = r.payload.file as { role?: { key: string; name: Label } } | undefined;
+        const company = companyRows.find((c) => c.id === r.companyId);
+        return {
+          id: r.id,
+          kind: r.kind,
+          status: r.status,
+          requestedBy: person(r.requestedBy) ?? { id: r.requestedBy, fullName: '' },
+          requestedAt: iso(r.requestedAt),
+          decidedBy: person(r.approvedBy),
+          decidedAt: r.decidedAt ? iso(r.decidedAt) : null,
+          note: r.note,
+          role: role
+            ? { id: role.id, key: role.key, name: role.name }
+            : r.kind === 'role_import' && file?.role
+              ? {
+                  id: r.id,
+                  key: typeof r.payload.key === 'string' ? r.payload.key : file.role.key,
+                  name: (r.payload.name as Label | undefined) ?? file.role.name,
+                }
+              : null,
+          user: person(r.userId),
+          company: company ? { id: company.id, name: company.name } : null,
+          highRiskKeys: r.highRiskKeys,
+          changes: r.changes,
+          setting:
+            r.kind === 'setting' ? { highRiskApproval: r.payload.highRiskApproval === true } : null,
+          mine: r.requestedBy === callerId,
+        };
+      });
+    });
+  }
+
+  /** Delegations from or to a user (09 §2.5), newest first. */
+  async delegations(tenantId: string, userId: string): Promise<Delegation[]> {
+    const today = toBusinessDate(this.now(), DEFAULT_TIME_ZONE);
+    return this.tx(tenantId, async (tx) => {
+      const rows = await tx
+        .select()
+        .from(delegations)
+        .where(or(eq(delegations.fromUserId, userId), eq(delegations.toUserId, userId)))
+        .orderBy(desc(delegations.startsOn), desc(delegations.createdAt));
+      const ids = [...new Set(rows.flatMap((r) => [r.fromUserId, r.toUserId]))];
+      const people = ids.length
+        ? await tx
+            .select({ id: users.id, fullName: users.fullName })
+            .from(users)
+            .where(inArray(users.id, ids))
+        : [];
+      const roleIds = [...new Set(rows.flatMap((r) => r.roleIds ?? []))];
+      const roleRows = roleIds.length
+        ? await tx
+            .select({ id: roles.id, key: roles.key, name: roles.name })
+            .from(roles)
+            .where(inArray(roles.id, roleIds))
+        : [];
+      const person = (id: string) => ({
+        id,
+        fullName: people.find((p) => p.id === id)?.fullName ?? '',
+      });
+      return rows.map((r) => ({
+        id: r.id,
+        fromUser: person(r.fromUserId),
+        toUser: person(r.toUserId),
+        kind: r.kind,
+        roles: r.roleIds
+          ? r.roleIds.flatMap((id) => {
+              const role = roleRows.find((x) => x.id === id);
+              return role ? [{ id: role.id, key: role.key, name: role.name }] : [];
+            })
+          : null,
+        startsOn: r.startsOn,
+        endsOn: r.endsOn,
+        reason: r.reason,
+        status: r.revokedAt
+          ? 'revoked'
+          : today < r.startsOn
+            ? 'upcoming'
+            : today > r.endsOn
+              ? 'ended'
+              : 'active',
+        revokedAt: r.revokedAt ? iso(r.revokedAt) : null,
+      }));
+    });
+  }
+
+  /** A user's data assignments, each looked up through its module's provider. */
+  async dataAssignments(
+    tenantId: string,
+    userId: string,
+    targets: AssignmentTargetRegistry,
+  ): Promise<UserDataAssignmentsResponse['items']> {
+    return this.tx(tenantId, async (tx) => {
+      const rows = await tx
+        .select({ kind: userDataAssignments.kind, refId: userDataAssignments.refId })
+        .from(userDataAssignments)
+        .where(eq(userDataAssignments.userId, userId));
+      const found = new Map<string, AssignmentTarget>();
+      for (const kind of new Set(rows.map((r) => r.kind))) {
+        const provider = targets.get(kind);
+        if (!provider) continue;
+        const ids = rows.filter((r) => r.kind === kind).map((r) => r.refId);
+        for (const t of await provider.resolve(tx, ids)) found.set(`${kind}:${t.id}`, t);
+      }
+      return rows.map((r) => ({
+        kind: r.kind,
+        refId: r.refId,
+        target: found.get(`${r.kind}:${r.refId}`) ?? null,
+      }));
+    });
+  }
+
+  async assignmentTargets(
+    tenantId: string,
+    targets: AssignmentTargetRegistry,
+    kind: DataAssignmentKind,
+    q: string | undefined,
+  ): Promise<AssignmentTarget[]> {
+    const provider = targets.get(kind);
+    if (!provider) return [];
+    return this.tx(tenantId, async (tx) => (await provider.search(tx, q)).slice(0, 50));
+  }
+
+  /** Ids among `refIds` the kind's provider knows (all of them must, to be assigned). */
+  async knownTargets(
+    tenantId: string,
+    targets: AssignmentTargetRegistry,
+    kind: DataAssignmentKind,
+    refIds: string[],
+  ): Promise<Set<string> | null> {
+    const provider = targets.get(kind);
+    if (!provider) return null;
+    return this.tx(
+      tenantId,
+      async (tx) => new Set((await provider.resolve(tx, refIds)).map((t) => t.id)),
     );
   }
 }

@@ -57,6 +57,13 @@
       "when": 1796270289813,
       "tag": "0007_sod",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796288132106,
+      "tag": "0008_access_control_2",
+      "breakpoints": true
     }
   ]
 }

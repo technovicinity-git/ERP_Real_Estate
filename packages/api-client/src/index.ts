@@ -17,6 +17,8 @@ export {
   useRegenerateRecoveryCodes,
   useResetPassword,
   useStartMfaSetup,
+  useStartViewAs,
+  useStopViewAs,
   useSwitchDefaultCompany,
   useVerifyMfa,
 } from './hooks/auth/index.js';

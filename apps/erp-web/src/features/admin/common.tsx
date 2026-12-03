@@ -1,13 +1,14 @@
 'use client';
 // Shared pieces of the Access Control screens (09 §2.6, wireframe core-access-control.md).
 import { isApiError, isNetworkError, usePermissions } from '@nexus/api-client';
-import type { DataScope, HistoryEntry, Label } from '@nexus/contracts';
+import type { DataScope, HistoryEntry, Label, RbacWriteResponse } from '@nexus/contracts';
 import { resolveText } from '@nexus/core-metadata';
 import type { MessageKey, Translate } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
-import { DateText, EmptyState, ErrorState, InlineAlert, Skeleton } from '@nexus/ui';
+import { DateText, EmptyState, ErrorState, InlineAlert, Skeleton, toast } from '@nexus/ui';
 import type { ReactNode } from 'react';
 
+import { useIsClient } from '../../lib/use-is-client';
 import { AccessDeniedContent } from '../states/AccessDeniedContent';
 
 /** Shows children only with the permission; the access-denied state otherwise (14 §6). */
@@ -20,7 +21,11 @@ export function RequirePermission({
 }) {
   const { ready, has } = usePermissions();
   const { t } = useI18n();
-  if (!ready) {
+  // The page can hydrate after the shell has already loaded /auth/me (its loading boundary
+  // streams in later): render the server's skeleton until hydrated, or React reports a
+  // mismatch (#418) whenever /auth/me wins that race.
+  const hydrated = useIsClient();
+  if (!ready || !hydrated) {
     return (
       <div aria-busy="true" className="flex flex-col gap-3">
         <Skeleton className="h-8 w-64" />
@@ -30,6 +35,23 @@ export function RequirePermission({
     );
   }
   return has(permission) ? children : <AccessDeniedContent />;
+}
+
+/**
+ * After an RBAC write: "saved", or — when it came back held (202, 09 §2.7) — that it now
+ * waits for a second administrator. Returns true when it was held.
+ */
+export function announceWrite(
+  res: Pick<RbacWriteResponse, 'pending'>,
+  t: Translate,
+  saved: MessageKey = 'admin.saved',
+): boolean {
+  if (res.pending) {
+    toast.info(t('admin.approval.sent'), { id: `pending-${res.pending.id}` });
+    return true;
+  }
+  toast.success(t(saved));
+  return false;
 }
 
 /** `{ en, bn }` in the current language (Bangla falls back to English). */
@@ -70,7 +92,15 @@ export function adminErrorMessage(error: unknown, t: Translate): ReactNode {
   }
   if (codes.has('last_super_admin')) return t('admin.errors.lastSuperAdmin');
   if (codes.has('self_protection')) return t('admin.errors.selfProtection');
+  if (codes.has('self_approval')) return t('admin.errors.selfApproval');
+  if (codes.has('change_pending')) return t('admin.errors.changePending');
+  if (codes.has('too_few_approvers')) return t('admin.errors.tooFewApprovers');
+  if (codes.has('module_missing')) return t('admin.errors.moduleMissing');
   switch (error.code) {
+    case 'VIEW_AS_READ_ONLY':
+      return t('viewAs.blocked');
+    case 'VERSION_CONFLICT':
+      return t('admin.errors.stale');
     case 'DUPLICATE':
       return t('admin.errors.duplicate');
     case 'FIELD_FORBIDDEN':
@@ -142,6 +172,8 @@ const HISTORY_ENTITY_KEYS: Record<string, MessageKey> = {
   user_permission_overrides: 'admin.history.entity.overrides',
   user_data_assignments: 'admin.history.entity.assignments',
   delegation: 'admin.history.entity.delegation',
+  role_import: 'admin.history.entity.roleImport',
+  role_export: 'admin.history.entity.roleExport',
 };
 
 /** Who changed what, when (09 §2.6 #10). Before/after are shown on request. */

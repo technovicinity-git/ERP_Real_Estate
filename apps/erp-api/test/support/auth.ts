@@ -28,6 +28,7 @@ import { Readiness } from '../../src/health.js';
 import { createLogger } from '../../src/logger.js';
 import { type Mailer, MemoryMailer } from '../../src/mail/mailer.js';
 import { RbacAdminService } from '../../src/rbac/admin-service.js';
+import type { AssignmentTargetRegistry } from '../../src/rbac/assignment-targets.js';
 import { MemoryPermissionCache, type PermissionCache } from '../../src/rbac/cache.js';
 import { createCatalog, moduleLabels } from '../../src/rbac/catalog.js';
 import { PermissionService } from '../../src/rbac/permission-service.js';
@@ -47,6 +48,7 @@ export const AUTH_CONFIG: AuthConfig = {
   secretKey: Buffer.alloc(32, 7),
   resetCodeTtlMinutes: 10,
   mfaIssuer: 'Nexus ERP',
+  viewAsMinutes: 30,
 };
 
 export interface AuthWorld {
@@ -128,6 +130,7 @@ export async function buildAuthApp(
     mailer?: Mailer;
     permissionCache?: PermissionCache;
     registerRoutes?: (router: Router) => void;
+    targets?: AssignmentTargetRegistry;
   } = {},
 ): Promise<{
   app: Express;
@@ -159,6 +162,8 @@ export async function buildAuthApp(
       queries: new AdminQueries(world.app.db, permissions, moduleLabels(), () => world.clock.now),
       rbac: new RbacAdminService(world.app.db, permissions, () => world.clock.now),
       users: new UserAdminService(world.app.db, permissions, () => world.clock.now),
+      ...(options.targets ? { targets: options.targets } : {}),
+      now: () => world.clock.now,
     },
     trustProxy: 'loopback', // supertest connects from 127.0.0.1; X-Forwarded-For sets req.ip
     registerRoutes: (router) => {
@@ -253,6 +258,36 @@ export class Browser {
 
   delete(path: string): Promise<Response> {
     return this.send('delete', path);
+  }
+
+  /** POSTs a raw file body (role import, P1-04c). */
+  async upload(path: string, data: Buffer, contentType: string): Promise<Response> {
+    const csrf = this.cookies.get(CSRF_COOKIE);
+    const res = await request(this.app)
+      .post(`/api/v1${path}`)
+      .set({
+        Cookie: this.cookieHeader(),
+        'X-Forwarded-For': this.ip,
+        'Content-Type': contentType,
+        ...(csrf ? { [CSRF_HEADER]: csrf } : {}),
+      })
+      // superagent would JSON-encode a Buffer; send JSON files as their text, like a browser.
+      .send(contentType.includes('json') ? data.toString('utf8') : data);
+    return this.remember(res);
+  }
+
+  /** GETs a file; `body` is the raw bytes (Buffer). */
+  async download(path: string): Promise<Response> {
+    const res = await request(this.app)
+      .get(`/api/v1${path}`)
+      .set({ Cookie: this.cookieHeader(), 'X-Forwarded-For': this.ip })
+      .buffer(true)
+      .parse((r, done) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c: Buffer) => chunks.push(c));
+        r.on('end', () => done(null, Buffer.concat(chunks)));
+      });
+    return this.remember(res);
   }
 
   /** GET /auth/csrf then POST /auth/login — what the login page does. */

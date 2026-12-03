@@ -10,7 +10,7 @@ import {
   RoleListResponseSchema,
   UsersListResponseSchema,
 } from '@nexus/contracts';
-import { roles, sodRules, userRoles, users } from '@nexus/db';
+import { branches, roles, sodRules, userRoles, users } from '@nexus/db';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -537,8 +537,16 @@ describe('companies', () => {
   it('lists the companies for the selectors', async () => {
     const { admin } = await browsers();
     const res = await admin.get('/admin/companies');
+    const [branch] = await world.owner.db.select().from(branches);
     expect(res.body).toEqual({
-      items: [{ id: world.companyId, code: 'DEMO', name: 'Demo Developers Ltd.' }],
+      items: [
+        {
+          id: world.companyId,
+          code: 'DEMO',
+          name: 'Demo Developers Ltd.',
+          branches: [{ id: branch!.id, code: branch!.code, name: branch!.name }],
+        },
+      ],
     });
   });
 });

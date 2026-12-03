@@ -1,4 +1,4 @@
-// Access Control & user administration API (docs/07 §4.6, 09 §2.6–2.7, P1-04b). Every route
+// Access Control & user administration API (docs/07 §4.6, 09 §2.6–2.7, P1-04b/c). Every route
 // is guarded by a permission key (never a role, AGENTS rule 12); responses go through their
 // contract schemas so nothing internal leaks.
 import {
@@ -6,37 +6,64 @@ import {
   AdminCompaniesResponseSchema,
   AdminUserDetailSchema,
   AppError,
+  ApproveChangeRequestSchema,
+  AssignmentKindsResponseSchema,
+  AssignmentTargetsQuerySchema,
+  AssignmentTargetsResponseSchema,
   AssignRoleRequestSchema,
   CloneRoleRequestSchema,
+  CreateDelegationRequestSchema,
   CreateRoleRequestSchema,
   CreateSodRuleRequestSchema,
   CreateUserRequestSchema,
+  DATA_ASSIGNMENT_KIND_VALUES,
+  DelegationsResponseSchema,
   EffectivePermissionsResponseSchema,
   HistoryResponseSchema,
+  ImportPreviewResponseSchema,
+  ImportRoleRequestSchema,
   OverridesResponseSchema,
+  RbacChangesQuerySchema,
+  RbacChangesResponseSchema,
+  RbacSettingsSchema,
   RbacWriteResponseSchema,
+  RejectChangeRequestSchema,
   RoleDetailSchema,
+  RoleExportQuerySchema,
   RoleListResponseSchema,
+  SetDataAssignmentsRequestSchema,
   SetFieldAccessRequestSchema,
   SetOverrideRequestSchema,
   SetRolePermissionsRequestSchema,
   SetUserCompaniesRequestSchema,
   SodRulesResponseSchema,
+  UpdateRbacSettingsRequestSchema,
   UpdateRoleRequestSchema,
   UpdateSodRuleRequestSchema,
   UpdateUserRequestSchema,
+  UserDataAssignmentsResponseSchema,
   UserRolesResponseSchema,
   UsersListQuerySchema,
   UsersListResponseSchema,
 } from '@nexus/contracts';
-import { type Request, Router } from 'express';
+import express, { type Request, type Response, Router } from 'express';
 import { z } from 'zod';
 
 import { requestMeta } from '../auth/http.js';
 import { validated } from '../middleware/validate.js';
-import type { RbacAdminService } from '../rbac/admin-service.js';
+import type { RbacAdminService, WriteResult } from '../rbac/admin-service.js';
+import { AssignmentTargetRegistry } from '../rbac/assignment-targets.js';
 import { requirePermission } from '../rbac/http.js';
 import type { AdminQueries } from './queries.js';
+import {
+  previewImport,
+  readXlsxUpload,
+  ROLE_FILE_LIMIT_BYTES,
+  roleToExport,
+  roleToXlsx,
+  validateRoleFile,
+  XLSX_MIME,
+} from './role-transfer.js';
 import type { AdminActor, UserAdminService } from './user-admin-service.js';
 
 const IdParams = z.object({ id: z.uuid() });
@@ -48,7 +75,13 @@ const UnassignQuery = z.object({
 });
 
 /** Entities whose audit rows make up a role's / a user's change history. */
-const ROLE_HISTORY = ['role', 'role_permissions', 'role_field_access'];
+const ROLE_HISTORY = [
+  'role',
+  'role_permissions',
+  'role_field_access',
+  'role_import',
+  'role_export',
+];
 const USER_HISTORY = [
   'user',
   'user_roles',
@@ -61,7 +94,23 @@ export interface AdminRouteDeps {
   queries: AdminQueries;
   rbac: RbacAdminService;
   users: UserAdminService;
+  /** Project/warehouse/department lookups registered by modules (none until they exist). */
+  targets?: AssignmentTargetRegistry;
+  now?: () => Date;
 }
+
+/** 200 with the result, or 202 when the change waits for a second administrator. */
+function sendWrite(res: Response, result: WriteResult, status = 200): void {
+  res.status(result.pending ? 202 : status).json(
+    RbacWriteResponseSchema.parse({
+      warnings: result.warnings,
+      ...(result.id ? { id: result.id } : {}),
+      ...(result.pending ? { pending: result.pending } : {}),
+    }),
+  );
+}
+
+const ChangeParams = z.object({ id: z.uuid() });
 
 async function actorOf(req: Request): Promise<AdminActor> {
   const access = await req.ctx.access();
@@ -79,7 +128,13 @@ async function actorOf(req: Request): Promise<AdminActor> {
 
 const rbacActor = (a: AdminActor) => ({ tenantId: a.tenantId, userId: a.userId, meta: a.meta });
 
-export function adminRoutes({ queries, rbac, users }: AdminRouteDeps): Router {
+export function adminRoutes({
+  queries,
+  rbac,
+  users,
+  targets = new AssignmentTargetRegistry(),
+  now = () => new Date(),
+}: AdminRouteDeps): Router {
   const r = Router();
 
   // ---------------------------------------------------------------- catalog
@@ -170,20 +225,18 @@ export function adminRoutes({ queries, rbac, users }: AdminRouteDeps): Router {
       { params: IdParams, body: SetRolePermissionsRequestSchema },
       async ({ params, body }, _ctx, req, res) => {
         const a = await actorOf(req);
-        const warnings = await rbac.setRolePermissions(
+        const result = await rbac.setRolePermissions(
           rbacActor(a),
           params.id,
           body.grants.map((g) => ({
             key: g.key,
             scope: g.scope,
             amountLimit: g.amountLimit ?? null,
-            ...(g.conditions !== undefined ? { conditions: g.conditions } : {}),
-            ...(g.timeWindow !== undefined
-              ? { timeWindow: g.timeWindow as Record<string, unknown> | null }
-              : {}),
+            conditions: g.conditions ?? null,
+            timeWindow: g.timeWindow ?? null,
           })),
         );
-        res.json(RbacWriteResponseSchema.parse({ warnings }));
+        sendWrite(res, result);
       },
     ),
   );
@@ -325,13 +378,7 @@ export function adminRoutes({ queries, rbac, users }: AdminRouteDeps): Router {
       { params: IdParams, body: AssignRoleRequestSchema },
       async ({ params, body }, _ctx, req, res) => {
         const a = await actorOf(req);
-        const warnings = await rbac.assignRole(
-          rbacActor(a),
-          params.id,
-          body.roleId,
-          body.companyId,
-        );
-        res.json(RbacWriteResponseSchema.parse({ warnings }));
+        sendWrite(res, await rbac.assignRole(rbacActor(a), params.id, body.roleId, body.companyId));
       },
     ),
   );
@@ -373,7 +420,7 @@ export function adminRoutes({ queries, rbac, users }: AdminRouteDeps): Router {
       { params: UserKeyParams, body: SetOverrideRequestSchema },
       async ({ params, body }, _ctx, req, res) => {
         const a = await actorOf(req);
-        const warnings = await rbac.setOverride(rbacActor(a), params.id, {
+        const result = await rbac.setOverride(rbacActor(a), params.id, {
           key: params.key,
           effect: body.effect,
           ...(body.scope ? { scope: body.scope } : {}),
@@ -381,7 +428,7 @@ export function adminRoutes({ queries, rbac, users }: AdminRouteDeps): Router {
           reason: body.reason,
           expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
         });
-        res.json(RbacWriteResponseSchema.parse({ warnings }));
+        sendWrite(res, result);
       },
     ),
   );
@@ -454,6 +501,234 @@ export function adminRoutes({ queries, rbac, users }: AdminRouteDeps): Router {
       await rbac.deleteSodRule(rbacActor(a), params.id);
       res.status(204).end();
     }),
+  );
+
+  // ------------------------------------------------- export / import (P1-04c)
+  r.get(
+    '/admin/roles/:id/export',
+    requirePermission('core.role.export'),
+    validated(
+      { params: IdParams, query: RoleExportQuerySchema },
+      async ({ params, query }, _ctx, req, res) => {
+        const a = await actorOf(req);
+        const role = await queries.roleDetail(a.tenantId, params.id);
+        if (role.isSuperAdmin) {
+          throw new AppError('INVALID_STATE', 'Super Admin can’t be exported; it has everything');
+        }
+        const file = roleToExport(role, now());
+        await users.auditExport(a, role.id, { format: query.format, key: role.key });
+        const name = `role-${role.key}.${query.format}`;
+        res.set('Content-Disposition', `attachment; filename="${name}"`);
+        if (query.format === 'xlsx') {
+          res.type(XLSX_MIME).send(await roleToXlsx(file));
+        } else {
+          res.type('application/json').send(JSON.stringify(file, null, 2));
+        }
+      },
+    ),
+  );
+
+  r.post(
+    '/admin/roles/import/preview',
+    requirePermission('core.role.import'),
+    express.raw({ type: XLSX_MIME, limit: ROLE_FILE_LIMIT_BYTES }),
+    async (req, res) => {
+      const a = await actorOf(req);
+      let raw: unknown;
+      if (req.is(XLSX_MIME)) raw = await readXlsxUpload(req.body);
+      else if (req.is('application/json')) raw = req.body;
+      else {
+        throw new AppError('VALIDATION_FAILED', 'Upload a .json or .xlsx role file', {
+          details: [{ path: 'file', code: 'invalid_file', message: 'Unsupported file type' }],
+        });
+      }
+      const file = validateRoleFile(raw);
+      const existingId = await queries.roleIdByKey(a.tenantId, file.role.key);
+      const existing = existingId ? await queries.roleDetail(a.tenantId, existingId) : null;
+      res.json(
+        ImportPreviewResponseSchema.parse(previewImport(file, queries.permissionCatalog, existing)),
+      );
+    },
+  );
+
+  r.post(
+    '/admin/roles/import',
+    requirePermission('core.role.import'),
+    validated({ body: ImportRoleRequestSchema }, async ({ body }, _ctx, req, res) => {
+      const a = await actorOf(req);
+      const result = await rbac.importRole(rbacActor(a), {
+        file: body.file,
+        mode: body.mode,
+        ...(body.key ? { key: body.key } : {}),
+        ...(body.name ? { name: body.name } : {}),
+      });
+      sendWrite(res, result, body.mode === 'create' ? 201 : 200);
+    }),
+  );
+
+  // ------------------------------------------------ approvals (P1-04c)
+  r.get(
+    '/admin/rbac/changes',
+    requirePermission('core.role.read'),
+    validated({ query: RbacChangesQuerySchema }, async ({ query }, _ctx, req, res) => {
+      const a = await actorOf(req);
+      res.json(
+        RbacChangesResponseSchema.parse({
+          items: await queries.changes(a.tenantId, a.userId, query.status),
+        }),
+      );
+    }),
+  );
+
+  r.post(
+    '/admin/rbac/changes/:id/approve',
+    requirePermission('core.rbac.approve'),
+    validated(
+      { params: ChangeParams, body: ApproveChangeRequestSchema },
+      async ({ params, body }, _ctx, req, res) => {
+        const a = await actorOf(req);
+        sendWrite(res, await rbac.approveChange(rbacActor(a), params.id, body.note || null));
+      },
+    ),
+  );
+
+  r.post(
+    '/admin/rbac/changes/:id/reject',
+    requirePermission('core.rbac.approve'),
+    validated(
+      { params: ChangeParams, body: RejectChangeRequestSchema },
+      async ({ params, body }, _ctx, req, res) => {
+        const a = await actorOf(req);
+        await rbac.rejectChange(rbacActor(a), params.id, body.note);
+        res.status(204).end();
+      },
+    ),
+  );
+
+  r.post(
+    '/admin/rbac/changes/:id/cancel',
+    requirePermission('core.role.read'),
+    validated({ params: ChangeParams }, async ({ params }, _ctx, req, res) => {
+      const a = await actorOf(req);
+      await rbac.cancelChange(rbacActor(a), params.id);
+      res.status(204).end();
+    }),
+  );
+
+  r.get('/admin/rbac/settings', requirePermission('core.role.read'), async (req, res) => {
+    const a = await actorOf(req);
+    res.json(RbacSettingsSchema.parse(await rbac.approvalSettings(a.tenantId)));
+  });
+
+  r.put(
+    '/admin/rbac/settings',
+    requirePermission('core.settings.update'),
+    validated({ body: UpdateRbacSettingsRequestSchema }, async ({ body }, _ctx, req, res) => {
+      const a = await actorOf(req);
+      sendWrite(res, await rbac.setHighRiskApproval(rbacActor(a), body.highRiskApproval));
+    }),
+  );
+
+  // ------------------------------------------------ delegation (P1-04c)
+  r.get(
+    '/admin/users/:id/delegations',
+    requirePermission('core.role.read'),
+    validated({ params: IdParams }, async ({ params }, _ctx, req, res) => {
+      const a = await actorOf(req);
+      res.json(
+        DelegationsResponseSchema.parse({
+          items: await queries.delegations(a.tenantId, params.id),
+        }),
+      );
+    }),
+  );
+
+  r.post(
+    '/admin/delegations',
+    requirePermission('core.rbac.delegate'),
+    validated({ body: CreateDelegationRequestSchema }, async ({ body }, _ctx, req, res) => {
+      const a = await actorOf(req);
+      sendWrite(res, await rbac.createDelegation(rbacActor(a), body), 201);
+    }),
+  );
+
+  r.delete(
+    '/admin/delegations/:id',
+    requirePermission('core.rbac.delegate'),
+    validated({ params: IdParams }, async ({ params }, _ctx, req, res) => {
+      const a = await actorOf(req);
+      await rbac.revokeDelegation(rbacActor(a), params.id);
+      res.status(204).end();
+    }),
+  );
+
+  // ------------------------------------------------ data assignments (P1-04c)
+  r.get('/admin/data-assignments/kinds', requirePermission('core.role.read'), (_req, res) => {
+    res.json(
+      AssignmentKindsResponseSchema.parse({
+        items: DATA_ASSIGNMENT_KIND_VALUES.map((kind) => ({
+          kind,
+          available: targets.get(kind) !== undefined,
+        })),
+      }),
+    );
+  });
+
+  r.get(
+    '/admin/data-assignments/targets',
+    requirePermission('core.role.assign'),
+    validated({ query: AssignmentTargetsQuerySchema }, async ({ query }, _ctx, req, res) => {
+      const a = await actorOf(req);
+      res.json(
+        AssignmentTargetsResponseSchema.parse({
+          items: await queries.assignmentTargets(a.tenantId, targets, query.kind, query.q),
+        }),
+      );
+    }),
+  );
+
+  r.get(
+    '/admin/users/:id/data-assignments',
+    requirePermission('core.role.read'),
+    validated({ params: IdParams }, async ({ params }, _ctx, req, res) => {
+      const a = await actorOf(req);
+      res.json(
+        UserDataAssignmentsResponseSchema.parse({
+          items: await queries.dataAssignments(a.tenantId, params.id, targets),
+        }),
+      );
+    }),
+  );
+
+  r.put(
+    '/admin/users/:id/data-assignments',
+    requirePermission('core.role.assign'),
+    validated(
+      { params: IdParams, body: SetDataAssignmentsRequestSchema },
+      async ({ params, body }, _ctx, req, res) => {
+        const a = await actorOf(req);
+        // Every id must be a record the kind's module knows; without the module, the
+        // assignments of that kind can only be removed.
+        const current = (await queries.dataAssignments(a.tenantId, params.id, targets))
+          .filter((x) => x.kind === body.kind)
+          .map((x) => x.refId);
+        const known = await queries.knownTargets(a.tenantId, targets, body.kind, body.refIds);
+        const unknown = body.refIds.filter((id) =>
+          known ? !known.has(id) && !current.includes(id) : !current.includes(id),
+        );
+        if (unknown.length) {
+          throw new AppError('VALIDATION_FAILED', 'Unknown record to assign', {
+            details: unknown.map((id) => ({
+              path: 'refIds',
+              code: known ? 'unknown' : 'module_missing',
+              message: id,
+            })),
+          });
+        }
+        await rbac.setDataAssignments(rbacActor(a), params.id, body.kind, body.refIds);
+        res.status(204).end();
+      },
+    ),
   );
 
   return r;

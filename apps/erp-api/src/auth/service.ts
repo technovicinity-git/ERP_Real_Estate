@@ -78,7 +78,20 @@ export interface AuthSession {
   /** `mfa`: password accepted, second factor due (only verify/logout allowed). */
   stage: SessionStage;
   mustChangePassword: boolean;
+  /** While viewing as another user: their companies the administrator also has. */
   companies: CompanyAccess[];
+  /** Set while the session views as another user (read-only, 09 §2.6 #8, P1-04c). */
+  viewAs: ViewAsSession | null;
+}
+
+/** The user a session is viewing as, and the administrator behind it. */
+export interface ViewAsSession {
+  userId: string;
+  username: string;
+  fullName: string;
+  startedAt: Date;
+  expiresAt: Date;
+  by: { userId: string; username: string; fullName: string };
 }
 
 /** Result of the password step: signed in, or the second factor is due (P1-03). */
@@ -355,7 +368,7 @@ export class AuthService {
   // --------------------------------------------------------- authenticate
 
   /** Session for a cookie token, or UNAUTHENTICATED / SESSION_EXPIRED. */
-  async authenticate(token: string): Promise<AuthSession> {
+  async authenticate(token: string, meta?: RequestMeta): Promise<AuthSession> {
     type Outcome = { kind: 'ok'; session: AuthSession } | { kind: 'unknown' } | { kind: 'expired' };
     const outcome = await this.inTenant<Outcome>(async (tx, tenantId) => {
       const now = this.now();
@@ -368,7 +381,11 @@ export class AuthService {
           expiresAt: sessions.expiresAt,
           revokedAt: sessions.revokedAt,
           stage: sessions.stage,
+          viewAsUserId: sessions.viewAsUserId,
+          viewAsStartedAt: sessions.viewAsStartedAt,
+          viewAsExpiresAt: sessions.viewAsExpiresAt,
           username: users.username,
+          fullName: users.fullName,
           status: users.status,
           deletedAt: users.deletedAt,
           mustChangePassword: users.mustChangePassword,
@@ -397,21 +414,78 @@ export class AuthService {
       if (now.getTime() - row.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS) {
         await tx.update(sessions).set({ lastSeenAt: now }).where(eq(sessions.id, row.sessionId));
       }
-      const access = await tx
-        .select({
-          companyId: userCompanyAccess.companyId,
-          branchIds: userCompanyAccess.branchIds,
-          isDefault: userCompanyAccess.isDefault,
-        })
-        .from(userCompanyAccess)
-        .innerJoin(companies, eq(companies.id, userCompanyAccess.companyId))
-        .where(
-          and(
-            eq(userCompanyAccess.userId, row.userId),
-            eq(companies.active, true),
-            isNull(companies.deletedAt),
-          ),
-        );
+      const companiesOf = (userId: string) =>
+        tx
+          .select({
+            companyId: userCompanyAccess.companyId,
+            branchIds: userCompanyAccess.branchIds,
+            isDefault: userCompanyAccess.isDefault,
+          })
+          .from(userCompanyAccess)
+          .innerJoin(companies, eq(companies.id, userCompanyAccess.companyId))
+          .where(
+            and(
+              eq(userCompanyAccess.userId, userId),
+              eq(companies.active, true),
+              isNull(companies.deletedAt),
+            ),
+          );
+      const access = await companiesOf(row.userId);
+
+      // View as user (P1-04c): an expired or no longer possible view-as ends here, audited.
+      let viewAs: ViewAsSession | null = null;
+      let viewAsCompanies: CompanyAccess[] = [];
+      if (row.viewAsUserId && row.viewAsStartedAt && row.viewAsExpiresAt) {
+        const [target] = await tx
+          .select({
+            id: users.id,
+            username: users.username,
+            fullName: users.fullName,
+            status: users.status,
+            deletedAt: users.deletedAt,
+          })
+          .from(users)
+          .where(eq(users.id, row.viewAsUserId));
+        const mine = new Set(access.map((a) => a.companyId));
+        viewAsCompanies = target
+          ? (await companiesOf(target.id)).filter((c) => mine.has(c.companyId))
+          : [];
+        const reason =
+          now.getTime() >= row.viewAsExpiresAt.getTime()
+            ? 'expired'
+            : !target || target.deletedAt || target.status !== 'active'
+              ? 'user_unavailable'
+              : viewAsCompanies.length === 0
+                ? 'no_shared_company'
+                : null;
+        if (reason || !target) {
+          await tx
+            .update(sessions)
+            .set({ viewAsUserId: null, viewAsStartedAt: null, viewAsExpiresAt: null })
+            .where(eq(sessions.id, row.sessionId));
+          await tx.insert(auditLog).values({
+            tenantId,
+            userId: row.userId,
+            action: 'view_as',
+            entity: 'user',
+            recordId: row.viewAsUserId,
+            after: { event: 'ended', reason },
+            ip: meta?.ip ?? null,
+            userAgent: meta?.userAgent?.slice(0, 512) ?? null,
+            requestId: meta?.requestId ?? null,
+            at: now,
+          });
+        } else {
+          viewAs = {
+            userId: target.id,
+            username: target.username,
+            fullName: target.fullName,
+            startedAt: row.viewAsStartedAt,
+            expiresAt: row.viewAsExpiresAt,
+            by: { userId: row.userId, username: row.username, fullName: row.fullName },
+          };
+        }
+      }
       return {
         kind: 'ok',
         session: {
@@ -423,7 +497,8 @@ export class AuthService {
           expiresAt: row.expiresAt,
           stage: row.stage,
           mustChangePassword: row.mustChangePassword,
-          companies: access,
+          companies: viewAs ? viewAsCompanies : access,
+          viewAs,
         },
       };
     });
@@ -449,20 +524,17 @@ export class AuthService {
   // -------------------------------------------------------------------- me
 
   async me(session: AuthSession): Promise<MeResponse> {
+    // While viewing as someone, everything — user, roles, companies — is theirs (P1-04c).
+    const userId = session.viewAs?.userId ?? session.userId;
+    const allowed = new Set(session.companies.map((c) => c.companyId));
     return this.inTenant(async (tx) => {
-      const [user] = await tx.select(userColumns).from(users).where(eq(users.id, session.userId));
+      const [user] = await tx.select(userColumns).from(users).where(eq(users.id, userId));
       if (!user) throw new AppError('UNAUTHENTICATED', 'Sign in to continue');
       const assigned = await tx
         .selectDistinct({ key: roles.key, name: roles.name, isSuperAdmin: roles.isSuperAdmin })
         .from(userRoles)
         .innerJoin(roles, eq(roles.id, userRoles.roleId))
-        .where(
-          and(
-            eq(userRoles.userId, session.userId),
-            eq(roles.active, true),
-            isNull(roles.deletedAt),
-          ),
-        );
+        .where(and(eq(userRoles.userId, userId), eq(roles.active, true), isNull(roles.deletedAt)));
       const companyRows = await tx
         .select({
           id: companies.id,
@@ -475,26 +547,29 @@ export class AuthService {
         .innerJoin(companies, eq(companies.id, userCompanyAccess.companyId))
         .where(
           and(
-            eq(userCompanyAccess.userId, session.userId),
+            eq(userCompanyAccess.userId, userId),
             eq(companies.active, true),
             isNull(companies.deletedAt),
           ),
         )
         .orderBy(companies.name);
-      const defaultCompany = companyRows.find((c) => c.isDefault) ?? companyRows[0] ?? null;
+      // The session's companies: while viewing as, only those the administrator shares.
+      const visible = companyRows.filter((c) => allowed.has(c.id));
+      const defaultCompany = visible.find((c) => c.isDefault) ?? visible[0] ?? null;
       const [codes] = user.mfaEnabled
         ? await tx
             .select({ n: count() })
             .from(userRecoveryCodes)
-            .where(
-              and(eq(userRecoveryCodes.userId, session.userId), isNull(userRecoveryCodes.usedAt)),
-            )
+            .where(and(eq(userRecoveryCodes.userId, userId), isNull(userRecoveryCodes.usedAt)))
         : [{ n: 0 }];
       return {
-        user: toAuthUser(user),
+        // Viewing as someone who must change their password must not send the admin there.
+        user: session.viewAs
+          ? { ...toAuthUser(user), mustChangePassword: false }
+          : toAuthUser(user),
         isSuperAdmin: assigned.some((r) => r.isSuperAdmin),
         roles: assigned.map(({ key, name }) => ({ key, name })),
-        companies: companyRows,
+        companies: visible,
         defaultCompanyId: defaultCompany?.id ?? null,
         // Filled by the /auth/me route from the request's permissions (company-dependent).
         permissions: [],
@@ -503,6 +578,22 @@ export class AuthService {
           expiresAt: session.expiresAt.toISOString(),
           idleTimeoutMinutes: this.config.idleTimeoutMinutes,
         },
+        viewAs: session.viewAs
+          ? {
+              user: {
+                id: session.viewAs.userId,
+                username: session.viewAs.username,
+                fullName: session.viewAs.fullName,
+              },
+              by: {
+                id: session.viewAs.by.userId,
+                username: session.viewAs.by.username,
+                fullName: session.viewAs.by.fullName,
+              },
+              startedAt: session.viewAs.startedAt.toISOString(),
+              expiresAt: session.viewAs.expiresAt.toISOString(),
+            }
+          : null,
       };
     });
   }

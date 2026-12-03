@@ -20,6 +20,12 @@ export const manifest = defineModule({
       'create',
       'update',
       'delete',
+      'export',
+      {
+        action: 'import',
+        label: { en: 'Import roles from a file', bn: 'ফাইল থেকে রোল ইমপোর্ট' },
+        risk: 'high',
+      },
       {
         action: 'assign',
         label: { en: 'Assign roles to users', bn: 'ব্যবহারকারীকে রোল দেওয়া' },
@@ -35,7 +41,20 @@ export const manifest = defineModule({
       {
         action: 'view_as',
         label: { en: 'View as another user', bn: 'অন্য ব্যবহারকারী হিসেবে দেখা' },
-        risk: 'medium',
+        risk: 'high',
+      },
+      {
+        action: 'approve',
+        label: {
+          en: 'Approve high-risk access changes',
+          bn: 'উচ্চ-ঝুঁকির অ্যাক্সেস পরিবর্তন অনুমোদন',
+        },
+        risk: 'high',
+      },
+      {
+        action: 'delegate',
+        label: { en: 'Manage delegations', bn: 'দায়িত্ব হস্তান্তর পরিচালনা' },
+        risk: 'high',
       },
       {
         action: 'sod',
@@ -77,6 +96,7 @@ export const manifest = defineModule({
       { key: 'admin.users', label: { en: 'Users', bn: 'ব্যবহারকারী' } },
       { key: 'admin.roles', label: { en: 'Roles & permissions', bn: 'রোল ও অনুমতি' } },
       { key: 'admin.sod', label: { en: 'Separation of duties', bn: 'দায়িত্ব পৃথকীকরণ' } },
+      { key: 'admin.approvals', label: { en: 'Access approvals', bn: 'অ্যাক্সেস অনুমোদন' } },
     ]),
   ],
   entities: [

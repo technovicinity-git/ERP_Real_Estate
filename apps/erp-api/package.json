@@ -2,7 +2,7 @@
   "name": "@nexus/erp-api",
   "version": "0.0.0",
   "private": true,
-  "description": "Express \u2014 client runtime backend",
+  "description": "Express — client runtime backend",
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -27,6 +27,7 @@
     "@nexus/module-real-estate": "workspace:*",
     "@nexus/module-reports": "workspace:*",
     "drizzle-orm": "0.45.4",
+    "exceljs": "4.4.0",
     "express": "5.3.0",
     "ioredis": "6.0.0",
     "nodemailer": "10.5.0",

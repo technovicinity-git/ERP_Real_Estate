@@ -17,6 +17,7 @@ import {
 import { MfaService } from './auth/mfa.js';
 import { PasswordResetService } from './auth/password-reset.js';
 import type { AuthService } from './auth/service.js';
+import { ViewAsService } from './auth/view-as.js';
 import { ctxMiddleware } from './context.js';
 import { healthRouter, type Readiness } from './health.js';
 import type { Mailer } from './mail/mailer.js';
@@ -70,6 +71,7 @@ export function createApp(deps: AppDeps): Express {
     api.use(
       authRoutes({
         auth: service,
+        viewAs: new ViewAsService(service, permissions),
         mfa: new MfaService(service),
         passwordReset: new PasswordResetService(service),
         mailer,

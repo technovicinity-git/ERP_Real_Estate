@@ -20,4 +20,4 @@ Always installed. Provides platform screens to client super admins.
 - **User preferences**: language EN/BN, theme, saved views, dashboard default.
 
 ## Permissions
-Declared in `modules/core-admin/src/manifest.ts` (P1-04), plus the vendor-locked `system.license.view_keys` and `system.package.apply`. `core.user.*`, `core.role.read|create|update|delete|assign`, `core.rbac.override`, `core.rbac.view_as`, `core.rbac.sod`, `core.company.*`, `core.settings.*`, `core.audit.read`, `core.import.*`, `core.system.read|update`.
+Declared in `modules/core-admin/src/manifest.ts` (P1-04), plus the vendor-locked `system.license.view_keys` and `system.package.apply`. `core.user.*`, `core.role.read|create|update|delete|export|import|assign`, `core.rbac.override`, `core.rbac.view_as`, `core.rbac.sod`, `core.rbac.approve`, `core.rbac.delegate` (P1-04c), menus `menu.admin.users|roles|sod|approvals`, `core.company.*`, `core.settings.*`, `core.audit.read`, `core.import.*`, `core.system.read|update`.

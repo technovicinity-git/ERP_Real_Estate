@@ -95,6 +95,16 @@ function ApiProviders({ children }: { children: ReactNode }) {
           id: 'unexpected-error',
         });
       },
+      // View-as ended because the administrator's own access shrank (P1-04c): end it and
+      // reload as themselves.
+      onViewAsEnded: () => {
+        const { t: tr } = current.get();
+        toast.error(tr('viewAs.ended'), { id: 'view-as-ended' });
+        void http
+          .post('/auth/view-as/stop')
+          .catch(() => undefined)
+          .then(() => window.location.assign('/'));
+      },
       // No session (any more): back to sign-in, returning here afterwards (09 §1). A full
       // navigation, so nothing of the previous session stays in memory.
       onSessionExpired: (error) => {

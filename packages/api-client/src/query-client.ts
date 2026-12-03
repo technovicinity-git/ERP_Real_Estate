@@ -36,12 +36,21 @@ export interface QueryClientCallbacks {
    * to the code step (P1-03). The error tells which.
    */
   onSessionExpired?: (error: unknown) => void;
+  /**
+   * VIEW_AS_ENDED (P1-04c): the administrator's own access no longer covers the user they
+   * view as — end view-as and reload as themselves.
+   */
+  onViewAsEnded?: (error: unknown) => void;
 }
 
 export function createQueryClient(callbacks: QueryClientCallbacks = {}): QueryClient {
   const handle = (error: unknown, meta: QueryMetaOptions | undefined) => {
     if (isSessionError(error) && !meta?.public) {
       callbacks.onSessionExpired?.(error);
+      return;
+    }
+    if (isApiError(error) && error.code === 'VIEW_AS_ENDED') {
+      callbacks.onViewAsEnded?.(error);
       return;
     }
     // Validation, business-rule, conflict and permission errors are shown by the screen

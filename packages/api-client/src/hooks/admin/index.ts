@@ -1,29 +1,42 @@
-// Access Control & user administration hooks (07 §4.6, P1-04b). Components never call the
+// Access Control & user administration hooks (07 §4.6, P1-04b/c). Components never call the
 // HTTP client directly (11 §3.3). Writes refresh what they change, and /auth/me: an admin may
 // have changed their own permissions.
 import {
   AdminCatalogResponseSchema,
   AdminCompaniesResponseSchema,
   AdminUserDetailSchema,
+  AssignmentKindsResponseSchema,
+  AssignmentTargetsResponseSchema,
   type AssignRoleRequest,
   type CloneRoleRequest,
+  type CreateDelegationRequest,
   type CreateRoleRequest,
   type CreateSodRuleRequest,
   type CreateUserRequest,
+  type DataAssignmentKind,
+  DelegationsResponseSchema,
   EffectivePermissionsResponseSchema,
   type FieldRule,
   HistoryResponseSchema,
+  ImportPreviewResponseSchema,
+  type ImportRoleRequest,
   OverridesResponseSchema,
+  RbacChangesResponseSchema,
+  type RbacChangeStatus,
+  RbacSettingsSchema,
   RbacWriteResponseSchema,
   RoleDetailSchema,
+  type RoleExport,
   type RoleGrant,
   RoleListResponseSchema,
+  type SetDataAssignmentsRequest,
   type SetOverrideRequest,
   type SetUserCompaniesRequest,
   SodRulesResponseSchema,
   type UpdateRoleRequest,
   type UpdateSodRuleRequest,
   type UpdateUserRequest,
+  UserDataAssignmentsResponseSchema,
   UserRolesResponseSchema,
   type UsersListQuery,
   UsersListResponseSchema,
@@ -39,6 +52,10 @@ const STALE = 30_000;
 /** Write errors (validation, SoD 422, 409 guards) are shown by the screen, not as toasts. */
 const SCREEN_HANDLES = { silent: true } as const;
 
+/**
+ * A write may come back 202 with `pending` (09 §2.7): it waits for a second administrator
+ * and nothing changed yet. Screens check `result.pending` to say so.
+ */
 function useRefresh() {
   const queryClient = useQueryClient();
   return (...keys: (readonly unknown[])[]) =>
@@ -153,7 +170,8 @@ export function useSetRolePermissions(id: string) {
         schema: RbacWriteResponseSchema,
       }),
     meta: SCREEN_HANDLES,
-    onSuccess: () => refresh(adminKeys.role(id), adminKeys.roles(), adminKeys.users()),
+    onSuccess: () =>
+      refresh(adminKeys.role(id), adminKeys.roles(), adminKeys.users(), adminKeys.changes()),
   });
 }
 
@@ -276,7 +294,8 @@ export function useAssignRole(userId: string) {
     mutationFn: (body: AssignRoleRequest) =>
       http.post(`/admin/users/${userId}/roles`, { body, schema: RbacWriteResponseSchema }),
     meta: SCREEN_HANDLES,
-    onSuccess: () => refresh(adminKeys.user(userId), adminKeys.roles(), adminKeys.users()),
+    onSuccess: () =>
+      refresh(adminKeys.user(userId), adminKeys.roles(), adminKeys.users(), adminKeys.changes()),
   });
 }
 
@@ -313,7 +332,7 @@ export function useSetOverride(userId: string) {
         schema: RbacWriteResponseSchema,
       }),
     meta: SCREEN_HANDLES,
-    onSuccess: () => refresh(adminKeys.user(userId)),
+    onSuccess: () => refresh(adminKeys.user(userId), adminKeys.changes()),
   });
 }
 
@@ -383,5 +402,202 @@ export function useDeleteSodRule() {
     mutationFn: (id: string) => http.delete(`/admin/sod-rules/${id}`),
     meta: SCREEN_HANDLES,
     onSuccess: () => refresh(adminKeys.sod()),
+  });
+}
+
+// ------------------------------------------------------ export / import (P1-04c)
+
+/** Downloads a role file; resolves with the Blob and a file name. */
+export function useExportRole() {
+  const http = useHttp();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      key,
+      format,
+    }: {
+      id: string;
+      key: string;
+      format: 'json' | 'xlsx';
+    }) => {
+      const blob = (await http.get(`/admin/roles/${id}/export`, {
+        query: { format },
+        responseType: 'blob',
+      })) as Blob;
+      return { blob, fileName: `role-${key}.${format}` };
+    },
+  });
+}
+
+export function useImportPreview() {
+  const http = useHttp();
+  return useMutation({
+    mutationFn: (file: File) =>
+      http.post('/admin/roles/import/preview', {
+        file,
+        schema: ImportPreviewResponseSchema,
+      }),
+    meta: SCREEN_HANDLES,
+  });
+}
+
+export function useImportRole() {
+  const http = useHttp();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (body: ImportRoleRequest) =>
+      http.post('/admin/roles/import', { body, schema: RbacWriteResponseSchema }),
+    meta: SCREEN_HANDLES,
+    onSuccess: () => refresh(adminKeys.roles(), adminKeys.changes(), adminKeys.users()),
+  });
+}
+
+/** The two role files of a comparison are just role details: see `useRole`. */
+export type { RoleExport };
+
+// ------------------------------------------------------------- approvals (P1-04c)
+
+export function useRbacChanges(status?: RbacChangeStatus) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: adminKeys.changes(status),
+    queryFn: ({ signal }) =>
+      http.get('/admin/rbac/changes', {
+        schema: RbacChangesResponseSchema,
+        signal,
+        ...(status ? { query: { status } } : {}),
+      }),
+    staleTime: STALE,
+  });
+}
+
+export function useDecideChange() {
+  const http = useHttp();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({
+      id,
+      decision,
+      note,
+    }: {
+      id: string;
+      decision: 'approve' | 'reject' | 'cancel';
+      note?: string;
+    }) =>
+      http.post(`/admin/rbac/changes/${id}/${decision}`, {
+        ...(decision === 'cancel' ? {} : { body: note ? { note } : {} }),
+      }),
+    meta: SCREEN_HANDLES,
+    onSuccess: () =>
+      refresh(adminKeys.changes(), adminKeys.roles(), adminKeys.users(), adminKeys.rbacSettings()),
+  });
+}
+
+export function useRbacSettings() {
+  const http = useHttp();
+  return useQuery({
+    queryKey: adminKeys.rbacSettings(),
+    queryFn: ({ signal }) =>
+      http.get('/admin/rbac/settings', { schema: RbacSettingsSchema, signal }),
+    staleTime: STALE,
+  });
+}
+
+export function useSetRbacSettings() {
+  const http = useHttp();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (highRiskApproval: boolean) =>
+      http.put('/admin/rbac/settings', {
+        body: { highRiskApproval },
+        schema: RbacWriteResponseSchema,
+      }),
+    meta: SCREEN_HANDLES,
+    onSuccess: () => refresh(adminKeys.rbacSettings(), adminKeys.changes()),
+  });
+}
+
+// ------------------------------------------------------------ delegation (P1-04c)
+
+export function useDelegations(userId: string, enabled = true) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: adminKeys.userDelegations(userId),
+    queryFn: ({ signal }) =>
+      http.get(`/admin/users/${userId}/delegations`, { schema: DelegationsResponseSchema, signal }),
+    enabled,
+  });
+}
+
+export function useCreateDelegation() {
+  const http = useHttp();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (body: CreateDelegationRequest) =>
+      http.post('/admin/delegations', { body, schema: RbacWriteResponseSchema }),
+    meta: SCREEN_HANDLES,
+    onSuccess: (_d, body) =>
+      refresh(adminKeys.user(body.fromUserId), adminKeys.user(body.toUserId), adminKeys.changes()),
+  });
+}
+
+export function useRevokeDelegation() {
+  const http = useHttp();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (id: string) => http.delete(`/admin/delegations/${id}`),
+    meta: SCREEN_HANDLES,
+    onSuccess: () => refresh(adminKeys.users()),
+  });
+}
+
+// ------------------------------------------------------ data assignments (P1-04c)
+
+export function useAssignmentKinds() {
+  const http = useHttp();
+  return useQuery({
+    queryKey: adminKeys.assignmentKinds(),
+    queryFn: ({ signal }) =>
+      http.get('/admin/data-assignments/kinds', { schema: AssignmentKindsResponseSchema, signal }),
+    staleTime: Infinity, // which modules are installed changes only with a new package
+  });
+}
+
+export function useAssignmentTargets(kind: DataAssignmentKind, q: string, enabled = true) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: adminKeys.assignmentTargets(kind, q),
+    queryFn: ({ signal }) =>
+      http.get('/admin/data-assignments/targets', {
+        schema: AssignmentTargetsResponseSchema,
+        signal,
+        query: { kind, ...(q ? { q } : {}) },
+      }),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useDataAssignments(userId: string, enabled = true) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: adminKeys.userAssignments(userId),
+    queryFn: ({ signal }) =>
+      http.get(`/admin/users/${userId}/data-assignments`, {
+        schema: UserDataAssignmentsResponseSchema,
+        signal,
+      }),
+    enabled,
+  });
+}
+
+export function useSetDataAssignments(userId: string) {
+  const http = useHttp();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (body: SetDataAssignmentsRequest) =>
+      http.put(`/admin/users/${userId}/data-assignments`, { body }),
+    meta: SCREEN_HANDLES,
+    onSuccess: () => refresh(adminKeys.userAssignments(userId), adminKeys.user(userId)),
   });
 }

@@ -75,6 +75,24 @@ export function useLogin() {
 }
 
 /**
+ * View as user (09 §2.6 #8, P1-04c). Starting or stopping changes whose data every screen
+ * shows, so callers leave with a full page load to `/` (no stale data of the other person);
+ * like logout, the cache isn't cleared here so nothing refetches before the navigation.
+ */
+export function useStartViewAs() {
+  const http = useHttp();
+  return useMutation({
+    mutationFn: (userId: string) => http.post('/auth/view-as', { body: { userId } }),
+    meta: { silent: true },
+  });
+}
+
+export function useStopViewAs() {
+  const http = useHttp();
+  return useMutation({ mutationFn: () => http.post('/auth/view-as/stop') });
+}
+
+/**
  * Ends the session. Callers then leave with a full page load (`location.assign('/login…')`),
  * which drops every cached query. The cache is deliberately NOT cleared here: mounted
  * queries would refetch at once, get 401 (the cookie is gone) and trigger the

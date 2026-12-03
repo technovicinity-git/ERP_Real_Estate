@@ -343,6 +343,13 @@ export const sessions = pgTable(
      * only verify the code or sign out, and lasts 5 minutes (P1-03). `full`: signed in.
      */
     stage: text('stage').$type<SessionStage>().notNull().default('full'),
+    /**
+     * "View as user" (09 §2.6 #8, P1-04c): while set and not expired, the session reads as
+     * this user (read-only); the session's own user stays the one accountable in the audit log.
+     */
+    viewAsUserId: uuid('view_as_user_id'),
+    viewAsStartedAt: timestamp('view_as_started_at', { withTimezone: true }),
+    viewAsExpiresAt: timestamp('view_as_expires_at', { withTimezone: true }),
   },
   (t) => [
     foreignKey({
@@ -355,6 +362,15 @@ export const sessions = pgTable(
       columns: [t.userId],
       foreignColumns: [users.id],
     }).onDelete('restrict'),
+    foreignKey({
+      name: 'sessions_view_as_user_id_fk',
+      columns: [t.viewAsUserId],
+      foreignColumns: [users.id],
+    }).onDelete('restrict'),
+    check(
+      'sessions_view_as_check',
+      sql`(${t.viewAsUserId} is null) = (${t.viewAsExpiresAt} is null) and ${t.viewAsUserId} is distinct from ${t.userId}`,
+    ),
     uniqueIndex('sessions_token_hash_uq').on(t.tokenHash),
     index('sessions_tenant_id_idx').on(t.tenantId),
     index('sessions_active_user_idx')

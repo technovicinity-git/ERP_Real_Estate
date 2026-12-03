@@ -4,18 +4,8 @@ import { useI18n } from '@nexus/i18n/react';
 import { MoonIcon } from '@nexus/icons';
 import { Button } from '@nexus/ui';
 import { useTheme } from 'next-themes';
-import { useSyncExternalStore } from 'react';
 
-const subscribe = () => () => undefined;
-
-/** False during SSR and hydration, true afterwards: the theme is only known in the browser. */
-function useIsClient(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  );
-}
+import { useIsClient } from '../../lib/use-is-client';
 
 export function ThemeToggle() {
   const { t } = useI18n();

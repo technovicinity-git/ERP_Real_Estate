@@ -28,6 +28,7 @@ import { toNavGroup, toSidebarGroups } from './to-sidebar-groups';
 import { useRecordRecent } from './use-record-recent';
 import { useShellData } from './use-shell-data';
 import { UserMenu } from './UserMenu';
+import { ViewAsBanner } from './ViewAsBanner';
 
 /** Recent pages shown in the sidebar (the palette shows them too). */
 const SIDEBAR_RECENT = 5;
@@ -114,6 +115,7 @@ export function ErpShell({ children }: { children: ReactNode }) {
         />
       }
     >
+      <ViewAsBanner />
       <OfflineNotice />
       <Fragment key={companyId ?? 'default'}>{children}</Fragment>
       <CommandPalette />

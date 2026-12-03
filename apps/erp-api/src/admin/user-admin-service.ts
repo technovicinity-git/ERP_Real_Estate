@@ -17,6 +17,7 @@ import {
 } from '@nexus/core-auth';
 import {
   auditLog,
+  branches,
   companies,
   type Database,
   roles,
@@ -277,6 +278,35 @@ export class UserAdminService {
           details: [{ path: 'companies', code: 'unknown', message: 'Unknown company' }],
         });
       }
+      // Branch access (09 §2.5): each listed branch must be an active branch of its company.
+      const branchIds = [...new Set(input.companies.flatMap((c) => c.branchIds ?? []))];
+      if (branchIds.length) {
+        const found = await tx
+          .select({ id: branches.id, companyId: branches.companyId })
+          .from(branches)
+          .where(
+            and(
+              inArray(branches.id, branchIds),
+              isNull(branches.deletedAt),
+              eq(branches.active, true),
+            ),
+          );
+        input.companies.forEach((c, i) => {
+          for (const b of c.branchIds ?? []) {
+            if (!found.some((f) => f.id === b && f.companyId === c.companyId)) {
+              throw new AppError('VALIDATION_FAILED', 'A branch doesn’t belong to its company', {
+                details: [
+                  {
+                    path: `companies[${i}].branchIds`,
+                    code: 'unknown',
+                    message: 'Unknown branch for this company',
+                  },
+                ],
+              });
+            }
+          }
+        });
+      }
       const before = await tx
         .select()
         .from(userCompanyAccess)
@@ -288,19 +318,48 @@ export class UserAdminService {
           userId,
           companyId: c.companyId,
           isDefault: c.isDefault,
-          // Keep branch limits of companies that stay (edited with branch access, P1-04c).
-          branchIds: before.find((b) => b.companyId === c.companyId)?.branchIds ?? null,
+          // null = all branches; not sent = keep what the company had.
+          branchIds:
+            c.branchIds !== undefined
+              ? c.branchIds
+              : (before.find((b) => b.companyId === c.companyId)?.branchIds ?? null),
           createdBy: actor.userId,
         })),
       );
       return {
         result: undefined,
         recordId: userId,
-        before: before.map((b) => ({ companyId: b.companyId, isDefault: b.isDefault })),
+        before: before.map((b) => ({
+          companyId: b.companyId,
+          isDefault: b.isDefault,
+          branchIds: b.branchIds,
+        })),
         after: input.companies,
       };
     });
     await this.permissions.invalidate(actor.tenantId);
+  }
+
+  /** Audits a download of access data (09 §6: exports are logged). */
+  async auditExport(
+    actor: AdminActor,
+    recordId: string,
+    after: Record<string, unknown>,
+  ): Promise<void> {
+    await withTenant({ db: this.db, tenantId: actor.tenantId }, async (tx) => {
+      await tx.insert(auditLog).values({
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        action: 'export',
+        entity: 'role_export',
+        recordId,
+        after,
+        ip: actor.meta.ip,
+        userAgent: actor.meta.userAgent?.slice(0, 512) ?? null,
+        requestId: actor.meta.requestId,
+        at: this.now(),
+      });
+    });
   }
 
   private async assertNotLastSuperAdmin(tx: Transaction, userId: string): Promise<void> {

@@ -33,7 +33,7 @@ import { useState } from 'react';
 import { z } from 'zod';
 
 import { SelectField, useZodForm } from '../../../lib/form';
-import { ErrorAlert, QueryState, useLabel } from '../common';
+import { announceWrite, ErrorAlert, QueryState, useLabel } from '../common';
 
 const ALL = 'all';
 
@@ -83,7 +83,7 @@ export function UserRolesTab({ user }: { user: AdminUserDetail }) {
         onSuccess: (res) => {
           setWarnings(res.warnings);
           form.reset({ roleId: '', companyId });
-          toast.success(t('admin.user.roleAssigned'));
+          announceWrite(res, t, 'admin.user.roleAssigned');
         },
       },
     );

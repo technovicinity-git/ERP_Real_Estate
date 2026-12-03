@@ -27,6 +27,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { ErrorAlert, QueryState, useLabel } from '../common';
+import { ImportRoleDialog } from './ImportRoleDialog';
 import { RoleFormDialog } from './RoleFormDialog';
 
 export function RolesList() {
@@ -36,6 +37,8 @@ export function RolesList() {
   const canCreate = useCan('core.role.create');
   const canUpdate = useCan('core.role.update');
   const canDelete = useCan('core.role.delete');
+  const canImport = useCan('core.role.import');
+  const [importing, setImporting] = useState(false);
   const update = useUpdateRole();
   const remove = useDeleteRole();
   const [form, setForm] = useState<
@@ -51,6 +54,18 @@ export function RolesList() {
       <PageHeader
         title={t('admin.roles.title')}
         description={t('admin.roles.description')}
+        actions={
+          <>
+            <Button variant="outline" asChild>
+              <Link href="/admin/roles/compare">{t('admin.compare.action')}</Link>
+            </Button>
+            {canImport ? (
+              <Button variant="outline" onClick={() => setImporting(true)}>
+                {t('admin.import.action')}
+              </Button>
+            ) : null}
+          </>
+        }
         primaryAction={
           canCreate ? (
             <Button onClick={() => setForm({ mode: 'create' })}>{t('admin.roles.new')}</Button>
@@ -196,6 +211,7 @@ export function RolesList() {
           })
         }
       />
+      <ImportRoleDialog open={importing} onOpenChange={setImporting} />
     </div>
   );
 }

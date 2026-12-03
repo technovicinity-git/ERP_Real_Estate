@@ -237,6 +237,17 @@ export class MockApi {
       }
 
       // ------------------------------------------------------ password reset (P1-03)
+      case 'POST /auth/view-as': {
+        const { userId } = request.postDataJSON() as { userId: string };
+        const result = this.admin.startViewAs(userId);
+        if (result.status !== 204) return this.json(route, result.status, result.body);
+        this.me = this.admin.meFor(userId);
+        return route.fulfill({ status: 204 });
+      }
+      case 'POST /auth/view-as/stop':
+        this.admin.stopViewAs();
+        this.me = this.admin.meFor(this.admin.currentUserId);
+        return route.fulfill({ status: 204 });
       case 'POST /auth/password/forgot':
         return route.fulfill({ status: 202 });
       case 'POST /auth/password/reset': {

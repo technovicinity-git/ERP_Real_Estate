@@ -125,6 +125,12 @@ export const SHELL_FIXTURE: ShellData = {
             icon: 'lock',
             path: '/admin/sod',
           },
+          {
+            key: 'admin.approvals',
+            label: { en: 'Access approvals', bn: 'অ্যাক্সেস অনুমোদন' },
+            icon: 'approval',
+            path: '/admin/approvals',
+          },
         ],
       },
       {

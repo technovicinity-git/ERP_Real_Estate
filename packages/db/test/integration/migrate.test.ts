@@ -19,6 +19,7 @@ const CORE_TABLES = [
   'companies',
   'delegations',
   'password_reset_codes',
+  'rbac_change_log',
   'role_field_access',
   'role_permissions',
   'roles',

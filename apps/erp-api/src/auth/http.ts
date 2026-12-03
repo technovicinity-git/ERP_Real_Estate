@@ -19,6 +19,7 @@ import {
   RegenerateRecoveryCodesRequestSchema,
   ResetPasswordRequestSchema,
   SESSION_COOKIE,
+  StartViewAsRequestSchema,
   SwitchCompanyRequestSchema,
 } from '@nexus/contracts';
 import { hashToken, newToken, permissionKeys, safeEqual } from '@nexus/core-auth';
@@ -26,6 +27,7 @@ import { type Request, type RequestHandler, type Response, Router } from 'expres
 
 import type { Mailer } from '../mail/mailer.js';
 import { validated } from '../middleware/validate.js';
+import { requirePermission } from '../rbac/http.js';
 import {
   clearAuthCookies,
   readCookie,
@@ -42,6 +44,7 @@ import {
   type IssuedSession,
   type RequestMeta,
 } from './service.js';
+import type { ViewAsService } from './view-as.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -71,6 +74,8 @@ const PASSWORD_CHANGE_ALLOWED = new Set([
   'POST /auth/password/change',
 ]);
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+/** The only writes allowed while viewing as another user (read-only, P1-04c). */
+const VIEW_AS_ALLOWED = new Set(['POST /auth/view-as/stop', 'POST /auth/logout']);
 
 const routeKey = (req: Request) => `${req.method} ${req.path}`;
 
@@ -93,7 +98,7 @@ export function authenticate(auth: AuthService): RequestHandler {
     if (!token) throw new AppError('UNAUTHENTICATED', 'Sign in to continue');
     let session: AuthSession;
     try {
-      session = await auth.authenticate(token);
+      session = await auth.authenticate(token, requestMeta(req));
     } catch (error) {
       clearAuthCookies(res, auth.config.cookieSecure);
       throw error;
@@ -105,9 +110,27 @@ export function authenticate(auth: AuthService): RequestHandler {
 
     const ctx = req.ctx;
     ctx.tenantId = session.tenantId;
-    ctx.user = { id: session.userId, username: session.username };
     ctx.sessionId = session.sessionId;
-    ctx.log = ctx.log.child({ tenantId: session.tenantId, userId: session.userId });
+    if (session.viewAs) {
+      // Reads as the viewed user; the administrator stays on record (logs, the audit of
+      // start/stop). Nothing else may be written.
+      ctx.user = { id: session.viewAs.userId, username: session.viewAs.username };
+      ctx.viewAs = { byUserId: session.userId, byUsername: session.username };
+      ctx.log = ctx.log.child({
+        tenantId: session.tenantId,
+        userId: session.viewAs.userId,
+        viewAsBy: session.userId,
+      });
+      if (UNSAFE.has(req.method) && !VIEW_AS_ALLOWED.has(routeKey(req))) {
+        throw new AppError(
+          'VIEW_AS_READ_ONLY',
+          'You are viewing as another user: nothing can be changed. Stop viewing to continue.',
+        );
+      }
+    } else {
+      ctx.user = { id: session.userId, username: session.username };
+      ctx.log = ctx.log.child({ tenantId: session.tenantId, userId: session.userId });
+    }
     // X-Company-Id is per request (07 §1) but must be one of the user's companies.
     const requested = ctx.companyId;
     const access = requested
@@ -169,12 +192,13 @@ export function csrfProtection(): RequestHandler {
 
 export interface AuthRouteDeps {
   auth: AuthService;
+  viewAs: ViewAsService;
   mfa: MfaService;
   passwordReset: PasswordResetService;
   mailer: Mailer;
 }
 
-export function authRoutes({ auth, mfa, passwordReset, mailer }: AuthRouteDeps): Router {
+export function authRoutes({ auth, viewAs, mfa, passwordReset, mailer }: AuthRouteDeps): Router {
   const router = Router();
   const secure = () => auth.config.cookieSecure;
   const giveCookies = (res: Response, issued: IssuedSession) =>
@@ -221,6 +245,22 @@ export function authRoutes({ auth, mfa, passwordReset, mailer }: AuthRouteDeps):
     const [me, access] = await Promise.all([auth.me(req.auth!), req.ctx.access()]);
     // Effective permission keys in the request's company (X-Company-Id or default), P1-04.
     res.json(MeResponseSchema.parse({ ...me, permissions: access ? permissionKeys(access) : [] }));
+  });
+
+  // ------------------------------------------------------- view as (P1-04c)
+
+  router.post(
+    '/auth/view-as',
+    requirePermission('core.rbac.view_as'),
+    validated({ body: StartViewAsRequestSchema }, async ({ body }, _ctx, req, res) => {
+      await viewAs.start(req.auth!, body.userId, requestMeta(req));
+      res.status(204).end();
+    }),
+  );
+
+  router.post('/auth/view-as/stop', async (req, res) => {
+    await viewAs.stop(req.auth!, requestMeta(req));
+    res.status(204).end();
   });
 
   router.post(

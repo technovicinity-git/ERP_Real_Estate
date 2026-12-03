@@ -1,6 +1,8 @@
 // Auth API shapes (docs/07 §4.1), shared by erp-api and the web client.
 import { z } from 'zod';
 
+import { ViewAsStateSchema } from './admin.js';
+
 /** Session cookie (HttpOnly, opaque token) and the readable CSRF cookie (07 §1). */
 export const SESSION_COOKIE = 'nexus_session';
 export const CSRF_COOKIE = 'nexus_csrf';
@@ -71,6 +73,8 @@ export const MeResponseSchema = z.object({
     expiresAt: z.iso.datetime({ offset: true }),
     idleTimeoutMinutes: z.number().int(),
   }),
+  /** Set while an administrator views as this user (read-only, 09 §2.6 #8). */
+  viewAs: ViewAsStateSchema.nullable().optional(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 

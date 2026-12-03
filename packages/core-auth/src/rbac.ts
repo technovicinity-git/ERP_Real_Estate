@@ -535,3 +535,112 @@ export function assertWritable(input: Record<string, unknown>, access: EntityFie
     throw new AppError('FIELD_FORBIDDEN', "Some fields can't be changed by you", { details });
   }
 }
+
+// ------------------------------------------------------------- coverage
+
+/** JSON with sorted keys, so equal restrictions compare equal whatever their key order. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+const subset = (inner: readonly string[], outer: readonly string[]) => {
+  const set = new Set(outer);
+  return inner.every((v) => set.has(v));
+};
+
+/**
+ * Whether `viewer`'s scope reaches every row `target`'s scope reaches. Relative scopes are
+ * relative to their own user: the viewer's `own` never covers the target's `own`, but a
+ * manager's `team` covers a subordinate's `own`/`team`.
+ */
+function scopeCovers(
+  v: DataScope,
+  t: DataScope,
+  viewer: EffectivePermissions,
+  target: EffectivePermissions,
+): boolean {
+  if (v === 'all') return true;
+  const vCompany = v === 'company' || (v === 'branch' && viewer.data.branchIds === null);
+  if (vCompany) return t !== 'all';
+  switch (t) {
+    case 'own':
+      return v === 'team' && viewer.data.teamUserIds.includes(target.userId);
+    case 'team':
+      return v === 'team' && subset(target.data.teamUserIds, viewer.data.teamUserIds);
+    case 'branch':
+      return (
+        v === 'branch' &&
+        target.data.branchIds !== null &&
+        subset(target.data.branchIds, viewer.data.branchIds ?? [])
+      );
+    case 'project':
+      return v === 'project' && subset(target.data.projectIds, viewer.data.projectIds);
+    default:
+      return false;
+  }
+}
+
+/** Whether one viewer grant allows at least what one target grant allows. */
+function grantCovers(
+  v: Grant,
+  t: Grant,
+  viewer: EffectivePermissions,
+  target: EffectivePermissions,
+): boolean {
+  if (!scopeCovers(v.scope, t.scope, viewer, target)) return false;
+  if (v.amountLimit !== null) {
+    if (t.amountLimit === null) return false;
+    if (money(t.amountLimit).greaterThan(money(v.amountLimit))) return false;
+  }
+  // A restriction the target doesn't have narrows the viewer: not covered.
+  if (v.conditions != null && stableJson(v.conditions) !== stableJson(t.conditions)) return false;
+  if (v.timeWindow != null && stableJson(v.timeWindow) !== stableJson(t.timeWindow)) return false;
+  return true;
+}
+
+export interface Coverage {
+  covered: boolean;
+  /** Permission keys, and `field:<entity>.<field>` entries, the viewer doesn't cover. */
+  missing: string[];
+}
+
+/**
+ * Does `viewer` (in the same company) have at least the access of `target`? Used by "view as
+ * user" (09 §2.6 #8): an administrator may only look through the eyes of someone whose access
+ * they hold themselves — every key with a scope at least as wide, a limit at least as high,
+ * no extra restriction, and field access at least as open — so view-as never reveals more.
+ */
+export function isCoveredBy(target: EffectivePermissions, viewer: EffectivePermissions): Coverage {
+  if (viewer.isSuperAdmin) return { covered: true, missing: [] };
+  const missing: string[] = [];
+  if (target.isSuperAdmin) missing.push('super_admin');
+  for (const [key, targetGrants] of Object.entries(target.grants)) {
+    const viewerGrants = viewer.grants[key] ?? [];
+    const ok = targetGrants.every((t) =>
+      viewerGrants.some((v) => grantCovers(v, t, viewer, target)),
+    );
+    if (!ok) missing.push(key);
+  }
+  for (const entity of Object.keys(target.fieldAccess)) {
+    // Already reported: every key of the entity is missing (e.g. `menu.*` resources).
+    const keys = Object.keys(target.grants).filter((k) => entityOf(k) === entity);
+    if (keys.every((k) => missing.includes(k))) continue;
+    const t = fieldAccess(target, entity);
+    const v = fieldAccess(viewer, entity);
+    const fields = new Set([...Object.keys(t.fields), ...Object.keys(v.fields)]);
+    if (LEVEL_RANK[t.defaultLevel] > LEVEL_RANK[v.defaultLevel]) missing.push(`field:${entity}.*`);
+    for (const field of fields) {
+      if (LEVEL_RANK[fieldLevel(t, field)] > LEVEL_RANK[fieldLevel(v, field)]) {
+        missing.push(`field:${entity}.${field}`);
+      }
+    }
+  }
+  return { covered: missing.length === 0, missing: [...new Set(missing)].sort() };
+}

@@ -6,16 +6,43 @@ import type {
   CatalogPermission,
   DataScope,
   RoleGrant,
+  TimeWindowInput,
 } from '@nexus/contracts';
 
 export interface GrantState {
   scope: DataScope;
   /** Decimal string, or null for no limit. */
   amountLimit: string | null;
-  /** Kept as-is (edited in P1-04c). */
+  /** JSONLogic subset (09 §2.3); null/absent = none. */
   conditions?: unknown;
-  timeWindow?: unknown;
+  /** Hours, weekdays, back-dating (09 §2.3); null/absent = any time. */
+  timeWindow?: TimeWindowInput | null;
 }
+
+/** Has conditions or a time window. */
+export function isRestricted(g: GrantState | undefined): boolean {
+  return !!g && (g.conditions != null || g.timeWindow != null);
+}
+
+/** Sets (or, with null, removes) a grant's time window and conditions. */
+export function setRestrictions(
+  state: MatrixState,
+  key: string,
+  restrictions: { timeWindow: TimeWindowInput | null; conditions: unknown },
+): MatrixState {
+  const g = state.get(key);
+  if (!g) return state;
+  const next = new Map(state);
+  next.set(key, {
+    scope: g.scope,
+    amountLimit: g.amountLimit,
+    ...(restrictions.conditions != null ? { conditions: restrictions.conditions } : {}),
+    ...(restrictions.timeWindow ? { timeWindow: restrictions.timeWindow } : {}),
+  });
+  return next;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 export type MatrixState = ReadonlyMap<string, GrantState>;
 
@@ -142,7 +169,16 @@ export function changeCount(saved: MatrixState, current: MatrixState): number {
   for (const key of new Set([...saved.keys(), ...current.keys()])) {
     const a = saved.get(key);
     const b = current.get(key);
-    if (!a || !b || a.scope !== b.scope || (a.amountLimit ?? null) !== (b.amountLimit ?? null)) n++;
+    if (
+      !a ||
+      !b ||
+      a.scope !== b.scope ||
+      (a.amountLimit ?? null) !== (b.amountLimit ?? null) ||
+      !same(a.conditions, b.conditions) ||
+      !same(a.timeWindow, b.timeWindow)
+    ) {
+      n++;
+    }
   }
   return n;
 }

@@ -18,6 +18,7 @@ import {
 } from '@nexus/ui';
 import { useState } from 'react';
 
+import { useIsClient } from '../../lib/use-is-client';
 import { DisableMfaDialog, MfaSetupDialog, RegenerateCodesDialog } from './MfaDialogs';
 
 /** Below this many unused recovery codes, suggest creating new ones. */
@@ -28,13 +29,15 @@ type Open = 'setup' | 'regenerate' | 'disable' | null;
 export function SecuritySettings() {
   const { t, locale } = useI18n();
   const me = useMe();
+  const hydrated = useIsClient();
   const [open, setOpen] = useState<Open>(null);
   const dialog = (name: Exclude<Open, null>) => ({
     open: open === name,
     onOpenChange: (next: boolean) => setOpen(next ? name : null),
   });
 
-  if (me.isPending) {
+  // Server HTML first (see useIsClient): /auth/me may arrive before this page hydrates.
+  if (me.isPending || !hydrated) {
     return (
       <div aria-busy="true" className="flex flex-col gap-3 rounded-card border p-6">
         <Skeleton className="h-6 w-56" />

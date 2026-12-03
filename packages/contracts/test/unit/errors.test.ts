@@ -16,7 +16,17 @@ describe('error codes (07 §2)', () => {
     [400, ['VALIDATION_FAILED', 'BAD_REQUEST']],
     [401, ['UNAUTHENTICATED', 'SESSION_EXPIRED', 'MFA_REQUIRED']],
     [402, ['LICENSE_READONLY', 'MODULE_NOT_LICENSED', 'LIMIT_REACHED']],
-    [403, ['FORBIDDEN', 'FIELD_FORBIDDEN', 'ACCOUNT_LOCKED', 'PASSWORD_CHANGE_REQUIRED']],
+    [
+      403,
+      [
+        'FORBIDDEN',
+        'FIELD_FORBIDDEN',
+        'ACCOUNT_LOCKED',
+        'PASSWORD_CHANGE_REQUIRED',
+        'VIEW_AS_READ_ONLY',
+        'VIEW_AS_ENDED',
+      ],
+    ],
     [404, ['NOT_FOUND']],
     [409, ['VERSION_CONFLICT', 'DUPLICATE', 'INVALID_STATE', 'UNIT_NOT_AVAILABLE']],
     [422, ['BUSINESS_RULE']],
@@ -30,7 +40,7 @@ describe('error codes (07 §2)', () => {
   });
 
   it('lists exactly the 07 §2 codes', () => {
-    expect(ERROR_CODES).toHaveLength(20);
+    expect(ERROR_CODES).toHaveLength(22);
   });
 });
 

@@ -19,6 +19,10 @@ export const ERROR_HTTP_STATUS = {
   ACCOUNT_LOCKED: 403,
   /** Signed in with a temporary password: only me/logout/password change are allowed. */
   PASSWORD_CHANGE_REQUIRED: 403,
+  /** "View as user" is a read-only simulation: writes, exports and prints are refused (09 §2.6). */
+  VIEW_AS_READ_ONLY: 403,
+  /** View-as ended (expired, or the administrator no longer covers the user's access). */
+  VIEW_AS_ENDED: 403,
   NOT_FOUND: 404,
   VERSION_CONFLICT: 409,
   DUPLICATE: 409,

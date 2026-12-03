@@ -2,7 +2,12 @@
 // Permission matrix (09 §2.6 #2, wireframe §2.5): per module, entity rows × action columns;
 // one scope per row; amount limits for limit-capable actions under the row; high-risk actions
 // highlighted. Fully keyboard operable (checkboxes and selects in reading order).
-import type { CatalogModule, CatalogPermission, DataScope } from '@nexus/contracts';
+import type {
+  CatalogFieldEntity,
+  CatalogModule,
+  CatalogPermission,
+  DataScope,
+} from '@nexus/contracts';
 import type { MessageKey } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
@@ -16,19 +21,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@nexus/ui';
+import { useState } from 'react';
 
 import { SCOPE_KEYS, useLabel } from '../common';
 import {
+  isRestricted,
   MATRIX_ACTIONS,
   type MatrixState,
   rowScope,
   setLimit,
   setMany,
+  setRestrictions,
   setRowScope,
   splitActions,
   STAFF_SCOPES,
   toggle,
 } from '../matrix-model';
+import { RestrictionsDialog } from './RestrictionsDialog';
 
 const ACTION_KEYS: Record<(typeof MATRIX_ACTIONS)[number], MessageKey> = {
   read: 'admin.action.read',
@@ -51,6 +60,8 @@ export interface PermissionMatrixProps {
   readOnly: boolean;
   /** Keys whose limit input holds an invalid amount. */
   invalidLimits: ReadonlySet<string>;
+  /** Declared entity fields, for the condition builder. */
+  fieldEntities?: readonly CatalogFieldEntity[];
 }
 
 export function PermissionMatrix({
@@ -59,9 +70,11 @@ export function PermissionMatrix({
   onChange,
   readOnly,
   invalidLimits,
+  fieldEntities = [],
 }: PermissionMatrixProps) {
   const { t } = useI18n();
   const label = useLabel();
+  const [restricting, setRestricting] = useState<CatalogPermission | null>(null);
 
   const cell = (p: CatalogPermission, scope: DataScope | null, text?: string) => (
     <label
@@ -72,12 +85,15 @@ export function PermissionMatrix({
       title={label(p.label)}
     >
       <Checkbox
-        aria-label={`${label(p.label)}${p.risk === 'high' ? ` (${t('admin.roles.highRisk')})` : ''}`}
+        aria-label={`${label(p.label)}${p.risk === 'high' ? ` (${t('admin.roles.highRisk')})` : ''}${isRestricted(state.get(p.key)) ? ` (${t('admin.restrict.badge')})` : ''}`}
         checked={state.has(p.key)}
         disabled={readOnly}
         onCheckedChange={(on) => onChange(toggle(state, p, on === true, scope))}
       />
       {text ? <span className="text-xs whitespace-nowrap">{text}</span> : null}
+      {isRestricted(state.get(p.key)) ? (
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
+      ) : null}
     </label>
   );
 
@@ -126,6 +142,9 @@ export function PermissionMatrix({
                       </th>
                       <th scope="col" className="px-2 py-2 text-left">
                         {t('admin.roles.scope')}
+                      </th>
+                      <th scope="col" className="px-2 py-2 text-left">
+                        {t('admin.restrict.column')}
                       </th>
                     </tr>
                   </thead>
@@ -198,10 +217,39 @@ export function PermissionMatrix({
                                 </Select>
                               )}
                             </td>
+                            <td className="px-2 py-1">
+                              <div className="flex flex-wrap gap-1">
+                                {e.permissions
+                                  .filter((p) => state.has(p.key))
+                                  .map((p) => (
+                                    <Button
+                                      key={p.key}
+                                      type="button"
+                                      variant={
+                                        isRestricted(state.get(p.key)) ? 'secondary' : 'ghost'
+                                      }
+                                      size="sm"
+                                      className="h-7 px-2 text-xs"
+                                      // The name starts with the visible text (WCAG 2.5.3).
+                                      aria-label={`${p.action}${
+                                        isRestricted(state.get(p.key))
+                                          ? ` · ${t('admin.restrict.badge')}`
+                                          : ''
+                                      }: ${t('admin.restrict.open', { permission: label(p.label) })}`}
+                                      onClick={() => setRestricting(p)}
+                                    >
+                                      {p.action}
+                                      {isRestricted(state.get(p.key))
+                                        ? ` · ${t('admin.restrict.badge')}`
+                                        : ''}
+                                    </Button>
+                                  ))}
+                              </div>
+                            </td>
                           </tr>
                           {limited.length ? (
                             <tr className="border-b bg-surface-muted/50">
-                              <td colSpan={MATRIX_ACTIONS.length + 3} className="px-3 py-2">
+                              <td colSpan={MATRIX_ACTIONS.length + 4} className="px-3 py-2">
                                 <div className="flex flex-wrap items-center gap-3">
                                   <span className="text-xs font-medium">
                                     {t('admin.roles.limits')}
@@ -249,9 +297,21 @@ export function PermissionMatrix({
           </section>
         );
       })}
+      {restricting && state.get(restricting.key) ? (
+        <RestrictionsDialog
+          permission={restricting}
+          grant={state.get(restricting.key)!}
+          fields={fieldEntities.find((f) => f.key === entityKey(restricting.key))}
+          readOnly={readOnly}
+          onApply={(r) => onChange(setRestrictions(state, restricting.key, r))}
+          onClose={() => setRestricting(null)}
+        />
+      ) : null}
     </div>
   );
 }
+
+const entityKey = (key: string) => key.slice(0, key.lastIndexOf('.'));
 
 function FragmentRows({ children }: { children: React.ReactNode }) {
   return <>{children}</>;

@@ -57,6 +57,8 @@ const EnvSchema = z.object({
     .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
   /** Password-reset code lifetime (09 §1: 10 minutes). */
   AUTH_RESET_CODE_TTL_MIN: z.coerce.number().int().min(1).max(60).default(10),
+  /** How long one "view as user" lasts before it ends by itself (09 §2.6 #8). */
+  AUTH_VIEW_AS_MIN: z.coerce.number().int().min(1).max(240).default(30),
   /** Name shown in authenticator apps next to the account. */
   AUTH_MFA_ISSUER: z.string().min(1).max(64).default('Nexus ERP'),
   /** Outgoing e-mail (password-reset codes). Dev: Mailpit on localhost:1025. */
@@ -81,6 +83,7 @@ export interface AuthConfig {
   secretKey: Buffer;
   resetCodeTtlMinutes: number;
   mfaIssuer: string;
+  viewAsMinutes: number;
 }
 
 export interface MailConfig {
@@ -140,6 +143,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       secretKey: Buffer.from(e.AUTH_SECRET_KEY, 'base64'),
       resetCodeTtlMinutes: e.AUTH_RESET_CODE_TTL_MIN,
       mfaIssuer: e.AUTH_MFA_ISSUER,
+      viewAsMinutes: e.AUTH_VIEW_AS_MIN,
     },
     mail: {
       host: e.SMTP_HOST,

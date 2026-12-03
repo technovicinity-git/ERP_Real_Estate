@@ -215,7 +215,7 @@ describe('/auth/me and requirePermission', () => {
     const roleId = await roleWith(admin, 'manager', [{ key: 're.unit.block', scope: 'company' }]);
     await admin.assignRole(actor(), world.adminId, roleId, null);
     const today = '2026-12-02'; // the world clock: 2026-12-02T04:00Z = 10:00 in Dhaka
-    const id = await admin.createDelegation(actor(), {
+    const { id } = await admin.createDelegation(actor(), {
       fromUserId: world.adminId,
       toUserId: world.salesId,
       kind: 'roles',
@@ -227,7 +227,7 @@ describe('/auth/me and requirePermission', () => {
     expect((await me(salma)).permissions).toContain('re.unit.block');
     // The delegate gets the role's permissions, never the delegator's super admin.
     expect((await me(salma)).permissions).toEqual(['re.unit.block']);
-    await admin.revokeDelegation(actor(), id);
+    await admin.revokeDelegation(actor(), id!);
     expect((await me(salma)).permissions).toEqual([]);
   });
 

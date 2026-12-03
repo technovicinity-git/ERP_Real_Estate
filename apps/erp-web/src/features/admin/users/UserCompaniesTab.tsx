@@ -1,7 +1,8 @@
 'use client';
-// Companies the user may work in, and where new tabs start (09 §2.5).
+// Companies the user may work in, where new tabs start, and — per company — all branches or
+// only some (scope `branch`, 09 §2.5, P1-04c).
 import { useAdminCompanies, useCan, useSetUserCompanies } from '@nexus/api-client';
-import type { AdminUserDetail } from '@nexus/contracts';
+import type { AdminCompaniesResponse as AdminCompanies, AdminUserDetail } from '@nexus/contracts';
 import { useI18n } from '@nexus/i18n/react';
 import {
   Card,
@@ -23,10 +24,16 @@ const CompaniesSchema = z
   .object({
     companyIds: z.array(z.uuid()).min(1, 'admin.users.companiesRequired'),
     defaultId: z.string(),
+    /** Per company: null = all branches, else the chosen ones. */
+    branches: z.record(z.string(), z.array(z.uuid()).nullable()),
   })
   .refine((v) => v.companyIds.includes(v.defaultId), {
     path: ['defaultId'],
     message: 'admin.users.companiesRequired',
+  })
+  .refine((v) => v.companyIds.every((id) => (v.branches[id] ?? null)?.length !== 0), {
+    path: ['branches'],
+    message: 'admin.user.branchesRequired',
   });
 
 export function UserCompaniesTab({ user }: { user: AdminUserDetail }) {
@@ -37,10 +44,13 @@ export function UserCompaniesTab({ user }: { user: AdminUserDetail }) {
   const saved = {
     companyIds: user.companies.map((c) => c.companyId),
     defaultId: user.companies.find((c) => c.isDefault)?.companyId ?? '',
+    branches: Object.fromEntries(user.companies.map((c) => [c.companyId, c.branchIds])),
   };
   const form = useZodForm(CompaniesSchema, { defaultValues: saved });
   const chosen = form.watch('companyIds');
-  const problem = fieldError(form, 'companyIds') ?? fieldError(form, 'defaultId');
+  const branchMap = form.watch('branches');
+  const problem =
+    fieldError(form, 'companyIds') ?? fieldError(form, 'defaultId') ?? fieldError(form, 'branches');
 
   const submit = form.handleSubmit((v) => {
     save.mutate(
@@ -48,6 +58,7 @@ export function UserCompaniesTab({ user }: { user: AdminUserDetail }) {
         companies: v.companyIds.map((companyId) => ({
           companyId,
           isDefault: companyId === v.defaultId,
+          branchIds: v.branches[companyId] ?? null,
         })),
       },
       {
@@ -102,6 +113,9 @@ export function UserCompaniesTab({ user }: { user: AdminUserDetail }) {
                 <th scope="col" className="py-2">
                   {t('admin.users.defaultCompany')}
                 </th>
+                <th scope="col" className="py-2">
+                  {t('admin.user.branches')}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -134,6 +148,20 @@ export function UserCompaniesTab({ user }: { user: AdminUserDetail }) {
                       )}
                     />
                   </td>
+                  <td className="py-2">
+                    <BranchPicker
+                      company={c}
+                      value={branchMap[c.id] ?? null}
+                      disabled={!canUpdate || !chosen.includes(c.id)}
+                      onChange={(next) =>
+                        form.setValue(
+                          'branches',
+                          { ...form.getValues('branches'), [c.id]: next },
+                          { shouldDirty: true, shouldValidate: form.formState.isSubmitted },
+                        )
+                      }
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -152,5 +180,52 @@ export function UserCompaniesTab({ user }: { user: AdminUserDetail }) {
         />
       </CardContent>
     </Card>
+  );
+}
+
+/** All branches, or only the ticked ones (a company without branches: nothing to choose). */
+function BranchPicker({
+  company,
+  value,
+  disabled,
+  onChange,
+}: {
+  company: AdminCompanies['items'][number];
+  value: string[] | null;
+  disabled: boolean;
+  onChange: (next: string[] | null) => void;
+}) {
+  const { t } = useI18n();
+  if (!company.branches.length) {
+    return <span className="text-xs text-muted-foreground">{t('admin.user.noBranches')}</span>;
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="flex items-center gap-2 text-xs">
+        <Checkbox
+          checked={value === null}
+          disabled={disabled}
+          aria-label={t('admin.user.allBranchesIn', { company: company.name })}
+          onCheckedChange={(on) => onChange(on === true ? null : company.branches.map((b) => b.id))}
+        />
+        {t('admin.user.allBranches')}
+      </label>
+      {value !== null ? (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 ps-5">
+          {company.branches.map((b) => (
+            <label key={b.id} className="flex items-center gap-1.5 text-xs">
+              <Checkbox
+                checked={value.includes(b.id)}
+                disabled={disabled}
+                onCheckedChange={(on) =>
+                  onChange(on === true ? [...value, b.id] : value.filter((x) => x !== b.id))
+                }
+              />
+              {b.name}
+            </label>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }

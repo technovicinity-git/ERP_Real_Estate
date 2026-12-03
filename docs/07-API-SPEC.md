@@ -161,7 +161,7 @@ PUT    /admin/users/:id/assignments                projects/branches/warehouses/
 POST|DELETE /admin/users/:id/overrides             allow/deny with expiry
 POST   /admin/delegations
 GET    /admin/users/:id/effective-permissions      with "granted by" explanation
-POST   /admin/users/:id/view-as                    read-only simulation session (audited)
+POST   /auth/view-as                               read-only simulation session (audited, P1-04c)
 GET|POST|PATCH /admin/rbac/sod-rules
 GET    /admin/rbac/history
 GET    /admin/features                             enabled features & data modes (read-only for client)
@@ -190,7 +190,23 @@ GET    /admin/features                             enabled features & data modes
 
 - **Separation of duties**: a write that would give a role (alone) or a user (all their roles in that company + allow overrides) both permissions of an active rule → 422 `BUSINESS_RULE` `rule: "sod_conflict"`, one detail per rule (`"<name>: <a> + <b>"`); `warn` rules let the write through and return `warnings[]`.
 - **Guard errors** carry a detail code the UI translates: `last_super_admin`, `self_protection`.
-- Not yet (P1-04c): view-as, role compare/import/export, delegation and data-assignment routes, branch access, second-admin approval.
+
+**Implemented (P1-04c)** — view-as, role transfer, second-admin approval, delegation, data assignments, branch access.
+
+| Route | Permission | Notes |
+|---|---|---|
+| `POST /auth/view-as {userId}` · `POST /auth/view-as/stop` | `core.rbac.view_as` (stop: none) | the session reads as the user for `AUTH_VIEW_AS_MIN` (30) minutes: `/auth/me`, menus, companies (theirs ∩ yours), row scope and field masking are theirs; `/auth/me` adds `viewAs{user, by, startedAt, expiresAt}`. Refused for yourself / inactive users (409), without a shared company, or when the user holds access you don't (403, details `view_as_wider` listing the keys / `field:<entity>.<field>`). Every write except stop/logout → 403 `VIEW_AS_READ_ONLY`, as are `*.export`/`*.print` permission checks; if your own access shrinks meanwhile → 403 `VIEW_AS_ENDED`. Audit `view_as` `{event: start|stop|ended}` |
+| `GET /admin/roles/:id/export?format=json\|xlsx` | `core.role.export` | attachment `role-<key>.<ext>`; Super Admin → 409; audited (`export`, entity `role_export`). XLSX sheets: Role, Permissions (key, scope, amount_limit as text, time_window/conditions as JSON), Fields |
+| `POST /admin/roles/import/preview` | `core.role.import` | body: the file (`application/json`, or the `.xlsx` bytes with its content type), ≤ 1 MB, ≤ 5,000 rows/sheet → `{file, existing, changes[], fieldChanges[], dropped[]}`; keys this ERP lacks (`unknown`) or vendor-locked are dropped |
+| `POST /admin/roles/import {file, mode: create\|replace, key?, name?}` | `core.role.import` | one transaction with the checks of an edit (catalog, SoD, approval); system roles can't be replaced; create → 201 `{id}` |
+| `GET /admin/rbac/changes?status=` · `POST /admin/rbac/changes/:id/approve {note?}` · `…/reject {note}` · `…/cancel` | `core.role.read` / `core.rbac.approve` (cancel: the requester) | approve replays the stored call with every check; deciding your own request → 403 `self_approval`; the role changed since → 409 `VERSION_CONFLICT` (status `stale`) |
+| `GET`/`PUT /admin/rbac/settings {highRiskApproval}` | `core.role.read` / `core.settings.update` | on: needs ≥ 2 active approvers (409 `too_few_approvers`); off: itself held for approval |
+| `GET /admin/users/:id/delegations` · `POST /admin/delegations` · `DELETE /admin/delegations/:id` | `core.role.read` / `core.rbac.delegate` | only roles the person holds, never Super Admin; SoD on the delegate; status upcoming/active/ended/revoked |
+| `GET /admin/data-assignments/kinds` · `GET /admin/data-assignments/targets?kind=&q=` · `GET`/`PUT /admin/users/:id/data-assignments {kind, refIds}` | `core.role.read` / `core.role.assign` | targets come from module providers (`AssignmentTargetRegistry`); without one the kind is `available: false` and its ids can only be removed (400 `module_missing`) |
+| `PUT /admin/users/:id/companies` | `core.user.update` | each company may carry `branchIds` (null = all; not sent = unchanged); a branch of another company → 400 |
+
+- **Held writes**: with second-admin approval on, a role-permission save, role import, role assignment, allow override or delegation that would give a **high-risk** key (new, or wider scope / higher limit / fewer restrictions) is validated and then answered **202** `{warnings, pending: {id, highRiskKeys}}` — nothing changed yet. While a role has a pending change, other permission edits of it → 409 `change_pending`.
+- **Grant restrictions** (`PUT …/permissions`): `timeWindow {hours{from,to}, weekdays[0–6, Sunday = 0], maxBackdateDays}` and `conditions` (JSONLogic subset: and/or/!, ==, !=, <, <=, >, >=, in on `{var: "record.<field>"}`; numbers as text; depth ≤ 6, ≤ 50 parts) are validated; conditions fail closed until P2-02.
 
 ### 4.7 Module action endpoints (examples; full list in module docs)
 ```

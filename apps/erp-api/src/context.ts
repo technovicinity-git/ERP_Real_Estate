@@ -27,6 +27,11 @@ export interface Ctx {
   /** The session behind the request (P1-02); null on public routes. */
   sessionId: string | null;
   /**
+   * Set while an administrator views as `user` (P1-04c): reads are the user's, writes are
+   * refused. `byUserId` is the administrator — the person accountable.
+   */
+  viewAs: { byUserId: string; byUsername: string } | null;
+  /**
    * The user's effective permissions in `companyId` (09 §2.8), loaded on first use and then
    * memoized for the request. null without a signed-in, fully verified session and a company.
    */
@@ -71,6 +76,7 @@ export function ctxMiddleware(): RequestHandler {
       branchIds: [],
       user: null,
       sessionId: null,
+      viewAs: null,
       access: () => Promise.resolve(null),
       can: () => Promise.resolve(false),
       log: req.log,
