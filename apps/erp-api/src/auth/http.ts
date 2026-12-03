@@ -140,6 +140,7 @@ export function authenticate(auth: AuthService): RequestHandler {
       throw new AppError('FORBIDDEN', 'You do not have access to this company');
     }
     ctx.companyId = access?.companyId ?? null;
+    ctx.companyIds = session.companies.map((c) => c.companyId);
     ctx.branchIds = access?.branchIds ?? [];
 
     if (session.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.has(routeKey(req))) {

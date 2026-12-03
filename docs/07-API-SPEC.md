@@ -17,7 +17,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | Filtering | `?filter=` URL-encoded JSON Filter (see §3) |
 | Sorting | `?sort=-created_at,doc_no` (`-` = descending; max 5 fields, no duplicates) |
 | Field selection | `?fields=id,doc_no,customer.name` |
-| Concurrency | Updates require `version`; mismatch → 409 `VERSION_CONFLICT` |
+| Concurrency | Updates require `version`; mismatch → 409 `VERSION_CONFLICT` with detail `{path: "version", code: "stale", message: "currentVersion=<n>"}` (06 §1.2) |
 | Idempotency | `Idempotency-Key` header on POST actions that post money (collections, payments) |
 | Rate limit | 300 req/min/user default; login 10/min/IP |
 | Request id | Every response has `X-Request-Id` (`req_<32 hex>`), also the `requestId` in error bodies and logs. A safe incoming `X-Request-Id` (`^[A-Za-z0-9_-]{8,64}$`, e.g. from the proxy) is reused. The web client shows it as the error reference for unexpected errors (14 §6); for a non-JSON error (e.g. a proxy 502 page) it takes the header value |

@@ -25,6 +25,20 @@ PostgreSQL 16+. Drizzle ORM schema lives in `packages/db` (core) and `modules/*/
 - Dev: `pnpm --filter @nexus/db db:migrate` (reads `MIGRATION_DATABASE_URL` from the root `.env`).
 - First run: `pnpm --filter @nexus/erp-api db:seed` → `seedInstance()` (`packages/db/src/seed.ts`), as the owner like migrations. In one transaction, under an advisory lock, it creates: tenant → company (BDT, fiscal year July) → branch `HO` → system role `super_admin` (`is_system`, `is_super_admin`) → admin user (`must_change_password`) → `user_roles` (all companies) → `user_company_access` (default company). It is **idempotent** by tenant code: a re-run changes nothing and never resets the admin's password. The password is hashed by `@nexus/core-auth` (injected, so `db` doesn't depend on auth). Env: `SEED_*` in `.env.example`.
 
+### 1.2 Repository (P1-05)
+Business tables are read and written only through `defineRepository({ table, entity, scopeColumns?, cfValidator? })` (`packages/db/src/repository.ts`). Each call runs inside the caller's `withTenant` transaction and gets a `RepoContext`: `tx`, `tenantId`, `companyId`, `companyIds`, `userId`, the RBAC row `scope`, `allCompanies?`, the `assertWritable?` hook and the audit `meta`. In erp-api, `inTransaction(req, db, { permission, entity, allCompanies }, fn)` (`apps/erp-api/src/repo-context.ts`) builds it from the request: the row scope is `scopeFilter(access, permission)` and the write check is `assertWritable` with `fieldAccess(access, entity)`. System work (jobs, seeds) passes no permission, so it has no row filter.
+
+| Concern | Rule |
+|---|---|
+| Reads (`findById`, `getById` → 404, `list` → `{rows, total}`) | `tenant_id = ctx.tenantId` (on top of RLS); company-scoped tables: `company_id = ctx.companyId` (no company → 400), or `company_id in ctx.companyIds` with `allCompanies`; `deleted_at is null` unless `includeDeleted`; `scopeToSql(scope)` with `owner` = `created_by` unless the table names another column. A row outside the scope is **404**, never 403 |
+| Insert | The repository sets `id` (uuidv7), `tenant_id`, `company_id`, `created_*`, `updated_*`, `version = 1`; callers can't (400 `read_only`) |
+| Update | Row locked `FOR UPDATE` within the scope; `version` ≠ expected → **409 `VERSION_CONFLICT`**, detail `currentVersion=<n>`; writes `version + 1` with `where version = expected`. Nothing changed → no write, no audit |
+| Soft delete / restore | `softDelete` sets `deleted_at` (+ version); deleted rows are invisible and can't be updated or deleted again (404). `restore` clears it; if a live row took the unique value meanwhile → 409 `DUPLICATE` |
+| Custom fields `cf` | Object; keys `^[a-z][a-z0-9_]{0,62}$`; JSON values; ≤ 64 KB. Updates are a **merge patch** (`null` removes a key). Then the table's `cfValidator(cf, 'insert'|'update')` — metadata-driven from P2-05 |
+| Field access | `assertWritable` gets the written fields by column name, custom fields as `cf: {…}` (checked as `cf.<name>`) → 403 `FIELD_FORBIDDEN` |
+| Audit | Every insert/update/delete/restore writes one `audit_log` row in the **same transaction** (`create`/`update`/`delete`/`restore`, entity key, record id, company, user, ip/agent/request id): `before`/`after` by column name (dates ISO, numeric as text) and `diff` = only the changed fields `{column: {from, to}}`, custom fields as `cf.<key>` (version/updated_* left out). A rollback removes the row and its audit together |
+| Errors | `23505` → 409 `DUPLICATE`; `23503` → 409 `INVALID_STATE` (detail `reference`) |
+
 ## 2. Core / platform tables
 
 ```sql

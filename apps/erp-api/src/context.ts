@@ -1,6 +1,6 @@
 // Request context (`ctx`) passed through every call (docs/02-ARCHITECTURE.md §3).
 // P0-05 fills request-level fields. Auth fills tenant/user/permissions (P1-02); the
-// repository layer adds `tx` through withTenant (P1-05).
+// repository layer gets its transaction through `inTransaction` (repo-context.ts, P1-05).
 import { AppError, DEFAULT_TIME_ZONE } from '@nexus/contracts';
 import type { CanOptions, EffectivePermissions } from '@nexus/core-auth';
 import type { RequestHandler } from 'express';
@@ -22,6 +22,8 @@ export interface Ctx {
   tenantId: string | null;
   /** From `X-Company-Id`; auth checks it against the user's companies (P1-02). */
   companyId: string | null;
+  /** Every company the session may work in (repository `allCompanies` reads, P1-05). */
+  companyIds: readonly string[];
   branchIds: readonly string[];
   user: CtxUser | null;
   /** The session behind the request (P1-02); null on public routes. */
@@ -73,6 +75,7 @@ export function ctxMiddleware(): RequestHandler {
       tz: DEFAULT_TIME_ZONE,
       tenantId: null,
       companyId: companyHeader ?? null,
+      companyIds: [],
       branchIds: [],
       user: null,
       sessionId: null,

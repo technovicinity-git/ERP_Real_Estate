@@ -32,6 +32,7 @@ modules/real-estate/
   test/
     unit/  api/  fixtures/
 ```
+- **Data access** (AGENTS §3 rules 2–4): business tables use `standardColumns()` + `tenantIsolation()` and are read/written only through a repository from `defineRepository` (`@nexus/db`, 06 §1.2). Services get their transaction from `inTransaction(req, db, { permission, entity }, fn)`; route handlers never query tables. Pass the permission whose data scope applies (`re.unit.read` for reads, the action's key for writes) and the entity for field checks; always send the record's `version` on update/delete/restore.
 
 ### 2.1 Workspace conventions
 - pnpm workspace members: `apps/*`, `packages/*`, `modules/*`. `plugins/` is **not** a member (separate private build).
