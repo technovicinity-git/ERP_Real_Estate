@@ -3,6 +3,8 @@
 export * from './errors.js';
 export {
   ensureCsrf,
+  type Permissions,
+  useCan,
   useChangePassword,
   useDisableMfa,
   useEnableMfa,
@@ -10,6 +12,7 @@ export {
   useLogin,
   useLogout,
   useMe,
+  usePermissions,
   useRegenerateRecoveryCodes,
   useResetPassword,
   useStartMfaSetup,

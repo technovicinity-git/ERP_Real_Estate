@@ -2,7 +2,7 @@
   "name": "@nexus/module-group-housing",
   "version": "0.0.0",
   "private": true,
-  "description": "Module: Group Housing (group_housing) — group-based housing development (docs/08-MODULES/group-housing.md)",
+  "description": "Module: Group Housing (group_housing) \u2014 group-based housing development (docs/08-MODULES/group-housing.md)",
   "type": "module",
   "exports": {
     ".": {
@@ -16,5 +16,8 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/core-metadata": "workspace:*"
   }
 }

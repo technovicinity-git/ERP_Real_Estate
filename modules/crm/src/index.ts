@@ -1,2 +1,2 @@
 // @nexus/module-crm — CRM (crm)
-export {};
+export { manifest } from './manifest.js';

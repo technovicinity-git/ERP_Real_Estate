@@ -119,6 +119,9 @@ function ApiProviders({ children }: { children: ReactNode }) {
     () =>
       bindCompanyScope(session, () => {
         queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== authKeys.all[0] });
+        // Permissions depend on the company (09 §2.5): refresh them, keeping the old answer
+        // on screen until the new one arrives (no flicker).
+        void queryClient.invalidateQueries({ queryKey: authKeys.me() });
         grid.getState().clearAll();
       }),
     [session, grid, queryClient],

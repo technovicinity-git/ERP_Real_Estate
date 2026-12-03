@@ -245,12 +245,33 @@ importers:
       '@nexus/core-auth':
         specifier: workspace:*
         version: link:../../packages/core-auth
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
       '@nexus/db':
         specifier: workspace:*
         version: link:../../packages/db
       '@nexus/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@nexus/module-accounting':
+        specifier: workspace:*
+        version: link:../../modules/accounting
+      '@nexus/module-core-admin':
+        specifier: workspace:*
+        version: link:../../modules/core-admin
+      '@nexus/module-crm':
+        specifier: workspace:*
+        version: link:../../modules/crm
+      '@nexus/module-group-housing':
+        specifier: workspace:*
+        version: link:../../modules/group-housing
+      '@nexus/module-real-estate':
+        specifier: workspace:*
+        version: link:../../modules/real-estate
+      '@nexus/module-reports':
+        specifier: workspace:*
+        version: link:../../modules/reports
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -363,15 +384,31 @@ importers:
 
   apps/installer: {}
 
-  modules/accounting: {}
+  modules/accounting:
+    dependencies:
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
 
   modules/bd-compliance: {}
 
-  modules/core-admin: {}
+  modules/core-admin:
+    dependencies:
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
 
-  modules/crm: {}
+  modules/crm:
+    dependencies:
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
 
-  modules/group-housing: {}
+  modules/group-housing:
+    dependencies:
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
 
   modules/hr-payroll: {}
 
@@ -381,9 +418,17 @@ importers:
 
   modules/purchase: {}
 
-  modules/real-estate: {}
+  modules/real-estate:
+    dependencies:
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
 
-  modules/reports: {}
+  modules/reports:
+    dependencies:
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
 
   modules/sales: {}
 

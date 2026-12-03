@@ -42,19 +42,20 @@ users(id, tenant_id, username, email, phone, full_name, password_hash, locale, t
   -- kind='member': group-housing member portal user (09 §1.1); party_id links to the member's party
   -- manager_user_id drives the `team` scope (09 §2.3); synced from HR when hr_payroll is enabled
 -- RBAC (see 09 §2)
-permissions_catalog(key pk, module, feature_key, entity, action, label jsonb, group_path, risk, supports_scope, supports_limit)
-                                                       -- rebuilt at boot from ENABLED features only
+-- permission catalog: NOT a table — built in memory at boot from module manifests ∩ license
+--   (@nexus/core-metadata buildPermissionCatalog: key, module, feature, label, risk,
+--    supportsScope, supportsLimit, portal, vendorLocked). Derived from code, so it can't drift.
 roles(id, tenant_id, key, name jsonb, description, is_system, is_super_admin,
       template_key null, template_version null, client_modified bool, active, version)
-role_permissions(role_id, permission_key, scope text[own|team|branch|project|company|all],
+role_permissions(role_id, permission_key, scope text[self|own|team|branch|project|company|all],
                  conditions jsonb null, amount_limit numeric(18,2) null, time_window jsonb null)
 role_field_access(role_id, entity, field, access text[hidden|read|edit|mask])
 user_roles(user_id, role_id, company_id null)          -- null = all companies user can access
 user_company_access(user_id, company_id, branch_ids uuid[] null, is_default)
-user_data_assignments(user_id, kind[project|warehouse|department|branch], ref_id)
+user_data_assignments(user_id, kind[project|warehouse|department], ref_id)   -- branches: user_company_access.branch_ids
 user_permission_overrides(id, user_id, permission_key, effect[allow|deny], scope, amount_limit,
-                          reason, expires_at, granted_by, granted_at)
-delegations(id, from_user_id, to_user_id, kind[approvals|roles], role_ids uuid[] null, starts_on, ends_on, reason)
+                          reason, expires_at, created_by (granter), created_at)
+delegations(id, from_user_id, to_user_id, kind[approvals|roles], role_ids uuid[] null, starts_on, ends_on, reason, revoked_at)
 sod_rules(id, tenant_id, name, permission_a, permission_b, mode[warn|block], active)
 rbac_change_log(id, actor_id, target_type[role|user], target_id, before jsonb, after jsonb, at, approved_by null)
 
@@ -65,10 +66,11 @@ user_recovery_codes(id, tenant_id, user_id, code_hash, created_at, used_at)     
 password_reset_codes(id, tenant_id, user_id, code_hash, expires_at, attempts, used_at, ip, created_at)  -- P1-03
 ```
 
-**Implemented so far (P0-04, P1-01, P1-02)**: `tenants`, `companies`, `branches`, `users`, `roles`, `user_roles`, `user_company_access`, `sessions`, `audit_log` — all with RLS `tenant_isolation`.
+**Implemented so far (P0-04, P1-01–P1-04)**: `tenants`, `companies`, `branches`, `users`, `roles`, `user_roles`, `user_company_access`, `sessions`, `audit_log`, `user_recovery_codes`, `password_reset_codes`, `role_permissions`, `role_field_access`, `user_data_assignments`, `user_permission_overrides`, `delegations` — all with RLS `tenant_isolation`. (`sod_rules` and `rbac_change_log` come with P1-04b.)
 - P1-02 adds `users.failed_login_count`, `users.locked_until`, `users.password_changed_at`.
 - `sessions` adds `csrf_token_hash`, `last_seen_at` and `revoked_reason` (logout | expired | password_change | admin | user_disabled). It is a link-style table: no `version`/`deleted_at`/`cf`.
 - `audit_log` is **append-only**: the app role has SELECT/INSERT only, and a trigger rejects UPDATE/DELETE/TRUNCATE even for owners (migration 0004). It is unpartitioned until P1-06. Its action list adds `login_failed`, `lockout`, `password_change` and `session_revoked`.
+- P1-04 (migration 0006) adds `role_permissions` (unique per role and key; scope check; `amount_limit` ≥ 0), `role_field_access` (unique per role/entity/field), `user_data_assignments`, `user_permission_overrides` (one per user and key; reason required) and `delegations` (end ≥ start, not to self, `revoked_at`) — link-style tables with RLS; role rows cascade to their permissions and field rules. Every write goes through `RbacAdminService` (audited as `rbac_change`).
 - P1-03 (migration 0005) adds `users.mfa_last_step` (last accepted TOTP step — no replay), `roles.require_mfa` (stored; enforced from P1-04), `sessions.stage` (`mfa` = password accepted, code due; `full`) and the revoke reasons `mfa_failed`, `mfa_change`, `password_reset`, `superseded`. `users.mfa_secret_enc` holds the AES-256-GCM sealed secret (`v1.<iv>.<tag>.<ct>`, user id as AAD). New link-style tables `user_recovery_codes` and `password_reset_codes` (RLS) store codes only as HMAC-SHA256 under `AUTH_SECRET_KEY`. The audit action list adds `password_reset_requested`, `password_reset`, `mfa_enabled`, `mfa_disabled`, `mfa_failed`, `mfa_recovery_used`, `mfa_recovery_regenerated`.
 - `instance_tenant_id(code)` (SECURITY DEFINER, `search_path` pinned, EXECUTE for `nexus_app` only) returns the id of the active tenant with that code. That lets the API find its tenant (`ERP_TENANT_CODE`) before anyone signs in, while `tenants` itself stays invisible to the app role.
 

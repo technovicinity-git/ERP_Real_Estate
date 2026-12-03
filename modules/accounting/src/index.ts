@@ -1,2 +1,2 @@
 // @nexus/module-accounting — Accounting (accounting)
-export {};
+export { manifest } from './manifest.js';

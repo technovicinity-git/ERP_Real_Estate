@@ -16,5 +16,8 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/core-metadata": "workspace:*"
   }
 }

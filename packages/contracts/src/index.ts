@@ -5,3 +5,4 @@ export * from './errors.js';
 export * from './filter.js';
 export * from './money.js';
 export * from './pagination.js';
+export * from './rbac.js';

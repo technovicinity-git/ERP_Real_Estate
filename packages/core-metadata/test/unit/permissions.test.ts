@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  allFeaturesEnabled,
+  buildPermissionCatalog,
+  defineModule,
+  type ModuleManifestInput,
+} from '../../src/permissions.js';
+
+const label = (en: string) => ({ en, bn: en });
+
+const RE: ModuleManifestInput = {
+  key: 'real_estate',
+  permissionPrefix: 're',
+  label: label('Real estate'),
+  features: [
+    {
+      key: 'real_estate.rental',
+      label: label('Rental'),
+      owns: { permissions: ['re.lease.*', 'menu.re.leases'] },
+    },
+  ],
+  permissions: [
+    { key: 're.unit.read', label: label('View units') },
+    { key: 're.unit.block', label: label('Block units'), risk: 'medium' },
+    { key: 're.lease.read', label: label('View leases') },
+    { key: 're.lease.create', label: label('Create leases') },
+    { key: 're.lease.export', label: label('Export leases') },
+    { key: 'menu.re.units', label: label('Units menu') },
+    { key: 'menu.re.leases', label: label('Leases menu') },
+  ],
+};
+const CORE: ModuleManifestInput = {
+  key: 'core_admin',
+  permissionPrefix: 'core',
+  label: label('Administration'),
+  alwaysOn: true,
+  permissions: [
+    { key: 'core.user.read', label: label('View users') },
+    { key: 'system.package.apply', label: label('Apply packages'), risk: 'high' },
+  ],
+};
+
+const manifests = () => [defineModule(CORE), defineModule(RE)];
+const keys = (c: ReturnType<typeof buildPermissionCatalog>) => c.entries.map((e) => e.key);
+
+describe('defineModule', () => {
+  it('applies defaults and accepts module, resource and vendor-locked keys', () => {
+    const m = defineModule(RE);
+    expect(m.permissions[0]).toMatchObject({
+      risk: 'low',
+      supportsScope: true,
+      supportsLimit: false,
+      portal: false,
+    });
+    expect(m.alwaysOn).toBe(false);
+  });
+
+  it('rejects a key with another module prefix, duplicates, and owns-globs that match nothing', () => {
+    const bad = (patch: Partial<ModuleManifestInput>) => () => defineModule({ ...RE, ...patch });
+    expect(
+      bad({ permissions: [{ key: 'acc.voucher.post', label: label('x') }], features: [] }),
+    ).toThrow(/must start with "re\."/);
+    expect(
+      bad({
+        features: [],
+        permissions: [
+          { key: 're.unit.read', label: label('a') },
+          { key: 're.unit.read', label: label('b') },
+        ],
+      }),
+    ).toThrow(/duplicate/);
+    expect(
+      bad({
+        features: [
+          {
+            key: 'real_estate.agents',
+            label: label('Agents'),
+            owns: { permissions: ['re.agent.*'] },
+          },
+        ],
+      }),
+    ).toThrow(/matches no permission/);
+    expect(
+      bad({ features: [{ key: 'crm.leads', label: label('x'), owns: { permissions: [] } }] }),
+    ).toThrow(/must start with "real_estate\."/);
+  });
+
+  it('rejects malformed keys', () => {
+    expect(() =>
+      defineModule({ ...RE, features: [], permissions: [{ key: 're.Unit', label: label('x') }] }),
+    ).toThrow();
+  });
+});
+
+describe('buildPermissionCatalog', () => {
+  it('all features on: every declared key, with module, owning feature and vendor lock', () => {
+    const catalog = buildPermissionCatalog(manifests(), allFeaturesEnabled(manifests()));
+    expect(keys(catalog)).toHaveLength(9);
+    expect(catalog.get('re.lease.create')).toMatchObject({
+      module: 'real_estate',
+      feature: 'real_estate.rental',
+      vendorLocked: false,
+    });
+    expect(catalog.get('re.unit.read')?.feature).toBeNull();
+    expect(catalog.get('system.package.apply')?.vendorLocked).toBe(true);
+  });
+
+  it('a deselected feature removes its permissions (and menu keys) completely', () => {
+    const catalog = buildPermissionCatalog(manifests(), {
+      modules: ['real_estate'],
+      features: [],
+    });
+    expect(keys(catalog)).toEqual([
+      'core.user.read',
+      'system.package.apply',
+      're.unit.read',
+      're.unit.block',
+      'menu.re.units',
+    ]);
+  });
+
+  it('a deselected module is absent; always-on modules stay without being listed', () => {
+    const catalog = buildPermissionCatalog(manifests(), { modules: [], features: [] });
+    expect(keys(catalog)).toEqual(['core.user.read', 'system.package.apply']);
+  });
+
+  it('readonly data mode keeps only read/export/print; hidden keeps nothing', () => {
+    const readonly = buildPermissionCatalog(manifests(), {
+      modules: ['real_estate'],
+      features: [],
+      dataModes: { 'real_estate.rental': 'readonly' },
+    });
+    expect(keys(readonly)).toContain('re.lease.read');
+    expect(keys(readonly)).toContain('re.lease.export');
+    expect(keys(readonly)).not.toContain('re.lease.create');
+    expect(keys(readonly)).not.toContain('menu.re.leases');
+
+    const moduleReadonly = buildPermissionCatalog(manifests(), {
+      modules: [],
+      features: [],
+      dataModes: { real_estate: 'readonly' },
+    });
+    expect(keys(moduleReadonly)).toEqual([
+      'core.user.read',
+      'system.package.apply',
+      're.unit.read',
+      're.lease.read',
+      're.lease.export',
+    ]);
+  });
+
+  it('two modules declaring the same key is an error', () => {
+    const copy = defineModule({ ...RE, key: 'real_estate_copy', features: [] });
+    expect(() =>
+      buildPermissionCatalog([...manifests(), copy], {
+        modules: ['real_estate', 'real_estate_copy'],
+        features: ['real_estate.rental'],
+      }),
+    ).toThrow(/declared by two modules/);
+  });
+});

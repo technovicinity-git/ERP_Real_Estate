@@ -1,0 +1,77 @@
+// core_admin manifest (docs/08-MODULES/core-admin.md, 09 §2.1): always on; its permissions.
+import { defineModule, entityPermissions, menuPermissions } from '@nexus/core-metadata';
+
+export const manifest = defineModule({
+  key: 'core_admin',
+  permissionPrefix: 'core',
+  label: { en: 'Administration', bn: 'প্রশাসন' },
+  alwaysOn: true,
+  permissions: [
+    ...entityPermissions('core.user', { en: 'users', bn: 'ব্যবহারকারী' }, [
+      'read',
+      'create',
+      'update',
+      'delete',
+      'export',
+      'print',
+    ]),
+    ...entityPermissions('core.role', { en: 'roles', bn: 'রোল' }, [
+      'read',
+      'create',
+      'update',
+      'delete',
+      {
+        action: 'assign',
+        label: { en: 'Assign roles to users', bn: 'ব্যবহারকারীকে রোল দেওয়া' },
+        risk: 'high',
+      },
+    ]),
+    ...entityPermissions('core.rbac', { en: 'access control', bn: 'অ্যাক্সেস নিয়ন্ত্রণ' }, [
+      {
+        action: 'override',
+        label: { en: 'Grant or deny single permissions', bn: 'একক অনুমতি দেওয়া বা বাতিল' },
+        risk: 'high',
+      },
+      {
+        action: 'view_as',
+        label: { en: 'View as another user', bn: 'অন্য ব্যবহারকারী হিসেবে দেখা' },
+        risk: 'medium',
+      },
+      {
+        action: 'sod',
+        label: { en: 'Manage segregation-of-duties rules', bn: 'দায়িত্ব পৃথকীকরণ নিয়ম পরিচালনা' },
+        risk: 'medium',
+      },
+    ]),
+    ...entityPermissions('core.company', { en: 'companies', bn: 'কোম্পানি' }, [
+      'read',
+      'create',
+      'update',
+      'delete',
+    ]),
+    ...entityPermissions('core.settings', { en: 'settings', bn: 'সেটিংস' }, ['read', 'update']),
+    ...entityPermissions('core.audit', { en: 'the audit log', bn: 'অডিট লগ' }, ['read', 'export']),
+    ...entityPermissions('core.import', { en: 'data imports', bn: 'ডেটা ইমপোর্ট' }, [
+      'read',
+      'create',
+    ]),
+    ...entityPermissions('core.system', { en: 'system information', bn: 'সিস্টেম তথ্য' }, [
+      'read',
+      'update',
+    ]),
+    // Vendor-locked (09 §2.2): in the catalog for completeness, never grantable by a client.
+    {
+      key: 'system.license.view_keys',
+      label: { en: 'View license keys', bn: 'লাইসেন্স কী দেখা' },
+      risk: 'high',
+      supportsScope: false,
+    },
+    {
+      key: 'system.package.apply',
+      label: { en: 'Apply configuration packages', bn: 'কনফিগারেশন প্যাকেজ প্রয়োগ' },
+      risk: 'high',
+      supportsScope: false,
+    },
+    ...menuPermissions([{ key: 'home.dashboard', label: { en: 'Dashboard', bn: 'ড্যাশবোর্ড' } }]),
+  ],
+});

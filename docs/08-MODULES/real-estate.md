@@ -138,7 +138,7 @@ Unit availability summary; sales register; booking register; collection register
 - Hold expiry release + notify salesperson.
 
 ## 10. Permissions (keys)
-`re.project.*`, `re.unit.read|write|block`, `re.hold.create|release`, `re.booking.create|approve|cancel`, `re.sale.read|write|transfer|cancel`, `re.schedule.edit|reschedule|waive`, `re.collection.create|allocate|cancel|clear|bounce` (`allocate` = manual allocation override, wireframe re-receive-payment), `re.registration.*`, `re.handover.*`, `re.commission.*`, `re.lease.*`, `re.report.*`. Record scope by project (user ↔ project assignment).
+Declared in `modules/real-estate/src/manifest.ts` (P1-04). `re.project.*`, `re.unit.read|write|block|export`, `re.hold.create|release`, `re.booking.read|create|approve|cancel|print`, `re.sale.read|write|transfer|cancel|export|print`, `re.schedule.edit|reschedule|waive`, `re.collection.read|create|allocate|cancel|clear|bounce|export|print` (`allocate` = manual allocation override, wireframe re-receive-payment), `re.registration.*`, `re.handover.*`, `re.commission.*`, `re.lease.*`, `re.report.*`. Record scope by project (user ↔ project assignment).
 
 ## 11. Rental (flag `rental`) — basic V1
 `re_leases`: unit, tenant party, start/end, rent, advance/security deposit, escalation % yearly, service charge, billing day. Monthly job generates `re_rent_invoices`; collection reuses collection screen (entity `rent_invoice`). Reports: rent roll, arrears.

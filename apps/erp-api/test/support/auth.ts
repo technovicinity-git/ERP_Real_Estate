@@ -11,7 +11,7 @@ import {
   userCompanyAccess,
   users,
 } from '@nexus/db';
-import type { Express } from 'express';
+import type { Express, Router } from 'express';
 import request, { type Response } from 'supertest';
 
 import {
@@ -25,6 +25,9 @@ import type { AuthConfig } from '../../src/config.js';
 import { Readiness } from '../../src/health.js';
 import { createLogger } from '../../src/logger.js';
 import { type Mailer, MemoryMailer } from '../../src/mail/mailer.js';
+import { MemoryPermissionCache, type PermissionCache } from '../../src/rbac/cache.js';
+import { createCatalog } from '../../src/rbac/catalog.js';
+import { PermissionService } from '../../src/rbac/permission-service.js';
 
 export const ADMIN = { username: 'admin', password: 'Temp-admin-pass-1' };
 export const SALES = { username: 'salma', email: 'salma@demo.test', password: 'Sales-pass-123' };
@@ -116,10 +119,28 @@ export async function startAuthWorld(): Promise<AuthWorld> {
 /** A fresh Express app on the world's database (fresh counters unless given). */
 export async function buildAuthApp(
   world: AuthWorld,
-  options: { counters?: CounterStore; config?: Partial<AuthConfig>; mailer?: Mailer } = {},
-): Promise<{ app: Express; service: AuthService; counters: CounterStore; mailer: Mailer }> {
+  options: {
+    counters?: CounterStore;
+    config?: Partial<AuthConfig>;
+    mailer?: Mailer;
+    permissionCache?: PermissionCache;
+    registerRoutes?: (router: Router) => void;
+  } = {},
+): Promise<{
+  app: Express;
+  service: AuthService;
+  counters: CounterStore;
+  mailer: Mailer;
+  permissions: PermissionService;
+}> {
   const counters = options.counters ?? new MemoryCounterStore(() => world.clock.now);
   const mailer = options.mailer ?? new MemoryMailer();
+  const permissions = new PermissionService({
+    db: world.app.db,
+    catalog: createCatalog(),
+    cache: options.permissionCache ?? new MemoryPermissionCache(() => world.clock.now.getTime()),
+    now: () => world.clock.now,
+  });
   const service = await AuthService.create({
     db: world.app.db,
     counters,
@@ -130,7 +151,7 @@ export async function buildAuthApp(
   const app = createApp({
     logger,
     readiness: new Readiness(),
-    auth: { service, counters, mailer },
+    auth: { service, counters, mailer, permissions },
     trustProxy: 'loopback', // supertest connects from 127.0.0.1; X-Forwarded-For sets req.ip
     registerRoutes: (router) => {
       router.get('/probe', (req, res) => {
@@ -139,9 +160,10 @@ export async function buildAuthApp(
       router.post('/probe', (_req, res) => {
         res.json({ ok: true });
       });
+      options.registerRoutes?.(router);
     },
   });
-  return { app, service, counters, mailer };
+  return { app, service, counters, mailer, permissions };
 }
 
 /** Browser-like client: keeps cookies, echoes the CSRF cookie in X-CSRF-Token. */

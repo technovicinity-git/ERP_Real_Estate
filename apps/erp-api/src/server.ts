@@ -10,6 +10,9 @@ import { type Config, loadConfig } from './config.js';
 import { Readiness } from './health.js';
 import { createLogger } from './logger.js';
 import { SmtpMailer } from './mail/mailer.js';
+import { ValkeyPermissionCache } from './rbac/cache.js';
+import { createCatalog } from './rbac/catalog.js';
+import { PermissionService } from './rbac/permission-service.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -36,6 +39,13 @@ const valkey = new Redis(config.valkeyUrl, {
 valkey.on('error', (err) => logger.warn({ err }, 'Valkey connection error'));
 const counters = new ValkeyCounterStore(valkey);
 const auth = await AuthService.create({ db: database.db, counters, config: config.auth });
+const permissionCache = await ValkeyPermissionCache.create(valkey, logger);
+// Catalog from module manifests + the license (dev provider: all features until P3-05).
+const permissions = new PermissionService({
+  db: database.db,
+  catalog: createCatalog(),
+  cache: permissionCache,
+});
 const mailer = new SmtpMailer(config.mail);
 // Not a readiness check: an SMTP outage must not take sign-in down — only password-reset
 // e-mails fail (logged). Checked once at startup so a misconfiguration shows early.
@@ -50,7 +60,7 @@ const readiness = new Readiness()
 const app = createApp({
   logger,
   readiness,
-  auth: { service: auth, counters, mailer },
+  auth: { service: auth, counters, mailer, permissions },
   trustProxy: config.trustProxy,
 });
 
@@ -70,6 +80,7 @@ function shutdown(signal: NodeJS.Signals): void {
     process.exit(1);
   }, SHUTDOWN_TIMEOUT_MS).unref();
   server.close((error) => {
+    void permissionCache.close();
     valkey.disconnect();
     database
       .close()

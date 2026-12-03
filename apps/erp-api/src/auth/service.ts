@@ -496,7 +496,7 @@ export class AuthService {
         roles: assigned.map(({ key, name }) => ({ key, name })),
         companies: companyRows,
         defaultCompanyId: defaultCompany?.id ?? null,
-        // Effective permission keys arrive with the RBAC engine (P1-04).
+        // Filled by the /auth/me route from the request's permissions (company-dependent).
         permissions: [],
         mfa: { enabled: user.mfaEnabled, recoveryCodesRemaining: codes?.n ?? 0 },
         session: {

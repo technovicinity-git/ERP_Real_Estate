@@ -43,6 +43,13 @@
       "when": 1796210573864,
       "tag": "0005_mfa_reset",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796267585229,
+      "tag": "0006_rbac",
+      "breakpoints": true
     }
   ]
 }

@@ -1,2 +1,2 @@
 // @nexus/module-core-admin — Core / Admin (core_admin)
-export {};
+export { manifest } from './manifest.js';

@@ -13,7 +13,7 @@ const COMPANY = '0190f5a2-1c2b-7d3e-8f40-123456789abc';
 
 const { app, logs } = buildTestApp({
   registerRoutes: (router) => {
-    router.get('/probe/ctx', (req, res) => {
+    router.get('/probe/ctx', async (req, res) => {
       const { requestId, locale, tz, companyId, tenantId, user, branchIds } = req.ctx;
       res.json({
         requestId,
@@ -23,7 +23,7 @@ const { app, logs } = buildTestApp({
         tenantId,
         user,
         branchIds,
-        perms: req.ctx.permissions.size,
+        perms: (await req.ctx.access()) === null ? 0 : 1,
       });
     });
     router.get(

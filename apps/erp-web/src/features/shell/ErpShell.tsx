@@ -4,7 +4,7 @@
 // shortcuts sheet and offline banner, and the page in <main>. The page content is keyed by the
 // tab's company, so a company switch remounts it (fresh queries, no stale form values)
 // while the shell itself stays put.
-import { useMe } from '@nexus/api-client';
+import { useMe, usePermissions } from '@nexus/api-client';
 import { visibleMenu } from '@nexus/core-metadata';
 import { useI18n } from '@nexus/i18n/react';
 import { useNavStore, usePreferencesStore, useSessionStore, useUiStore } from '@nexus/stores';
@@ -38,14 +38,12 @@ const SIDEBAR_RECENT = 5;
  */
 const MenuLink: LinkComponent = (props) => <Link prefetch={false} {...props} />;
 
-/** Until RBAC (P1-04) every menu item is visible; then this becomes the user's `can()`. */
-const canSeeEverything = () => true;
-
 export function ErpShell({ children }: { children: ReactNode }) {
   const { t, locale } = useI18n();
   const pathname = usePathname();
   const router = useRouter();
   const me = useMe();
+  const permissions = usePermissions();
   const { menu } = useShellData();
   const navOpen = useUiStore((s) => s.mobileNavOpen);
   const setNavOpen = useUiStore((s) => s.setMobileNavOpen);
@@ -72,9 +70,10 @@ export function ErpShell({ children }: { children: ReactNode }) {
       [
         toNavGroup('favorites', t('shell.favorites.group'), favorites, locale),
         toNavGroup('recent', t('shell.recent.group'), recent.slice(0, SIDEBAR_RECENT), locale),
-        ...toSidebarGroups(visibleMenu(menu, canSeeEverything), locale, pathname),
+        // Only items the user holds `menu.<key>` for (09 §2.1); empty groups disappear.
+        ...toSidebarGroups(visibleMenu(menu, permissions.has), locale, pathname),
       ].filter((g) => g !== null),
-    [menu, locale, pathname, favorites, recent, t],
+    [menu, locale, pathname, favorites, recent, t, permissions],
   );
   const navLabel = t('shell.nav.label');
 

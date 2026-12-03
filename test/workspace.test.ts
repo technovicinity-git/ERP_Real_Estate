@@ -170,7 +170,9 @@ describe('shared ESLint config (docs/11 §1, AGENTS.md §2)', () => {
     expect(ruleIds).toContain('@typescript-eslint/no-explicit-any');
     expect(ruleIds).toContain('@typescript-eslint/no-floating-promises');
     expect(ruleIds).toContain('no-restricted-imports');
-  });
+    // Type-aware linting builds a TypeScript program of the workspace: slow while the rest of
+    // `pnpm test` runs in parallel, so this one test gets more time than the default 30 s.
+  }, 120_000);
 
   it('bans inline <svg> in apps and modules, but not in the design-system packages', async () => {
     const eslint = new ESLint({ cwd: ROOT });

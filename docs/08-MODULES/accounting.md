@@ -47,4 +47,4 @@ Day book, cash book, bank book, general ledger, party ledger, trial balance (per
 Financial statements as vendor SQL views + report definitions (format configurable via Studio's "statement layout" — account group mapping to lines).
 
 ## 6. Permissions
-`acc.account.*`, `acc.voucher.create|approve|post|reverse`, `acc.period.lock`, `acc.bank.reconcile`, `acc.report.*`, `acc.budget.*`.
+Declared in `modules/accounting/src/manifest.ts` (P1-04). `acc.account.*`, `acc.voucher.read|create|approve|post|reverse|export|print`, `acc.period.lock`, `acc.bank.reconcile`, `acc.report.*`, `acc.budget.*`.

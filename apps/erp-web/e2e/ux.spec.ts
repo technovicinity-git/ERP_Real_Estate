@@ -246,6 +246,8 @@ test.describe('phone', () => {
     await page.getByRole('button', { name: 'Search…' }).click();
     await palette(page).getByRole('option', { name: 'Bookings' }).click();
     await expect(page).toHaveURL(/\/real-estate\/bookings$/);
+    // An unbuilt page loads in full (404): wait until it is interactive before clicking.
+    await ready(page);
 
     await page.getByRole('button', { name: /^Notifications/ }).click();
     const panel = page.getByRole('dialog', { name: 'Notifications' });

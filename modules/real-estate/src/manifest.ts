@@ -1,0 +1,117 @@
+// real_estate manifest (docs/08-MODULES/real-estate.md §10, 09 §2.1). Record scope by project.
+import {
+  CRUD_ACTIONS,
+  defineModule,
+  entityPermissions,
+  menuPermissions,
+} from '@nexus/core-metadata';
+
+export const manifest = defineModule({
+  key: 'real_estate',
+  permissionPrefix: 're',
+  label: { en: 'Real estate', bn: 'রিয়েল এস্টেট' },
+  dependsOn: ['core_admin', 'accounting'],
+  features: [
+    {
+      key: 'real_estate.rental',
+      label: { en: 'Rental & lease', bn: 'ভাড়া ও লিজ' },
+      owns: { permissions: ['re.lease.*'] },
+    },
+    {
+      key: 'real_estate.agents',
+      label: { en: 'Agents & commission', bn: 'এজেন্ট ও কমিশন' },
+      owns: { permissions: ['re.commission.*'] },
+    },
+  ],
+  permissions: [
+    ...entityPermissions('re.project', { en: 'projects', bn: 'প্রকল্প' }, CRUD_ACTIONS),
+    ...entityPermissions('re.unit', { en: 'units', bn: 'ইউনিট' }, [
+      'read',
+      { action: 'write', label: { en: 'Create and edit units', bn: 'ইউনিট তৈরি ও সম্পাদনা' } },
+      {
+        action: 'block',
+        label: { en: 'Block and unblock units', bn: 'ইউনিট ব্লক ও আনব্লক' },
+        risk: 'medium',
+      },
+      'export',
+    ]),
+    ...entityPermissions('re.hold', { en: 'unit holds', bn: 'ইউনিট হোল্ড' }, [
+      'create',
+      { action: 'release', label: { en: 'Release unit holds', bn: 'ইউনিট হোল্ড ছেড়ে দেওয়া' } },
+    ]),
+    ...entityPermissions('re.booking', { en: 'bookings', bn: 'বুকিং' }, [
+      'read',
+      'create',
+      'approve',
+      'cancel',
+      'print',
+    ]),
+    ...entityPermissions('re.sale', { en: 'sales', bn: 'বিক্রয়' }, [
+      'read',
+      { action: 'write', label: { en: 'Create and edit sales', bn: 'বিক্রয় তৈরি ও সম্পাদনা' } },
+      {
+        action: 'transfer',
+        label: { en: 'Transfer sales to another buyer', bn: 'বিক্রয় অন্য ক্রেতার কাছে হস্তান্তর' },
+        risk: 'high',
+      },
+      'cancel',
+      'export',
+      'print',
+    ]),
+    ...entityPermissions('re.schedule', { en: 'payment schedules', bn: 'কিস্তির সূচি' }, [
+      { action: 'edit', label: { en: 'Edit payment schedules', bn: 'কিস্তির সূচি সম্পাদনা' } },
+      {
+        action: 'reschedule',
+        label: { en: 'Reschedule installments', bn: 'কিস্তি পুনঃনির্ধারণ' },
+        risk: 'medium',
+      },
+      {
+        action: 'waive',
+        label: { en: 'Waive charges', bn: 'চার্জ মওকুফ' },
+        risk: 'high',
+        supportsLimit: true,
+      },
+    ]),
+    ...entityPermissions('re.collection', { en: 'collections', bn: 'আদায়' }, [
+      'read',
+      'create',
+      {
+        action: 'allocate',
+        label: { en: 'Allocate collections manually', bn: 'আদায় হাতে বণ্টন' },
+        risk: 'medium',
+      },
+      'cancel',
+      { action: 'clear', label: { en: 'Clear cheques', bn: 'চেক ক্লিয়ার' } },
+      {
+        action: 'bounce',
+        label: { en: 'Record bounced cheques', bn: 'চেক বাউন্স লিপিবদ্ধ' },
+        risk: 'medium',
+      },
+      'export',
+      'print',
+    ]),
+    ...entityPermissions(
+      're.registration',
+      { en: 'registrations', bn: 'রেজিস্ট্রেশন' },
+      CRUD_ACTIONS,
+    ),
+    ...entityPermissions('re.handover', { en: 'handovers', bn: 'হস্তান্তর' }, CRUD_ACTIONS),
+    ...entityPermissions('re.commission', { en: 'commissions', bn: 'কমিশন' }, [
+      ...CRUD_ACTIONS,
+      'approve',
+    ]),
+    ...entityPermissions('re.lease', { en: 'leases', bn: 'লিজ' }, CRUD_ACTIONS),
+    ...entityPermissions('re.report', { en: 'real estate reports', bn: 'রিয়েল এস্টেট রিপোর্ট' }, [
+      'read',
+      'export',
+      'print',
+    ]),
+    ...menuPermissions([
+      { key: 're.projects', label: { en: 'Projects', bn: 'প্রকল্প' } },
+      { key: 're.units', label: { en: 'Units', bn: 'ইউনিট' } },
+      { key: 're.bookings', label: { en: 'Bookings', bn: 'বুকিং' } },
+      { key: 're.sales', label: { en: 'Sales', bn: 'বিক্রয়' } },
+      { key: 're.collections', label: { en: 'Collections', bn: 'আদায়' } },
+    ]),
+  ],
+});

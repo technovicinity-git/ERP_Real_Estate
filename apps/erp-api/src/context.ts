@@ -2,6 +2,7 @@
 // P0-05 fills request-level fields. Auth fills tenant/user/permissions (P1-02); the
 // repository layer adds `tx` through withTenant (P1-05).
 import { AppError, DEFAULT_TIME_ZONE } from '@nexus/contracts';
+import type { CanOptions, EffectivePermissions } from '@nexus/core-auth';
 import type { RequestHandler } from 'express';
 import type { Logger } from 'pino';
 
@@ -25,7 +26,13 @@ export interface Ctx {
   user: CtxUser | null;
   /** The session behind the request (P1-02); null on public routes. */
   sessionId: string | null;
-  permissions: ReadonlySet<string>;
+  /**
+   * The user's effective permissions in `companyId` (09 §2.8), loaded on first use and then
+   * memoized for the request. null without a signed-in, fully verified session and a company.
+   */
+  access: () => Promise<EffectivePermissions | null>;
+  /** `can()` against `access()` with the configured condition evaluator (P1-04). */
+  can: (key: string, options?: CanOptions) => Promise<boolean>;
   /** Child logger bound to the request id. */
   log: Logger;
 }
@@ -64,7 +71,8 @@ export function ctxMiddleware(): RequestHandler {
       branchIds: [],
       user: null,
       sessionId: null,
-      permissions: new Set(),
+      access: () => Promise.resolve(null),
+      can: () => Promise.resolve(false),
       log: req.log,
     };
     next();

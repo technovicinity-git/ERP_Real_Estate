@@ -212,7 +212,7 @@ export const roles = pgTable(
  * Columns of link tables (assignments): tenant for RLS and who/when, but no soft delete,
  * version or custom fields — an assignment is removed outright (and audited, P1-04).
  */
-const linkColumns = () => ({
+export const linkColumns = () => ({
   id: uuid('id').primaryKey().$defaultFn(newId),
   tenantId: uuid('tenant_id').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

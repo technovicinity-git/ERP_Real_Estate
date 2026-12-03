@@ -2,6 +2,7 @@
 // Command palette (Ctrl/⌘+K, 14 §3.1): jump to any page, favorites and recent, and run
 // shell actions. Labels match in both languages, so an English query works in the Bangla UI.
 // Record search joins with the entity APIs (P2-07).
+import { usePermissions } from '@nexus/api-client';
 import { type I18nText, resolveText, visibleMenu } from '@nexus/core-metadata';
 import { useI18n } from '@nexus/i18n/react';
 import { DynamicIcon } from '@nexus/icons/registry';
@@ -31,9 +32,6 @@ import { useModifierKey } from './use-platform';
 import { useCurrentCompany, useShellData } from './use-shell-data';
 import { useSwitchLanguage } from './use-switch-language';
 
-/** Until RBAC (P1-04) every menu item is visible (same rule as the sidebar). */
-const canSeeEverything = () => true;
-
 interface PaletteEntry {
   id: string;
   label: string;
@@ -55,6 +53,7 @@ export function CommandPalette() {
   const mod = useModifierKey();
 
   const { menu } = useShellData();
+  const permissions = usePermissions();
   const { company, companies } = useCurrentCompany();
   const setCompany = useSessionStore((s) => s.setCompany);
   const favorites = useNavStore((s) => s.favorites);
@@ -90,7 +89,7 @@ export function CommandPalette() {
     icon: navIcon(r.icon),
     run: go(r.href),
   }));
-  const pageEntries: PaletteEntry[] = visibleMenu(menu, canSeeEverything).groups.flatMap((g) =>
+  const pageEntries: PaletteEntry[] = visibleMenu(menu, permissions.has).groups.flatMap((g) =>
     g.items.map((item) => ({
       id: `page:${item.path}`,
       label: resolveText(item.label, locale),

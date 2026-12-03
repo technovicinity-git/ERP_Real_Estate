@@ -8,11 +8,13 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  useCan,
   useEnableMfa,
   useForgotPassword,
   useLogin,
   useLogout,
   useMe,
+  usePermissions,
   useResetPassword,
   useVerifyMfa,
 } from '../../src/hooks/auth/index.js';
@@ -235,5 +237,43 @@ describe('MFA and password reset (P1-03)', () => {
       result.current.reset.mutateAsync({ email: 'a@b.test', code: '123456', newPassword: 'x' }),
     );
     expect(calls).toEqual(['csrf', 'forgot:{"email":"a@b.test"}', 'csrf', 'reset']);
+  });
+});
+
+describe('usePermissions / useCan (P1-04)', () => {
+  it('not ready and nothing allowed until /auth/me answers; then exactly its keys', async () => {
+    let answer: (() => void) | undefined;
+    server.use(
+      http.get(`${API}/auth/me`, async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return HttpResponse.json({
+          user: USER,
+          isSuperAdmin: false,
+          roles: [],
+          companies: [],
+          defaultCompanyId: null,
+          permissions: ['re.unit.read', 'menu.re.units'],
+          mfa: { enabled: false, recoveryCodesRemaining: 0 },
+          session: { expiresAt: '2026-12-02T16:00:00.000Z', idleTimeoutMinutes: 30 },
+        });
+      }),
+    );
+    const { wrapper } = setup();
+    const { result } = renderHook(
+      () => ({
+        perms: usePermissions(),
+        canRead: useCan('re.unit.read'),
+        canBlock: useCan('re.unit.block'),
+      }),
+      { wrapper },
+    );
+    expect(result.current.perms.ready).toBe(false);
+    expect(result.current.canRead).toBe(false);
+    await waitFor(() => expect(answer).toBeDefined());
+    answer!();
+    await waitFor(() => expect(result.current.perms.ready).toBe(true));
+    expect(result.current.canRead).toBe(true);
+    expect(result.current.canBlock).toBe(false);
+    expect(result.current.perms.has('menu.re.units')).toBe(true);
   });
 });

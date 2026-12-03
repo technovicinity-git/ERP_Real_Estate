@@ -12,6 +12,7 @@ import {
   type ResetPasswordRequest,
 } from '@nexus/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
 import type { HttpClient } from '../../http.js';
 import { authKeys } from '../../keys/auth.keys.js';
@@ -32,6 +33,31 @@ export function useMe(options: { enabled?: boolean } = {}) {
     retry: false,
     enabled: options.enabled ?? true,
   });
+}
+
+export interface Permissions {
+  /** False until /auth/me has answered: show skeletons, not a guess. */
+  ready: boolean;
+  /** The user holds this permission key in the current company (09 §2). */
+  has: (key: string) => boolean;
+}
+
+/**
+ * The signed-in user's permission keys in the tab's company (from /auth/me). For showing or
+ * hiding UI only — the API checks every request itself. Never check role names (rule 12).
+ */
+export function usePermissions(): Permissions {
+  const me = useMe();
+  const keys = me.data?.permissions;
+  return useMemo(() => {
+    const set = new Set(keys ?? []);
+    return { ready: keys !== undefined, has: (key: string) => set.has(key) };
+  }, [keys]);
+}
+
+/** `true` when the user holds `key` (false while loading). */
+export function useCan(key: string): boolean {
+  return usePermissions().has(key);
 }
 
 export function useLogin() {

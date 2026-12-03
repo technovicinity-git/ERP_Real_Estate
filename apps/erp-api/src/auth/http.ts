@@ -21,7 +21,7 @@ import {
   SESSION_COOKIE,
   SwitchCompanyRequestSchema,
 } from '@nexus/contracts';
-import { hashToken, newToken, safeEqual } from '@nexus/core-auth';
+import { hashToken, newToken, permissionKeys, safeEqual } from '@nexus/core-auth';
 import { type Request, type RequestHandler, type Response, Router } from 'express';
 
 import type { Mailer } from '../mail/mailer.js';
@@ -218,7 +218,9 @@ export function authRoutes({ auth, mfa, passwordReset, mailer }: AuthRouteDeps):
   });
 
   router.get('/auth/me', async (req, res) => {
-    res.json(MeResponseSchema.parse(await auth.me(req.auth!)));
+    const [me, access] = await Promise.all([auth.me(req.auth!), req.ctx.access()]);
+    // Effective permission keys in the request's company (X-Company-Id or default), P1-04.
+    res.json(MeResponseSchema.parse({ ...me, permissions: access ? permissionKeys(access) : [] }));
   });
 
   router.post(

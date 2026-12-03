@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CommandPalette } from '../src/features/shell/CommandPalette';
+import { meFixture } from './fixtures/me';
 import { makeWrapper } from './shell-support';
 
 const push = vi.fn();
@@ -19,9 +20,13 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function openPalette(locale: 'en' | 'bn' = 'en') {
+async function openPalette(locale: 'en' | 'bn' = 'en', permissions?: string[]) {
   const messages = locale === 'bn' ? await loadMessages('bn') : undefined;
-  const ctx = makeWrapper({ locale, ...(messages ? { messages } : {}) });
+  const ctx = makeWrapper({
+    locale,
+    ...(messages ? { messages } : {}),
+    ...(permissions ? { me: meFixture({ permissions }) } : {}),
+  });
   render(<CommandPalette />, { wrapper: ctx.wrapper });
   act(() => ctx.stores.ui.getState().setCommandPaletteOpen(true));
   return ctx;
@@ -80,5 +85,14 @@ describe('CommandPalette', () => {
     expect(fav.textContent).toContain('Leads');
     expect(screen.getByRole('group', { name: 'Recent' }).textContent).toContain('Sales');
     expect(screen.getByRole('option', { name: 'Clear recent pages' })).toBeTruthy();
+  });
+
+  it('lists only the pages the user holds menu.<key> for (09 §2.1)', async () => {
+    await openPalette('en', ['menu.re.units', 'menu.acc.vouchers']);
+    expect(screen.getByRole('option', { name: 'Units' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Vouchers' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: 'Bookings' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Leads' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Dashboard' })).toBeNull();
   });
 });

@@ -1,2 +1,2 @@
 // @nexus/module-reports — Reports & Dashboards (reports)
-export {};
+export { manifest } from './manifest.js';
