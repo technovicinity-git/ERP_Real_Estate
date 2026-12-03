@@ -17,7 +17,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  FormField,
   InlineAlert,
   Input,
   PasswordInput,
@@ -25,63 +24,48 @@ import {
   Skeleton,
   toast,
 } from '@nexus/ui';
-import { type FormEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { z } from 'zod';
 
+import { Field, setServerErrors, useZodForm, type ZodForm } from '../../lib/form';
 import { loginErrorMessage } from '../auth/auth-errors';
+import { CodeSchema } from '../auth/MfaChallengeForm';
 import { RecoveryCodesView } from './RecoveryCodesView';
 
-type Translate = ReturnType<typeof useI18n>['t'];
+const CodeFormSchema = z.object({ code: CodeSchema });
+/** Turning MFA off: the password, and a TOTP or recovery code (09 §1). */
+const DisableSchema = z.object({
+  password: z.string().min(1, 'form.required'),
+  code: z.string().trim().min(6, 'auth.mfa.codeRequired').max(20, 'auth.mfa.codeRequired'),
+});
+/** Server `VALIDATION_FAILED` paths → messages on the fields. */
+const SERVER_FIELDS = { code: 'auth.mfa.wrongCode', password: 'security.wrongPassword' } as const;
 
-/** Server answer → message for the field it concerns (or the whole form). */
-function mfaError(
-  error: unknown,
-  t: Translate,
-): { field: 'password' | 'code' | null; message: string } {
-  if (isApiError(error)) {
-    if (error.code === 'VALIDATION_FAILED') {
-      const path = error.details?.[0]?.path;
-      if (path === 'password') return { field: 'password', message: t('security.wrongPassword') };
-      return { field: 'code', message: t('auth.mfa.wrongCode') };
-    }
-    if (error.code === 'RATE_LIMITED') return { field: null, message: t('security.throttled') };
-  }
-  return { field: null, message: loginErrorMessage(error, t) };
+/** An error that isn't about one field (throttled, network…), shown above the form. */
+function useGeneralError(error: unknown): string | null {
+  const { t } = useI18n();
+  if (!error) return null;
+  if (isApiError(error) && error.code === 'VALIDATION_FAILED') return null;
+  if (isApiError(error) && error.code === 'RATE_LIMITED') return t('security.throttled');
+  return loginErrorMessage(error, t);
 }
 
 /** One 6-digit code field (numeric keyboard, one-time-code autofill). */
-function CodeField({
-  value,
-  onChange,
-  error,
-  label,
-  inputRef,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  error: string | undefined;
-  label: string;
-  inputRef: RefObject<HTMLInputElement | null>;
-}) {
+function CodeField({ form, label }: { form: ZodForm<typeof CodeFormSchema>; label: string }) {
   return (
-    <FormField label={label} error={error}>
+    <Field form={form} name="code" label={label}>
       {(field) => (
         <Input
           {...field}
-          ref={inputRef}
-          name="one-time-code"
           inputMode="numeric"
           autoComplete="one-time-code"
           maxLength={7}
           className="max-w-48 font-mono text-lg tracking-[0.4em]"
-          value={value}
-          onChange={(e) => onChange(e.target.value.replace(/[^\d ]/g, ''))}
         />
       )}
-    </FormField>
+    </Field>
   );
 }
-
-type FormError = { field: 'password' | 'code' | null; message: string } | null;
 
 interface DialogProps {
   open: boolean;
@@ -153,10 +137,9 @@ function SetupBody({
   const { t } = useI18n();
   const start = useStartMfaSetup();
   const enable = useEnableMfa();
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<FormError>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
-  const codeRef = useRef<HTMLInputElement>(null);
+  const form = useZodForm(CodeFormSchema, { defaultValues: { code: '' } });
+  const general = useGeneralError(enable.error);
   const { mutate: startSetup } = start;
 
   // A fresh secret each time the dialog opens (this body mounts on open).
@@ -171,26 +154,18 @@ function SetupBody({
     }
   };
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const value = code.replace(/\s/g, '');
-    if (!/^\d{6}$/.test(value)) {
-      setError({ field: 'code', message: t('auth.mfa.codeRequired') });
-      codeRef.current?.focus();
-      return;
-    }
-    enable.mutate(value, {
+  const submit = form.handleSubmit(({ code }) => {
+    enable.mutate(code, {
       onSuccess: (res) => {
         setCodes(res.recoveryCodes);
         onCodes();
       },
       onError: (err) => {
-        setError(mfaError(err, t));
-        setCode('');
-        codeRef.current?.focus();
+        form.setValue('code', '');
+        setServerErrors(form, err, SERVER_FIELDS, t);
       },
     });
-  };
+  });
 
   if (codes) {
     // The success message waits for Done: a toast under the modal would be hidden by it.
@@ -206,7 +181,7 @@ function SetupBody({
   const groupedSecret = secret.replace(/(.{4})/g, '$1 ').trim();
 
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+    <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
       <DialogHeader>
         <DialogTitle>{t('security.setup.title')}</DialogTitle>
         <DialogDescription>{t('security.setup.step1')}</DialogDescription>
@@ -248,14 +223,8 @@ function SetupBody({
         </div>
       ) : null}
       <p className="text-sm">{t('security.setup.step2')}</p>
-      {error && !error.field ? <InlineAlert tone="danger">{error.message}</InlineAlert> : null}
-      <CodeField
-        label={t('auth.mfa.code')}
-        value={code}
-        onChange={setCode}
-        error={error?.field ? error.message : undefined}
-        inputRef={codeRef}
-      />
+      {general ? <InlineAlert tone="danger">{general}</InlineAlert> : null}
+      <CodeField form={form} label={t('auth.mfa.code')} />
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onCancel}>
           {t('security.cancel')}
@@ -298,50 +267,35 @@ function RegenerateBody({
 }) {
   const { t } = useI18n();
   const regenerate = useRegenerateRecoveryCodes();
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<FormError>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
-  const codeRef = useRef<HTMLInputElement>(null);
+  const form = useZodForm(CodeFormSchema, { defaultValues: { code: '' } });
+  const general = useGeneralError(regenerate.error);
 
-  useEffect(() => codeRef.current?.focus(), []);
+  useEffect(() => form.setFocus('code'), [form]);
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const value = code.replace(/\s/g, '');
-    if (!/^\d{6}$/.test(value)) {
-      setError({ field: 'code', message: t('auth.mfa.codeRequired') });
-      codeRef.current?.focus();
-      return;
-    }
-    regenerate.mutate(value, {
+  const submit = form.handleSubmit(({ code }) => {
+    regenerate.mutate(code, {
       onSuccess: (res) => {
         setCodes(res.recoveryCodes);
         onCodes();
       },
       onError: (err) => {
-        setError(mfaError(err, t));
-        setCode('');
-        codeRef.current?.focus();
+        form.setValue('code', '');
+        setServerErrors(form, err, SERVER_FIELDS, t);
       },
     });
-  };
+  });
 
   if (codes) return <RecoveryCodesView codes={codes} account={account} onDone={onDone} />;
 
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+    <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
       <DialogHeader>
         <DialogTitle>{t('security.regenerate.title')}</DialogTitle>
         <DialogDescription>{t('security.regenerate.description')}</DialogDescription>
       </DialogHeader>
-      {error && !error.field ? <InlineAlert tone="danger">{error.message}</InlineAlert> : null}
-      <CodeField
-        label={t('auth.mfa.code')}
-        value={code}
-        onChange={setCode}
-        error={error?.field ? error.message : undefined}
-        inputRef={codeRef}
-      />
+      {general ? <InlineAlert tone="danger">{general}</InlineAlert> : null}
+      <CodeField form={form} label={t('auth.mfa.code')} />
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onCancel}>
           {t('security.cancel')}
@@ -370,89 +324,54 @@ export function DisableMfaDialog({ open, onOpenChange }: Omit<DialogProps, 'acco
 function DisableBody({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const disable = useDisableMfa();
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
-  const [error, setError] = useState<FormError>(null);
-  const passwordRef = useRef<HTMLInputElement>(null);
-  const codeRef = useRef<HTMLInputElement>(null);
+  const form = useZodForm(DisableSchema, { defaultValues: { password: '', code: '' } });
+  const general = useGeneralError(disable.error);
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!password) {
-      setError({ field: 'password', message: t('security.wrongPassword') });
-      passwordRef.current?.focus();
-      return;
-    }
-    if (code.trim().length < 6) {
-      setError({ field: 'code', message: t('auth.mfa.codeRequired') });
-      codeRef.current?.focus();
-      return;
-    }
-    disable.mutate(
-      { password, code: code.trim() },
-      {
-        onSuccess: () => {
-          toast.success(t('security.disable.done'));
-          onClose();
-        },
-        onError: (err) => {
-          const found = mfaError(err, t);
-          setError(found);
-          if (found.field === 'password') {
-            setPassword('');
-            passwordRef.current?.focus();
-          } else {
-            setCode('');
-            codeRef.current?.focus();
-          }
-        },
+  useEffect(() => form.setFocus('password'), [form]);
+
+  const submit = form.handleSubmit((values) => {
+    disable.mutate(values, {
+      onSuccess: () => {
+        toast.success(t('security.disable.done'));
+        onClose();
       },
-    );
-  };
+      onError: (err) => {
+        const path = isApiError(err) ? err.details?.[0]?.path : undefined;
+        if (path === 'password' || path === 'code') form.setValue(path, '');
+        setServerErrors(form, err, SERVER_FIELDS, t);
+      },
+    });
+  });
 
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+    <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
       <DialogHeader>
         <DialogTitle>{t('security.disable.title')}</DialogTitle>
         <DialogDescription>{t('security.disable.description')}</DialogDescription>
       </DialogHeader>
-      {error && !error.field ? <InlineAlert tone="danger">{error.message}</InlineAlert> : null}
-      <FormField
-        label={t('security.disable.password')}
-        error={error?.field === 'password' ? error.message : undefined}
-      >
+      {general ? <InlineAlert tone="danger">{general}</InlineAlert> : null}
+      <Field form={form} name="password" label={t('security.disable.password')}>
         {(field) => (
           <PasswordInput
             {...field}
-            ref={passwordRef}
-            name="current-password"
             autoComplete="current-password"
             showLabel={t('auth.login.showPassword')}
             hideLabel={t('auth.login.hidePassword')}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
           />
         )}
-      </FormField>
-      <FormField
-        label={t('security.disable.code')}
-        error={error?.field === 'code' ? error.message : undefined}
-      >
+      </Field>
+      <Field form={form} name="code" label={t('security.disable.code')}>
         {(field) => (
           <Input
             {...field}
-            ref={codeRef}
-            name="one-time-code"
             autoComplete="one-time-code"
             autoCapitalize="none"
             spellCheck={false}
             maxLength={20}
             className="font-mono"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
           />
         )}
-      </FormField>
+      </Field>
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onClose}>
           {t('security.cancel')}

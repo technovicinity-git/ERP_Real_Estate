@@ -11,16 +11,24 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  FormField,
   Input,
   toast,
 } from '@nexus/ui';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { z } from 'zod';
 
+import { Field, useZodForm } from '../../../lib/form';
 import { ErrorAlert, useLabel } from '../common';
 
-const KEY = /^[a-z][a-z0-9_]{1,63}$/;
+/** Same rules as `CreateRoleRequestSchema` (07 §4.6), with messages as i18n keys. */
+const RoleFormSchema = z.object({
+  en: z.string().trim().min(1, 'form.required').max(200, 'form.invalid'),
+  bn: z.string().trim().max(200, 'form.invalid'),
+  key: z
+    .string()
+    .trim()
+    .regex(/^[a-z][a-z0-9_]{1,63}$/, 'admin.roles.keyInvalid'),
+});
 
 /** `Sales viewer` → `sales_viewer` (the admin may still edit it). */
 export function keyFromName(name: string): string {
@@ -48,37 +56,34 @@ export function RoleFormDialog({
   const create = useCreateRole();
   const clone = useCloneRole();
   const pending = create.isPending || clone.isPending;
-  const [en, setEn] = useState(
-    cloneOf ? t('admin.roles.copyOf', { role: label(cloneOf.name) }) : '',
-  );
-  const [bn, setBn] = useState('');
-  const [key, setKey] = useState(cloneOf ? keyFromName(`${cloneOf.key}_copy`) : '');
-  const [keyTouched, setKeyTouched] = useState(Boolean(cloneOf));
-  const [errors, setErrors] = useState<{ en?: string; key?: string }>({});
+  const form = useZodForm(RoleFormSchema, {
+    defaultValues: {
+      en: cloneOf ? t('admin.roles.copyOf', { role: label(cloneOf.name) }) : '',
+      bn: '',
+      key: cloneOf ? keyFromName(`${cloneOf.key}_copy`) : '',
+    },
+  });
+  const nameField = form.register('en');
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const found: typeof errors = {};
-    if (!en.trim()) found.en = t('admin.users.required');
-    if (!KEY.test(key)) found.key = t('admin.roles.keyInvalid');
-    setErrors(found);
-    if (Object.keys(found).length) return;
-    const name = { en: en.trim(), ...(bn.trim() ? { bn: bn.trim() } : {}) };
+  const submit = form.handleSubmit((v) => {
+    const name = { en: v.en, ...(v.bn ? { bn: v.bn } : {}) };
     const done = (id: string | undefined) => {
       toast.success(t('admin.roles.created', { role: name.en }));
       onOpenChange(false);
       if (id) router.push(`/admin/roles/${id}`);
     };
     const onError = (err: unknown) => {
-      if (isApiError(err) && err.code === 'DUPLICATE')
-        setErrors({ key: t('admin.errors.duplicate') });
+      if (isApiError(err) && err.code === 'DUPLICATE') {
+        form.setError('key', { type: 'server', message: t('admin.errors.duplicate') });
+        form.setFocus('key');
+      }
     };
     if (cloneOf) {
-      clone.mutate({ id: cloneOf.id, key, name }, { onSuccess: (r) => done(r.id), onError });
+      clone.mutate({ id: cloneOf.id, key: v.key, name }, { onSuccess: (r) => done(r.id), onError });
     } else {
-      create.mutate({ key, name }, { onSuccess: (r) => done(r.id), onError });
+      create.mutate({ key: v.key, name }, { onSuccess: (r) => done(r.id), onError });
     }
-  };
+  });
 
   const error = create.error ?? clone.error;
   const shown = error && !(isApiError(error) && error.code === 'DUPLICATE') ? error : null;
@@ -96,44 +101,40 @@ export function RoleFormDialog({
             {cloneOf ? t('admin.roles.cloneDescription') : t('admin.roles.newDescription')}
           </DialogDescription>
         </DialogHeader>
-        <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
           <ErrorAlert error={shown} />
-          <FormField label={t('admin.roles.nameEn')} {...(errors.en ? { error: errors.en } : {})}>
+          <Field form={form} name="en" label={t('admin.roles.nameEn')}>
             {(field) => (
               <Input
                 {...field}
-                value={en}
                 onChange={(e) => {
-                  setEn(e.target.value);
-                  if (!keyTouched) setKey(keyFromName(e.target.value));
+                  void nameField.onChange(e);
+                  // The key follows the name until the admin edits the key itself.
+                  if (!cloneOf && !form.formState.dirtyFields.key) {
+                    form.setValue('key', keyFromName(e.target.value));
+                  }
                 }}
               />
             )}
-          </FormField>
-          <FormField label={t('admin.roles.nameBn')} hint={t('admin.roles.nameBnHint')}>
-            {(field) => (
-              <Input {...field} lang="bn" value={bn} onChange={(e) => setBn(e.target.value)} />
-            )}
-          </FormField>
-          <FormField
+          </Field>
+          <Field
+            form={form}
+            name="bn"
+            label={t('admin.roles.nameBn')}
+            hint={t('admin.roles.nameBnHint')}
+          >
+            {(field) => <Input {...field} lang="bn" />}
+          </Field>
+          <Field
+            form={form}
+            name="key"
             label={t('admin.roles.key')}
             hint={t('admin.roles.keyHint')}
-            {...(errors.key ? { error: errors.key } : {})}
           >
             {(field) => (
-              <Input
-                {...field}
-                className="font-mono"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={key}
-                onChange={(e) => {
-                  setKeyTouched(true);
-                  setKey(e.target.value);
-                }}
-              />
+              <Input {...field} className="font-mono" autoCapitalize="none" spellCheck={false} />
             )}
-          </FormField>
+          </Field>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               {t('security.cancel')}

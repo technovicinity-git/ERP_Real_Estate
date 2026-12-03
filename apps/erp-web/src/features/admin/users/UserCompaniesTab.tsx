@@ -13,42 +13,61 @@ import {
   SaveBar,
   toast,
 } from '@nexus/ui';
-import { useState } from 'react';
+import { Controller } from 'react-hook-form';
+import { z } from 'zod';
 
+import { fieldError, useZodForm } from '../../../lib/form';
 import { ErrorAlert, QueryState } from '../common';
+
+const CompaniesSchema = z
+  .object({
+    companyIds: z.array(z.uuid()).min(1, 'admin.users.companiesRequired'),
+    defaultId: z.string(),
+  })
+  .refine((v) => v.companyIds.includes(v.defaultId), {
+    path: ['defaultId'],
+    message: 'admin.users.companiesRequired',
+  });
 
 export function UserCompaniesTab({ user }: { user: AdminUserDetail }) {
   const { t } = useI18n();
   const canUpdate = useCan('core.user.update');
   const companies = useAdminCompanies();
   const save = useSetUserCompanies(user.id);
-  const savedIds = user.companies.map((c) => c.companyId);
-  const savedDefault = user.companies.find((c) => c.isDefault)?.companyId ?? null;
-  const [chosen, setChosen] = useState<string[]>(savedIds);
-  const [defaultId, setDefaultId] = useState<string | null>(savedDefault);
-  const [problem, setProblem] = useState<string | null>(null);
+  const saved = {
+    companyIds: user.companies.map((c) => c.companyId),
+    defaultId: user.companies.find((c) => c.isDefault)?.companyId ?? '',
+  };
+  const form = useZodForm(CompaniesSchema, { defaultValues: saved });
+  const chosen = form.watch('companyIds');
+  const problem = fieldError(form, 'companyIds') ?? fieldError(form, 'defaultId');
 
-  const dirty =
-    defaultId !== savedDefault ||
-    chosen.length !== savedIds.length ||
-    chosen.some((c) => !savedIds.includes(c));
+  const submit = form.handleSubmit((v) => {
+    save.mutate(
+      {
+        companies: v.companyIds.map((companyId) => ({
+          companyId,
+          isDefault: companyId === v.defaultId,
+        })),
+      },
+      {
+        onSuccess: () => {
+          form.reset(v);
+          toast.success(t('admin.saved'));
+        },
+      },
+    );
+  });
 
   const toggle = (id: string, on: boolean) => {
     const next = on ? [...chosen, id] : chosen.filter((c) => c !== id);
-    setChosen(next);
-    if (!next.includes(defaultId ?? '')) setDefaultId(next[0] ?? null);
-  };
-
-  const submit = () => {
-    if (!chosen.length || !defaultId) {
-      setProblem(t('admin.users.companiesRequired'));
-      return;
+    form.setValue('companyIds', next, {
+      shouldDirty: true,
+      shouldValidate: form.formState.isSubmitted,
+    });
+    if (!next.includes(form.getValues('defaultId'))) {
+      form.setValue('defaultId', next[0] ?? '', { shouldDirty: true });
     }
-    setProblem(null);
-    save.mutate(
-      { companies: chosen.map((companyId) => ({ companyId, isDefault: companyId === defaultId })) },
-      { onSuccess: () => toast.success(t('admin.saved')) },
-    );
   };
 
   return (
@@ -61,7 +80,11 @@ export function UserCompaniesTab({ user }: { user: AdminUserDetail }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <ErrorAlert error={save.error} />
-        {problem ? <p className="text-sm font-medium text-danger">{problem}</p> : null}
+        {problem ? (
+          <p role="alert" className="text-sm font-medium text-danger">
+            {problem}
+          </p>
+        ) : null}
         <QueryState
           isPending={companies.isPending}
           error={companies.error}
@@ -94,14 +117,21 @@ export function UserCompaniesTab({ user }: { user: AdminUserDetail }) {
                     />
                   </td>
                   <td className="py-2">
-                    <input
-                      type="radio"
-                      name={`default-company-${user.id}`}
-                      aria-label={t('admin.user.defaultIn', { company: c.name })}
-                      className="size-4 accent-primary"
-                      checked={defaultId === c.id}
-                      disabled={!canUpdate || !chosen.includes(c.id)}
-                      onChange={() => setDefaultId(c.id)}
+                    <Controller
+                      control={form.control}
+                      name="defaultId"
+                      render={({ field }) => (
+                        <input
+                          type="radio"
+                          name={`default-company-${user.id}`}
+                          aria-label={t('admin.user.defaultIn', { company: c.name })}
+                          className="size-4 accent-primary"
+                          checked={field.value === c.id}
+                          disabled={!canUpdate || !chosen.includes(c.id)}
+                          onChange={() => field.onChange(c.id)}
+                          onBlur={field.onBlur}
+                        />
+                      )}
                     />
                   </td>
                 </tr>
@@ -110,18 +140,15 @@ export function UserCompaniesTab({ user }: { user: AdminUserDetail }) {
           </table>
         </QueryState>
         <SaveBar
-          dirty={dirty}
+          dirty={form.formState.isDirty}
           message={t('admin.unsavedSome')}
           saveLabel={t('admin.save')}
           savingLabel={t('admin.saving')}
           discardLabel={t('admin.discard')}
           regionLabel={t('admin.unsavedRegion')}
           saving={save.isPending}
-          onSave={submit}
-          onDiscard={() => {
-            setChosen(savedIds);
-            setDefaultId(savedDefault);
-          }}
+          onSave={() => void submit()}
+          onDiscard={() => form.reset(saved)}
         />
       </CardContent>
     </Card>

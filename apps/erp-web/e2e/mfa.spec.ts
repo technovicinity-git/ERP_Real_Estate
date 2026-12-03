@@ -75,7 +75,10 @@ test.describe('two-step sign-in', () => {
     await signIn(page, E2E_MFA_USER, E2E_PASSWORD);
     await page.getByLabel('Verification code').fill('123');
     await page.getByRole('button', { name: 'Verify' }).click();
-    await expect(formAlert(page)).toHaveText('Enter the 6-digit code.');
+    // A malformed code is explained on the field itself (react-hook-form + Zod).
+    await expect(page.getByText('Enter the 6-digit code.')).toBeVisible();
+    await expect(page.getByLabel('Verification code')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByLabel('Verification code')).toBeFocused();
     expect(api.calls.filter((c) => c === 'POST /auth/mfa/verify')).toEqual([]);
   });
 

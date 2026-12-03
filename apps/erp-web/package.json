@@ -15,6 +15,7 @@
     "clean": "node -e \"for (const d of ['.next','dist','test-results','playwright-report']) fs.rmSync(d,{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@hookform/resolvers": "7.0.7",
     "@nexus/api-client": "workspace:*",
     "@nexus/contracts": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
@@ -26,7 +27,9 @@
     "next": "16.4.6",
     "next-themes": "0.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-hook-form": "7.92.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

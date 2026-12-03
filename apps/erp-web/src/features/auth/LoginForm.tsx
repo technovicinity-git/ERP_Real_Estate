@@ -9,10 +9,18 @@ import { useStoreApis } from '@nexus/stores';
 import { Button, FormField, InlineAlert, Input, PasswordInput } from '@nexus/ui';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
+import { z } from 'zod';
 
+import { useZodForm } from '../../lib/form';
 import { safeNext } from '../../lib/safe-next';
 import { loginErrorMessage } from './auth-errors';
+
+/** Both fields required; one message for the pair (a two-field form, 14 §6). */
+const LoginSchema = z.object({
+  username: z.string().trim().min(1, 'auth.login.required'),
+  password: z.string().min(1, 'auth.login.required'),
+});
 
 export function LoginForm() {
   const { t } = useI18n();
@@ -21,45 +29,29 @@ export function LoginForm() {
   const { session } = useStoreApis();
   const next = safeNext(params.get('next'));
   const login = useLogin();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [missing, setMissing] = useState(false);
-  const usernameRef = useRef<HTMLInputElement>(null);
-  const passwordRef = useRef<HTMLInputElement>(null);
+  const form = useZodForm(LoginSchema, { defaultValues: { username: '', password: '' } });
+  const { errors } = form.formState;
 
-  useEffect(() => usernameRef.current?.focus(), []);
+  useEffect(() => form.setFocus('username'), [form]);
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!username.trim() || !password) {
-      setMissing(true);
-      (username.trim() ? passwordRef : usernameRef).current?.focus();
-      return;
-    }
-    setMissing(false);
-    login.mutate(
-      { username: username.trim(), password },
-      {
-        onSuccess: (res) => {
-          // A new user starts in their own default company, not the previous user's.
-          session.getState().reset();
-          const target = encodeURIComponent(next);
-          if (res.mfaRequired) router.replace(`/login/mfa?next=${target}`);
-          else router.replace(res.mustChangePassword ? `/change-password?next=${target}` : next);
-        },
-        onError: () => {
-          setPassword('');
-          passwordRef.current?.focus();
-        },
+  const submit = form.handleSubmit((values) => {
+    login.mutate(values, {
+      onSuccess: (res) => {
+        // A new user starts in their own default company, not the previous user's.
+        session.getState().reset();
+        const target = encodeURIComponent(next);
+        if (res.mfaRequired) router.replace(`/login/mfa?next=${target}`);
+        else router.replace(res.mustChangePassword ? `/change-password?next=${target}` : next);
       },
-    );
-  };
+      onError: () => {
+        form.resetField('password');
+        form.setFocus('password');
+      },
+    });
+  });
 
-  const error = missing
-    ? t('auth.login.required')
-    : login.error
-      ? loginErrorMessage(login.error, t)
-      : null;
+  const missing = errors.username ?? errors.password;
+  const error = missing ? missing.message : login.error ? loginErrorMessage(login.error, t) : null;
   const notice =
     params.get('expired') === '1'
       ? t('auth.login.expired')
@@ -72,7 +64,7 @@ export function LoginForm() {
   return (
     <form
       noValidate
-      onSubmit={submit}
+      onSubmit={(e) => void submit(e)}
       className="flex flex-col gap-4"
       aria-labelledby="login-title"
     >
@@ -88,13 +80,11 @@ export function LoginForm() {
         {(field) => (
           <Input
             {...field}
-            ref={usernameRef}
-            name="username"
+            {...form.register('username')}
+            aria-invalid={errors.username ? true : undefined}
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
           />
         )}
       </FormField>
@@ -102,11 +92,9 @@ export function LoginForm() {
         {(field) => (
           <PasswordInput
             {...field}
-            ref={passwordRef}
-            name="password"
+            {...form.register('password')}
+            aria-invalid={errors.password ? true : undefined}
             autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
             showLabel={t('auth.login.showPassword')}
             hideLabel={t('auth.login.hidePassword')}
           />

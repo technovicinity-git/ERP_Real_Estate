@@ -454,5 +454,7 @@
   "admin.sod.deleted": "Rule deleted",
   "admin.sod.empty": "No rules yet",
   "admin.sod.emptyDescription": "Add a rule for each pair of duties that must stay with different people.",
-  "admin.sod.warned": "Saved, but these separation-of-duties rules now apply to someone:"
+  "admin.sod.warned": "Saved, but these separation-of-duties rules now apply to someone:",
+  "form.required": "This is required.",
+  "form.invalid": "This value isn't valid."
 }

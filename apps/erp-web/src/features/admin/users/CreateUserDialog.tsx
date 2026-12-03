@@ -12,7 +12,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  FormField,
   Input,
   PasswordInput,
   Select,
@@ -23,15 +22,37 @@ import {
   toast,
 } from '@nexus/ui';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useId, useState } from 'react';
+import { useId } from 'react';
+import { Controller } from 'react-hook-form';
+import { z } from 'zod';
 
-import { PASSWORD_MIN } from '../../auth/password-policy';
+import { Field, fieldError, setServerErrors, useZodForm } from '../../../lib/form';
+import { NewPasswordSchema } from '../../auth/ChangePasswordForm';
 import { useCurrentCompany } from '../../shell/use-shell-data';
 import { ErrorAlert } from '../common';
 
-type Field = 'username' | 'fullName' | 'email' | 'password' | 'companies';
-const USERNAME = /^[a-z0-9._-]{3,64}$/;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Same rules as `CreateUserRequestSchema` (07 §4.6), with messages as i18n keys. */
+const NewUserSchema = z
+  .object({
+    fullName: z.string().trim().min(1, 'form.required').max(200, 'form.invalid'),
+    username: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9._-]{3,64}$/, 'admin.users.usernameInvalid'),
+    email: z.union([
+      z.literal(''),
+      z.string().trim().toLowerCase().pipe(z.email('auth.forgot.emailInvalid')),
+    ]),
+    phone: z.string().trim().max(32, 'form.invalid'),
+    password: NewPasswordSchema,
+    companyIds: z.array(z.uuid()).min(1, 'admin.users.companiesRequired'),
+    defaultCompanyId: z.string(),
+  })
+  .refine((v) => v.companyIds.includes(v.defaultCompanyId), {
+    path: ['defaultCompanyId'],
+    message: 'admin.users.companiesRequired',
+  });
 
 export function CreateUserDialog({
   open,
@@ -60,130 +81,92 @@ function CreateUserForm({ onDone }: { onDone: () => void }) {
   const companies = useAdminCompanies();
   const { company } = useCurrentCompany();
   const create = useCreateUser();
-  const [v, setV] = useState({ username: '', fullName: '', email: '', phone: '', password: '' });
-  const [chosen, setChosen] = useState<string[]>(company ? [company.id] : []);
-  const [defaultCompany, setDefaultCompany] = useState<string | null>(company?.id ?? null);
-  const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
-  const companiesLabel = useId();
+  const companiesId = useId();
   const defaultLabel = useId();
+  const form = useZodForm(NewUserSchema, {
+    defaultValues: {
+      fullName: '',
+      username: '',
+      email: '',
+      phone: '',
+      password: '',
+      companyIds: company ? [company.id] : [],
+      defaultCompanyId: company?.id ?? '',
+    },
+  });
+  const chosen = form.watch('companyIds');
 
-  const set = (field: keyof typeof v) => (e: { target: { value: string } }) =>
-    setV((s) => ({ ...s, [field]: e.target.value }));
-
-  const toggleCompany = (id: string, on: boolean) => {
-    const next = on ? [...chosen, id] : chosen.filter((c) => c !== id);
-    setChosen(next);
-    if (!next.includes(defaultCompany ?? '')) setDefaultCompany(next[0] ?? null);
-  };
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const found: Partial<Record<Field, string>> = {};
-    const username = v.username.trim().toLowerCase();
-    if (!USERNAME.test(username)) found.username = t('admin.users.usernameInvalid');
-    if (!v.fullName.trim()) found.fullName = t('admin.users.required');
-    if (v.email.trim() && !EMAIL.test(v.email.trim())) found.email = t('auth.forgot.emailInvalid');
-    if ([...v.password].length < PASSWORD_MIN) found.password = t('auth.password.tooShort');
-    if (!chosen.length || !defaultCompany) found.companies = t('admin.users.companiesRequired');
-    setErrors(found);
-    if (Object.keys(found).length) {
-      const first = (['username', 'fullName', 'email', 'password'] as const).find((f) => found[f]);
-      if (first) document.getElementById(`new-user-${first}`)?.focus();
-      return;
-    }
+  const submit = form.handleSubmit((v) => {
     create.mutate(
       {
-        username,
-        fullName: v.fullName.trim(),
-        ...(v.email.trim() ? { email: v.email.trim().toLowerCase() } : {}),
-        ...(v.phone.trim() ? { phone: v.phone.trim() } : {}),
+        username: v.username,
+        fullName: v.fullName,
+        ...(v.email ? { email: v.email } : {}),
+        ...(v.phone ? { phone: v.phone } : {}),
         password: v.password,
-        companyIds: chosen,
-        defaultCompanyId: defaultCompany!,
+        companyIds: v.companyIds,
+        defaultCompanyId: v.defaultCompanyId,
         locale: 'en',
       },
       {
         onSuccess: (res) => {
-          toast.success(t('admin.users.created', { name: v.fullName.trim() }));
+          toast.success(t('admin.users.created', { name: v.fullName }));
           onDone();
           if (res.id) router.push(`/admin/users/${res.id}`);
         },
         onError: (err) => {
           if (isApiError(err) && err.code === 'DUPLICATE') {
-            setErrors({ username: t('admin.errors.duplicate') });
-          } else if (isApiError(err) && err.code === 'VALIDATION_FAILED') {
-            const server: Partial<Record<Field, string>> = {};
-            for (const d of err.details ?? []) {
-              if (d.path === 'password') server.password = t('auth.password.tooShort');
-              if (d.path === 'username') server.username = t('admin.users.usernameInvalid');
-            }
-            setErrors(server);
+            form.setError('username', { type: 'server', message: t('admin.errors.duplicate') });
+            form.setFocus('username');
+            return;
           }
+          setServerErrors(
+            form,
+            err,
+            { password: 'auth.password.tooShort', username: 'admin.users.usernameInvalid' },
+            t,
+          );
         },
       },
     );
-  };
+  });
 
   const general =
     create.error &&
     !(isApiError(create.error) && ['DUPLICATE', 'VALIDATION_FAILED'].includes(create.error.code))
       ? create.error
       : null;
+  const companiesError = fieldError(form, 'companyIds') ?? fieldError(form, 'defaultCompanyId');
 
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+    <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
       <ErrorAlert error={general} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField id="new-user-fullName" label={t('admin.users.col.name')} error={errors.fullName}>
-          {(field) => (
-            <Input {...field} autoComplete="off" value={v.fullName} onChange={set('fullName')} />
-          )}
-        </FormField>
-        <FormField
-          id="new-user-username"
+        <Field form={form} name="fullName" label={t('admin.users.col.name')}>
+          {(field) => <Input {...field} autoComplete="off" />}
+        </Field>
+        <Field
+          form={form}
+          name="username"
           label={t('admin.users.col.username')}
           hint={t('admin.users.usernameHint')}
-          error={errors.username}
         >
           {(field) => (
-            <Input
-              {...field}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={v.username}
-              onChange={set('username')}
-            />
+            <Input {...field} autoComplete="off" autoCapitalize="none" spellCheck={false} />
           )}
-        </FormField>
-        <FormField id="new-user-email" label={t('admin.users.col.email')} error={errors.email}>
-          {(field) => (
-            <Input
-              {...field}
-              type="email"
-              autoComplete="off"
-              value={v.email}
-              onChange={set('email')}
-            />
-          )}
-        </FormField>
-        <FormField id="new-user-phone" label={t('admin.users.col.phone')}>
-          {(field) => (
-            <Input
-              {...field}
-              type="tel"
-              autoComplete="off"
-              value={v.phone}
-              onChange={set('phone')}
-            />
-          )}
-        </FormField>
+        </Field>
+        <Field form={form} name="email" label={t('admin.users.col.email')}>
+          {(field) => <Input {...field} type="email" autoComplete="off" />}
+        </Field>
+        <Field form={form} name="phone" label={t('admin.users.col.phone')}>
+          {(field) => <Input {...field} type="tel" autoComplete="off" />}
+        </Field>
       </div>
-      <FormField
-        id="new-user-password"
+      <Field
+        form={form}
+        name="password"
         label={t('admin.users.tempPassword')}
         hint={t('admin.users.tempPasswordHint')}
-        error={errors.password}
       >
         {(field) => (
           <PasswordInput
@@ -191,59 +174,77 @@ function CreateUserForm({ onDone }: { onDone: () => void }) {
             autoComplete="new-password"
             showLabel={t('auth.login.showPassword')}
             hideLabel={t('auth.login.hidePassword')}
-            value={v.password}
-            onChange={set('password')}
           />
         )}
-      </FormField>
-      <fieldset
-        className="flex flex-col gap-2"
-        aria-describedby={errors.companies ? `${companiesLabel}-error` : undefined}
-      >
-        <legend id={companiesLabel} className="text-sm font-medium">
-          {t('admin.users.companies')}
-        </legend>
-        {companies.data?.items.map((c) => {
-          const id = `new-user-company-${c.id}`;
-          return (
-            <div key={c.id} className="flex min-h-6 items-center gap-3">
-              <Checkbox
-                id={id}
-                checked={chosen.includes(c.id)}
-                onCheckedChange={(on) => toggleCompany(c.id, on === true)}
-              />
-              <label htmlFor={id} className="text-sm">
-                {c.name}
-              </label>
-            </div>
-          );
-        })}
-        {errors.companies ? (
-          <p id={`${companiesLabel}-error`} className="text-xs font-medium text-danger">
-            {errors.companies}
-          </p>
-        ) : null}
-      </fieldset>
-      {chosen.length > 1 ? (
-        <div className="flex flex-col gap-1.5">
-          <span id={defaultLabel} className="text-sm font-medium">
-            {t('admin.users.defaultCompany')}
-          </span>
-          <Select value={defaultCompany ?? ''} onValueChange={setDefaultCompany}>
-            <SelectTrigger aria-labelledby={defaultLabel}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {companies.data?.items
-                .filter((c) => chosen.includes(c.id))
-                .map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
+      </Field>
+      <Controller
+        control={form.control}
+        name="companyIds"
+        render={({ field }) => (
+          <fieldset
+            className="flex flex-col gap-2"
+            aria-describedby={companiesError ? `${companiesId}-error` : undefined}
+          >
+            <legend className="text-sm font-medium">{t('admin.users.companies')}</legend>
+            {companies.data?.items.map((c, i) => {
+              const id = `${companiesId}-${c.id}`;
+              const value = field.value ?? [];
+              return (
+                <div key={c.id} className="flex min-h-6 items-center gap-3">
+                  <Checkbox
+                    id={id}
+                    ref={i === 0 ? field.ref : undefined}
+                    checked={value.includes(c.id)}
+                    aria-invalid={companiesError ? true : undefined}
+                    onCheckedChange={(on) => {
+                      const next = on ? [...value, c.id] : value.filter((x) => x !== c.id);
+                      field.onChange(next);
+                      if (!next.includes(form.getValues('defaultCompanyId'))) {
+                        form.setValue('defaultCompanyId', next[0] ?? '');
+                      }
+                    }}
+                    onBlur={field.onBlur}
+                  />
+                  <label htmlFor={id} className="text-sm">
                     {c.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
+                  </label>
+                </div>
+              );
+            })}
+            {companiesError ? (
+              <p id={`${companiesId}-error`} className="text-xs font-medium text-danger">
+                {companiesError}
+              </p>
+            ) : null}
+          </fieldset>
+        )}
+      />
+      {chosen.length > 1 ? (
+        <Controller
+          control={form.control}
+          name="defaultCompanyId"
+          render={({ field }) => (
+            <div className="flex flex-col gap-1.5">
+              <span id={defaultLabel} className="text-sm font-medium">
+                {t('admin.users.defaultCompany')}
+              </span>
+              <Select value={field.value} onValueChange={field.onChange}>
+                <SelectTrigger ref={field.ref} aria-labelledby={defaultLabel}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {companies.data?.items
+                    .filter((c) => chosen.includes(c.id))
+                    .map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        />
       ) : null}
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onDone}>

@@ -22,14 +22,8 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
-  FormField,
   Input,
   PageHeader,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   StatusBadge,
   Table,
   TableBody,
@@ -39,8 +33,10 @@ import {
   TableRow,
   toast,
 } from '@nexus/ui';
-import { type FormEvent, useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
+import { z } from 'zod';
 
+import { Field, SelectField, useZodForm } from '../../../lib/form';
 import { ErrorAlert, QueryState, useLabel } from '../common';
 
 function usePermissionLabels() {
@@ -176,26 +172,37 @@ function SodRuleForm({ onDone }: { onDone: () => void }) {
   const create = useCreateSodRule();
   const { all } = usePermissionLabels();
   const label = useLabel();
-  const [name, setName] = useState('');
-  const [a, setA] = useState('');
-  const [b, setB] = useState('');
-  const [mode, setMode] = useState<'warn' | 'block'>('block');
-  const [errors, setErrors] = useState<{ name?: string; a?: string; b?: string }>({});
   const listId = useId();
-  const modeLabel = useId();
-  const known = (k: string) => all.some((p) => p.key === k.trim());
+  const schema = useMemo(() => {
+    const known = new Set(all.map((p) => p.key));
+    const key = z
+      .string()
+      .trim()
+      .refine((k) => known.has(k), 'admin.overrides.unknownKey');
+    return z
+      .object({
+        name: z.string().trim().min(1, 'form.required').max(200, 'form.invalid'),
+        permissionA: key,
+        permissionB: key,
+        mode: z.enum(['warn', 'block']),
+      })
+      .refine((v) => v.permissionA !== v.permissionB, {
+        path: ['permissionB'],
+        message: 'admin.sod.samePermission',
+      });
+  }, [all]);
+  const form = useZodForm(schema, {
+    defaultValues: { name: '', permissionA: '', permissionB: '', mode: 'block' },
+  });
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const found: typeof errors = {};
-    if (!name.trim()) found.name = t('admin.users.required');
-    if (!known(a)) found.a = t('admin.overrides.unknownKey');
-    if (!known(b)) found.b = t('admin.overrides.unknownKey');
-    else if (a.trim() === b.trim()) found.b = t('admin.sod.samePermission');
-    setErrors(found);
-    if (Object.keys(found).length) return;
+  const submit = form.handleSubmit((v) => {
     create.mutate(
-      { name: { en: name.trim() }, permissionA: a.trim(), permissionB: b.trim(), mode },
+      {
+        name: { en: v.name },
+        permissionA: v.permissionA,
+        permissionB: v.permissionB,
+        mode: v.mode,
+      },
       {
         onSuccess: () => {
           toast.success(t('admin.sod.created'));
@@ -203,14 +210,10 @@ function SodRuleForm({ onDone }: { onDone: () => void }) {
         },
       },
     );
-  };
+  });
 
-  const pick = (value: string, set: (v: string) => void, title: string, error?: string) => (
-    <FormField
-      label={title}
-      hint={t('admin.overrides.permissionHint')}
-      {...(error ? { error } : {})}
-    >
+  const pick = (name: 'permissionA' | 'permissionB', title: string) => (
+    <Field form={form} name={name} label={title} hint={t('admin.overrides.permissionHint')}>
       {(field) => (
         <Input
           {...field}
@@ -218,21 +221,19 @@ function SodRuleForm({ onDone }: { onDone: () => void }) {
           autoComplete="off"
           spellCheck={false}
           className="font-mono"
-          value={value}
-          onChange={(e) => set(e.target.value)}
         />
       )}
-    </FormField>
+    </Field>
   );
 
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+    <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
       <ErrorAlert error={create.error} />
-      <FormField label={t('admin.sod.name')} {...(errors.name ? { error: errors.name } : {})}>
-        {(field) => <Input {...field} value={name} onChange={(e) => setName(e.target.value)} />}
-      </FormField>
-      {pick(a, setA, t('admin.sod.permissionA'), errors.a)}
-      {pick(b, setB, t('admin.sod.permissionB'), errors.b)}
+      <Field form={form} name="name" label={t('admin.sod.name')}>
+        {(field) => <Input {...field} />}
+      </Field>
+      {pick('permissionA', t('admin.sod.permissionA'))}
+      {pick('permissionB', t('admin.sod.permissionB'))}
       <datalist id={listId}>
         {all.map((p) => (
           <option key={p.key} value={p.key}>
@@ -240,20 +241,16 @@ function SodRuleForm({ onDone }: { onDone: () => void }) {
           </option>
         ))}
       </datalist>
-      <div className="flex w-48 flex-col gap-1.5">
-        <span id={modeLabel} className="text-sm font-medium">
-          {t('admin.sod.mode')}
-        </span>
-        <Select value={mode} onValueChange={(v) => setMode(v as 'warn' | 'block')}>
-          <SelectTrigger aria-labelledby={modeLabel}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="block">{t('admin.sod.block')}</SelectItem>
-            <SelectItem value="warn">{t('admin.sod.warn')}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      <SelectField
+        form={form}
+        name="mode"
+        label={t('admin.sod.mode')}
+        className="w-48"
+        options={[
+          { value: 'block', label: t('admin.sod.block') },
+          { value: 'warn', label: t('admin.sod.warn') },
+        ]}
+      />
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onDone}>
           {t('security.cancel')}

@@ -19,13 +19,7 @@ import {
   CardTitle,
   DateText,
   EmptyState,
-  FormField,
   Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   StatusBadge,
   Table,
   TableBody,
@@ -35,8 +29,10 @@ import {
   TableRow,
   toast,
 } from '@nexus/ui';
-import { type FormEvent, useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
+import { z } from 'zod';
 
+import { Field, SelectField, useZodForm } from '../../../lib/form';
 import { ErrorAlert, QueryState, SCOPE_KEYS, useLabel } from '../common';
 import { STAFF_SCOPES } from '../matrix-model';
 import { SodWarnings } from './UserRolesTab';
@@ -49,16 +45,8 @@ export function UserOverridesTab({ user }: { user: AdminUserDetail }) {
   const catalog = useAdminCatalog();
   const set = useSetOverride(user.id);
   const remove = useRemoveOverride(user.id);
-  const [key, setKey] = useState('');
-  const [effect, setEffect] = useState<'allow' | 'deny'>('allow');
-  const [scope, setScope] = useState<DataScope>('company');
-  const [reason, setReason] = useState('');
-  const [expires, setExpires] = useState('');
-  const [errors, setErrors] = useState<{ key?: string; reason?: string }>({});
   const [warnings, setWarnings] = useState<SodWarning[]>([]);
   const listId = useId();
-  const effectLabel = useId();
-  const scopeLabel = useId();
 
   const permissions = useMemo(
     () =>
@@ -70,33 +58,49 @@ export function UserOverridesTab({ user }: { user: AdminUserDetail }) {
   );
   const labelOf = (k: string) => label(permissions.find((p) => p.key === k)?.label) || k;
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const found: typeof errors = {};
-    if (!permissions.some((p) => p.key === key.trim())) found.key = t('admin.overrides.unknownKey');
-    if (!reason.trim()) found.reason = t('admin.users.required');
-    setErrors(found);
-    if (Object.keys(found).length) return;
+  const schema = useMemo(() => {
+    const known = new Set(permissions.map((p) => p.key));
+    return z.object({
+      key: z
+        .string()
+        .trim()
+        .refine((k) => known.has(k), 'admin.overrides.unknownKey'),
+      effect: z.enum(['allow', 'deny']),
+      scope: z.enum(STAFF_SCOPES as [DataScope, ...DataScope[]]),
+      /** Business date (YYYY-MM-DD) the override ends, Dhaka time; empty = no end. */
+      expires: z.union([z.literal(''), z.iso.date('form.invalid')]),
+      reason: z.string().trim().min(1, 'form.required').max(500, 'form.invalid'),
+    });
+  }, [permissions]);
+  const empty = {
+    key: '',
+    effect: 'allow' as const,
+    scope: 'company' as const,
+    expires: '',
+    reason: '',
+  };
+  const form = useZodForm(schema, { defaultValues: empty });
+  const effect = form.watch('effect');
+
+  const submit = form.handleSubmit((v) => {
     setWarnings([]);
     set.mutate(
       {
-        key: key.trim(),
-        effect,
-        ...(effect === 'allow' ? { scope } : {}),
-        reason: reason.trim(),
-        expiresAt: expires ? new Date(`${expires}T23:59:59+06:00`).toISOString() : null,
+        key: v.key,
+        effect: v.effect,
+        ...(v.effect === 'allow' ? { scope: v.scope } : {}),
+        reason: v.reason,
+        expiresAt: v.expires ? new Date(`${v.expires}T23:59:59+06:00`).toISOString() : null,
       },
       {
         onSuccess: (res) => {
           setWarnings(res.warnings);
-          setKey('');
-          setReason('');
-          setExpires('');
+          form.reset(empty);
           toast.success(t('admin.saved'));
         },
       },
     );
-  };
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -189,13 +193,14 @@ export function UserOverridesTab({ user }: { user: AdminUserDetail }) {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <form noValidate onSubmit={submit} className="flex flex-col gap-3">
+            <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
               <ErrorAlert error={set.error} />
               <SodWarnings warnings={warnings} />
-              <FormField
+              <Field
+                form={form}
+                name="key"
                 label={t('admin.overrides.permission')}
                 hint={t('admin.overrides.permissionHint')}
-                {...(errors.key ? { error: errors.key } : {})}
               >
                 {(field) => (
                   <Input
@@ -204,11 +209,9 @@ export function UserOverridesTab({ user }: { user: AdminUserDetail }) {
                     autoComplete="off"
                     spellCheck={false}
                     className="font-mono"
-                    value={key}
-                    onChange={(e) => setKey(e.target.value)}
                   />
                 )}
-              </FormField>
+              </Field>
               <datalist id={listId}>
                 {permissions.map((p) => (
                   <option key={p.key} value={p.key}>
@@ -217,58 +220,37 @@ export function UserOverridesTab({ user }: { user: AdminUserDetail }) {
                 ))}
               </datalist>
               <div className="flex flex-wrap gap-3">
-                <div className="flex w-44 flex-col gap-1.5">
-                  <span id={effectLabel} className="text-sm font-medium">
-                    {t('admin.overrides.effect')}
-                  </span>
-                  <Select value={effect} onValueChange={(v) => setEffect(v as 'allow' | 'deny')}>
-                    <SelectTrigger aria-labelledby={effectLabel}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="allow">{t('admin.overrides.allow')}</SelectItem>
-                      <SelectItem value="deny">{t('admin.overrides.deny')}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                <SelectField
+                  form={form}
+                  name="effect"
+                  label={t('admin.overrides.effect')}
+                  className="w-44"
+                  options={[
+                    { value: 'allow', label: t('admin.overrides.allow') },
+                    { value: 'deny', label: t('admin.overrides.deny') },
+                  ]}
+                />
                 {effect === 'allow' ? (
-                  <div className="flex w-44 flex-col gap-1.5">
-                    <span id={scopeLabel} className="text-sm font-medium">
-                      {t('admin.roles.scope')}
-                    </span>
-                    <Select value={scope} onValueChange={(v) => setScope(v as DataScope)}>
-                      <SelectTrigger aria-labelledby={scopeLabel}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {STAFF_SCOPES.map((s) => (
-                          <SelectItem key={s} value={s}>
-                            {t(SCOPE_KEYS[s])}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <SelectField
+                    form={form}
+                    name="scope"
+                    label={t('admin.roles.scope')}
+                    className="w-44"
+                    options={STAFF_SCOPES.map((s) => ({ value: s, label: t(SCOPE_KEYS[s]) }))}
+                  />
                 ) : null}
-                <FormField label={t('admin.overrides.until')} className="w-48">
-                  {(field) => (
-                    <Input
-                      {...field}
-                      type="date"
-                      value={expires}
-                      onChange={(e) => setExpires(e.target.value)}
-                    />
-                  )}
-                </FormField>
+                <Field
+                  form={form}
+                  name="expires"
+                  label={t('admin.overrides.until')}
+                  className="w-48"
+                >
+                  {(field) => <Input {...field} type="date" />}
+                </Field>
               </div>
-              <FormField
-                label={t('admin.overrides.reason')}
-                {...(errors.reason ? { error: errors.reason } : {})}
-              >
-                {(field) => (
-                  <Input {...field} value={reason} onChange={(e) => setReason(e.target.value)} />
-                )}
-              </FormField>
+              <Field form={form} name="reason" label={t('admin.overrides.reason')}>
+                {(field) => <Input {...field} />}
+              </Field>
               <div>
                 <Button type="submit" disabled={set.isPending}>
                   {set.isPending ? t('admin.saving') : t('admin.overrides.save')}

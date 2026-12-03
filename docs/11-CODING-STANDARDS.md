@@ -52,7 +52,7 @@ modules/real-estate/
 | Server state (API data) | **TanStack Query v5** | The only way to fetch/mutate API data in the browser |
 | API access | **Custom hooks** in `packages/api-client` | Components call hooks, never `fetch`/`apiClient` directly |
 | Client state | **Zustand** | UI/session/preferences only; never a copy of server data |
-| Forms | react-hook-form + zod resolver (generated from metadata) | |
+| Forms | react-hook-form + zod resolver (generated from metadata) | Hand-written forms use `useZodForm(schema)` + `<Field>` from `apps/erp-web/src/lib/form.tsx`: schema messages are i18n keys (translated on display), server `VALIDATION_FAILED` details go back to fields with `setServerErrors`. No `useState` per field, no hand-written validation in `onSubmit` |
 | Tables | TanStack Table + TanStack Virtual | via `packages/ui` DataGrid |
 | Styling | Tailwind CSS 4 + shadcn/ui primitives + `cva` variants + `cn()` | Design tokens as CSS variables |
 | Icons | **Reusable SVG components** in `packages/icons` | No inline `<svg>` in features, no extra icon libraries. shadcn's default `lucide-react` imports are replaced with `packages/icons`; `lucide-react` is blocked by ESLint `no-restricted-imports` |
@@ -331,6 +331,7 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | class-variance-authority / clsx / tailwind-merge | 0.7.x / 2.1.x / 3.7.x | `cn()` + variants in `packages/ui` |
 | sonner | 2.0.x | toasts, wrapped as `Toaster` + `toast` + `toastWithUndo` in `@nexus/ui` (apps never import it directly); the toast region is labelled "Messages" (the bell is "Notifications") |
 | cmdk | 1.1.x | `Command` / `CommandDialog` primitive in `@nexus/ui` (shadcn Command): filtered combobox + listbox for the command palette |
+| react-hook-form / @hookform/resolvers | 7.92.x / 7.0.x | every hand-written form in erp-web via `useZodForm` (`src/lib/form.tsx`): Zod schema → resolver, errors translated through i18n keys |
 | radix-ui | 1.8.x | unified Radix package for all shadcn primitives (replaced `@radix-ui/react-slot`) |
 | culori | 4.0.x | token contrast test (dev) |
 | @fontsource/inter, @fontsource/noto-sans-bengali | 5.3.x | self-hosted fonts in Storybook (apps use next/font) |

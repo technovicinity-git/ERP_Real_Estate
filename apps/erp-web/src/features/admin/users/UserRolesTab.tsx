@@ -20,11 +20,6 @@ import {
   CardTitle,
   EmptyState,
   InlineAlert,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   StatusBadge,
   Table,
   TableBody,
@@ -34,11 +29,18 @@ import {
   TableRow,
   toast,
 } from '@nexus/ui';
-import { type FormEvent, useId, useState } from 'react';
+import { useState } from 'react';
+import { z } from 'zod';
 
+import { SelectField, useZodForm } from '../../../lib/form';
 import { ErrorAlert, QueryState, useLabel } from '../common';
 
 const ALL = 'all';
+
+const AssignSchema = z.object({
+  roleId: z.string().min(1, 'admin.user.chooseRole'),
+  companyId: z.string(),
+});
 
 export function SodWarnings({ warnings }: { warnings: readonly SodWarning[] }) {
   const { t } = useI18n();
@@ -70,27 +72,22 @@ export function UserRolesTab({ user }: { user: AdminUserDetail }) {
   const companies = useAdminCompanies();
   const assign = useAssignRole(user.id);
   const unassign = useUnassignRole(user.id);
-  const [roleId, setRoleId] = useState('');
-  const [companyId, setCompanyId] = useState<string>(ALL);
   const [warnings, setWarnings] = useState<SodWarning[]>([]);
-  const roleLabel = useId();
-  const companyLabel = useId();
+  const form = useZodForm(AssignSchema, { defaultValues: { roleId: '', companyId: ALL } });
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!roleId) return;
+  const submit = form.handleSubmit(({ roleId, companyId }) => {
     setWarnings([]);
     assign.mutate(
       { roleId, companyId: companyId === ALL ? null : companyId },
       {
         onSuccess: (res) => {
           setWarnings(res.warnings);
-          setRoleId('');
+          form.reset({ roleId: '', companyId });
           toast.success(t('admin.user.roleAssigned'));
         },
       },
     );
-  };
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -179,48 +176,31 @@ export function UserRolesTab({ user }: { user: AdminUserDetail }) {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={submit} className="flex flex-col gap-3">
+            <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
               <ErrorAlert error={assign.error} />
               <SodWarnings warnings={warnings} />
               <div className="flex flex-wrap items-end gap-3">
-                <div className="flex min-w-56 flex-1 flex-col gap-1.5">
-                  <span id={roleLabel} className="text-sm font-medium">
-                    {t('admin.roles.col.role')}
-                  </span>
-                  <Select value={roleId} onValueChange={setRoleId}>
-                    <SelectTrigger aria-labelledby={roleLabel}>
-                      <SelectValue placeholder={t('admin.user.chooseRole')} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {roles.data?.items
-                        .filter((r) => r.active)
-                        .map((r) => (
-                          <SelectItem key={r.id} value={r.id}>
-                            {label(r.name)}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex min-w-56 flex-col gap-1.5">
-                  <span id={companyLabel} className="text-sm font-medium">
-                    {t('admin.user.where')}
-                  </span>
-                  <Select value={companyId} onValueChange={setCompanyId}>
-                    <SelectTrigger aria-labelledby={companyLabel}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={ALL}>{t('admin.user.allCompanies')}</SelectItem>
-                      {companies.data?.items.map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {c.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Button type="submit" disabled={!roleId || assign.isPending}>
+                <SelectField
+                  form={form}
+                  name="roleId"
+                  label={t('admin.roles.col.role')}
+                  placeholder={t('admin.user.chooseRole')}
+                  className="min-w-56 flex-1"
+                  options={(roles.data?.items ?? [])
+                    .filter((r) => r.active)
+                    .map((r) => ({ value: r.id, label: label(r.name) }))}
+                />
+                <SelectField
+                  form={form}
+                  name="companyId"
+                  label={t('admin.user.where')}
+                  className="min-w-56"
+                  options={[
+                    { value: ALL, label: t('admin.user.allCompanies') },
+                    ...(companies.data?.items ?? []).map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                />
+                <Button type="submit" disabled={assign.isPending}>
                   {assign.isPending ? t('admin.saving') : t('admin.user.assign')}
                 </Button>
               </div>

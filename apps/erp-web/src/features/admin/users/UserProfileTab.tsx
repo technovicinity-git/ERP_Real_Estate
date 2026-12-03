@@ -13,16 +13,35 @@ import {
   CardTitle,
   ConfirmDialog,
   DateText,
-  FormField,
   Input,
   SaveBar,
   toast,
 } from '@nexus/ui';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { z } from 'zod';
 
+import { Field, useZodForm } from '../../../lib/form';
 import { ErrorAlert } from '../common';
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/**
+ * Rules for the fields this admin may edit; others are shown as they come (possibly masked,
+ * `*****test`) and never validated or sent.
+ */
+function profileSchema(editable: (field: string) => boolean) {
+  const free = z.string();
+  return z.object({
+    fullName: editable('full_name')
+      ? z.string().trim().min(1, 'form.required').max(200, 'form.invalid')
+      : free,
+    email: editable('email')
+      ? z.union([
+          z.literal(''),
+          z.string().trim().toLowerCase().pipe(z.email('auth.forgot.emailInvalid')),
+        ])
+      : free,
+    phone: editable('phone') ? z.string().trim().max(32, 'form.invalid') : free,
+  });
+}
 
 export function UserProfileTab({ user }: { user: AdminUserDetail }) {
   const { t, locale } = useI18n();
@@ -30,43 +49,40 @@ export function UserProfileTab({ user }: { user: AdminUserDetail }) {
   const update = useUpdateUser(user.id);
   const unlock = useUnlockUser(user.id);
   const revoke = useRevokeUserSessions(user.id);
-  const saved = { fullName: user.fullName ?? '', email: user.email ?? '', phone: user.phone ?? '' };
-  const [v, setV] = useState(saved);
-  const [emailError, setEmailError] = useState<string | undefined>();
   const [confirm, setConfirm] = useState<'deactivate' | 'activate' | 'revoke' | null>(null);
 
   const level = (field: string) => user.fields[field] ?? 'hidden';
   const editable = (field: string) => canUpdate && level(field) === 'edit';
-  const changed = (Object.keys(saved) as (keyof typeof saved)[]).filter((k) => v[k] !== saved[k]);
+  const schema = useMemo(
+    () => profileSchema((f) => canUpdate && (user.fields[f] ?? 'hidden') === 'edit'),
+    [canUpdate, user.fields],
+  );
+  const saved = { fullName: user.fullName ?? '', email: user.email ?? '', phone: user.phone ?? '' };
+  const form = useZodForm(schema, { defaultValues: saved });
+  const { dirtyFields, isDirty } = form.formState;
+  const changes = Object.keys(dirtyFields).length;
 
-  const save = () => {
-    if (v.email.trim() && !EMAIL.test(v.email.trim())) {
-      setEmailError(t('auth.forgot.emailInvalid'));
-      return;
-    }
-    setEmailError(undefined);
+  const save = form.handleSubmit((v) => {
     update.mutate(
       {
-        ...(changed.includes('fullName') ? { fullName: v.fullName.trim() } : {}),
-        ...(changed.includes('email') ? { email: v.email.trim() || null } : {}),
-        ...(changed.includes('phone') ? { phone: v.phone.trim() || null } : {}),
+        ...(dirtyFields.fullName ? { fullName: v.fullName } : {}),
+        ...(dirtyFields.email ? { email: v.email || null } : {}),
+        ...(dirtyFields.phone ? { phone: v.phone || null } : {}),
       },
-      { onSuccess: () => toast.success(t('admin.saved')) },
+      {
+        onSuccess: () => {
+          form.reset(v); // the saved values are the new baseline
+          toast.success(t('admin.saved'));
+        },
+      },
     );
-  };
+  });
 
   const field = (name: 'fullName' | 'email' | 'phone', snake: string, label: string) =>
     level(snake) === 'hidden' ? null : (
-      <FormField label={label} {...(name === 'email' && emailError ? { error: emailError } : {})}>
-        {(props) => (
-          <Input
-            {...props}
-            value={v[name]}
-            readOnly={!editable(snake)}
-            onChange={(e) => setV((s) => ({ ...s, [name]: e.target.value }))}
-          />
-        )}
-      </FormField>
+      <Field form={form} name={name} label={label}>
+        {(props) => <Input {...props} readOnly={!editable(snake)} />}
+      </Field>
     );
 
   return (
@@ -163,15 +179,15 @@ export function UserProfileTab({ user }: { user: AdminUserDetail }) {
       ) : null}
 
       <SaveBar
-        dirty={changed.length > 0}
-        message={t('admin.unsaved', { count: changed.length })}
+        dirty={isDirty}
+        message={t('admin.unsaved', { count: changes })}
         saveLabel={t('admin.save')}
         savingLabel={t('admin.saving')}
         discardLabel={t('admin.discard')}
         regionLabel={t('admin.unsavedRegion')}
         saving={update.isPending}
-        onSave={save}
-        onDiscard={() => setV(saved)}
+        onSave={() => void save()}
+        onDiscard={() => form.reset(saved)}
       />
 
       <ConfirmDialog
