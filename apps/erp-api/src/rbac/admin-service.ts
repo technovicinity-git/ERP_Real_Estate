@@ -6,7 +6,14 @@
 //
 // HTTP routes and the Access Control UI come with P1-04b; they check `core.role.*` /
 // `core.rbac.*` permissions before calling this service.
-import { AppError, type DataScope, type FieldAccessLevel, MoneyString } from '@nexus/contracts';
+import {
+  AppError,
+  type DataScope,
+  type FieldAccessLevel,
+  type Label,
+  MoneyString,
+  type SodWarning,
+} from '@nexus/contracts';
 import type { TimeWindow } from '@nexus/core-auth';
 import type { PermissionCatalog } from '@nexus/core-metadata';
 import {
@@ -16,6 +23,7 @@ import {
   roleFieldAccess,
   rolePermissions,
   roles,
+  sodRules,
   type Transaction,
   userDataAssignments,
   userPermissionOverrides,
@@ -23,10 +31,11 @@ import {
   users,
   withTenant,
 } from '@nexus/db';
-import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
 
 import type { RequestMeta } from '../auth/service.js';
 import type { PermissionService } from './permission-service.js';
+import { enforceSod, findSodConflicts, type SodRuleView } from './sod.js';
 
 export interface Actor {
   tenantId: string;
@@ -139,11 +148,70 @@ export class RbacAdminService {
     }
   }
 
+  private async sodRules(tx: Transaction): Promise<SodRuleView[]> {
+    return tx
+      .select({
+        id: sodRules.id,
+        name: sodRules.name,
+        permissionA: sodRules.permissionA,
+        permissionB: sodRules.permissionB,
+        mode: sodRules.mode,
+        active: sodRules.active,
+      })
+      .from(sodRules)
+      .where(eq(sodRules.active, true));
+  }
+
+  /**
+   * Every permission key the user would hold in `companyId` (null = any company): their roles
+   * assigned there or everywhere, plus allow overrides, plus `extra`.
+   */
+  private async userKeys(
+    tx: Transaction,
+    userId: string,
+    companyId: string | null,
+    extra: string[] = [],
+  ): Promise<Set<string>> {
+    const assigned = await tx
+      .select({ key: rolePermissions.permissionKey })
+      .from(userRoles)
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .innerJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
+      .where(
+        and(
+          eq(userRoles.userId, userId),
+          eq(roles.active, true),
+          isNull(roles.deletedAt),
+          companyId === null
+            ? undefined
+            : or(isNull(userRoles.companyId), eq(userRoles.companyId, companyId)),
+        ),
+      );
+    const allowed = await tx
+      .select({ key: userPermissionOverrides.permissionKey })
+      .from(userPermissionOverrides)
+      .where(
+        and(
+          eq(userPermissionOverrides.userId, userId),
+          eq(userPermissionOverrides.effect, 'allow'),
+        ),
+      );
+    return new Set([...assigned.map((a) => a.key), ...allowed.map((a) => a.key), ...extra]);
+  }
+
+  private static selfProtect(actor: Actor, userId: string, what: string): void {
+    if (actor.userId === userId) {
+      throw new AppError('INVALID_STATE', `You can’t ${what} yourself; ask another administrator`, {
+        details: [{ path: 'userId', code: 'self_protection', message: 'Not on yourself' }],
+      });
+    }
+  }
+
   // ----------------------------------------------------------------- roles
 
   async createRole(
     actor: Actor,
-    input: { key: string; name: { en: string; bn?: string }; description?: string },
+    input: { key: string; name: Label; description?: string },
   ): Promise<string> {
     if (!ROLE_KEY.test(input.key)) throw invalid('key', 'Use lower-case letters, digits and _');
     return this.write(actor, 'role', async (tx) => {
@@ -171,7 +239,7 @@ export class RbacAdminService {
   async cloneRole(
     actor: Actor,
     sourceRoleId: string,
-    input: { key: string; name: { en: string; bn?: string } },
+    input: { key: string; name: Label },
   ): Promise<string> {
     if (!ROLE_KEY.test(input.key)) throw invalid('key', 'Use lower-case letters, digits and _');
     return this.write(actor, 'role', async (tx) => {
@@ -233,7 +301,7 @@ export class RbacAdminService {
   async updateRole(
     actor: Actor,
     roleId: string,
-    patch: { name?: { en: string; bn?: string }; description?: string | null; active?: boolean },
+    patch: { name?: Label; description?: string | null; active?: boolean },
   ): Promise<void> {
     await this.write(actor, 'role', async (tx) => {
       const role = await this.editableRole(tx, roleId);
@@ -278,12 +346,34 @@ export class RbacAdminService {
   }
 
   /** Replaces everything the role grants. */
-  async setRolePermissions(actor: Actor, roleId: string, grants: GrantInput[]): Promise<void> {
+  async setRolePermissions(
+    actor: Actor,
+    roleId: string,
+    grants: GrantInput[],
+  ): Promise<SodWarning[]> {
     grants.forEach((g, i) => this.checkGrant(g, `grants[${i}]`));
     const keys = new Set(grants.map((g) => g.key));
     if (keys.size !== grants.length) throw invalid('grants', 'A permission is listed twice');
-    await this.write(actor, 'role_permissions', async (tx) => {
+    return this.write(actor, 'role_permissions', async (tx) => {
       await this.editableRole(tx, roleId);
+      // The role on its own must not hold a forbidden pair (09 §2.7)…
+      const warnings = enforceSod(findSodConflicts(keys, await this.sodRules(tx)), 'grants');
+      // …nor may any holder end up with one through this role plus their others.
+      const holders = await tx
+        .select({ userId: userRoles.userId, companyId: userRoles.companyId })
+        .from(userRoles)
+        .where(eq(userRoles.roleId, roleId));
+      const rules = await this.sodRules(tx);
+      for (const holder of holders) {
+        const others = await this.userKeys(tx, holder.userId, holder.companyId);
+        const current = await tx
+          .select({ key: rolePermissions.permissionKey })
+          .from(rolePermissions)
+          .where(eq(rolePermissions.roleId, roleId));
+        for (const c of current) others.delete(c.key);
+        for (const k of keys) others.add(k);
+        warnings.push(...enforceSod(findSodConflicts(others, rules), 'grants'));
+      }
       const before = await tx
         .select()
         .from(rolePermissions)
@@ -308,7 +398,7 @@ export class RbacAdminService {
         .set({ clientModified: true, updatedAt: this.now(), updatedBy: actor.userId })
         .where(eq(roles.id, roleId));
       return {
-        result: undefined,
+        result: uniqueWarnings(warnings),
         recordId: roleId,
         before: before.map((p) => ({
           key: p.permissionKey,
@@ -348,22 +438,39 @@ export class RbacAdminService {
   // --------------------------------------------------------- user roles
 
   /** Gives a user a role in one company, or in all (companyId null) — 09 §2.5. */
-  async assignRole(actor: Actor, userId: string, roleId: string, companyId: string | null) {
-    await this.write(actor, 'user_roles', async (tx) => {
+  async assignRole(
+    actor: Actor,
+    userId: string,
+    roleId: string,
+    companyId: string | null,
+  ): Promise<SodWarning[]> {
+    return this.write(actor, 'user_roles', async (tx) => {
       const [role] = await tx
         .select({ id: roles.id, active: roles.active })
         .from(roles)
         .where(and(eq(roles.id, roleId), isNull(roles.deletedAt)));
       if (!role) throw new AppError('NOT_FOUND', 'Role not found');
+      const roleKeys = await tx
+        .select({ key: rolePermissions.permissionKey })
+        .from(rolePermissions)
+        .where(eq(rolePermissions.roleId, roleId));
+      const keys = await this.userKeys(
+        tx,
+        userId,
+        companyId,
+        roleKeys.map((r) => r.key),
+      );
+      const warnings = enforceSod(findSodConflicts(keys, await this.sodRules(tx)), 'roleId');
       await tx
         .insert(userRoles)
         .values({ tenantId: actor.tenantId, userId, roleId, companyId, createdBy: actor.userId })
         .onConflictDoNothing();
-      return { result: undefined, recordId: userId, before: null, after: { roleId, companyId } };
+      return { result: warnings, recordId: userId, before: null, after: { roleId, companyId } };
     });
   }
 
   async unassignRole(actor: Actor, userId: string, roleId: string, companyId: string | null) {
+    RbacAdminService.selfProtect(actor, userId, 'remove roles from');
     await this.write(actor, 'user_roles', async (tx) => {
       const [role] = await tx.select().from(roles).where(eq(roles.id, roleId));
       if (role?.isSuperAdmin) {
@@ -385,6 +492,11 @@ export class RbacAdminService {
           throw new AppError(
             'INVALID_STATE',
             'This is the last active Super Admin; assign another first',
+            {
+              details: [
+                { path: 'roleId', code: 'last_super_admin', message: 'Last active Super Admin' },
+              ],
+            },
           );
         }
       }
@@ -453,8 +565,9 @@ export class RbacAdminService {
       reason: string;
       expiresAt?: Date | null;
     },
-  ): Promise<void> {
+  ): Promise<SodWarning[]> {
     if (!input.reason.trim()) throw invalid('reason', 'Give a reason');
+    if (input.effect === 'deny') RbacAdminService.selfProtect(actor, userId, 'deny permissions to');
     if (input.effect === 'allow') {
       this.checkGrant(
         { key: input.key, scope: input.scope ?? 'company', amountLimit: input.amountLimit ?? null },
@@ -463,7 +576,17 @@ export class RbacAdminService {
     } else if (!this.catalog.has(input.key)) {
       throw invalid('override.key', `Unknown or disabled permission "${input.key}"`);
     }
-    await this.write(actor, 'user_permission_overrides', async (tx) => {
+    return this.write(actor, 'user_permission_overrides', async (tx) => {
+      const warnings =
+        input.effect === 'allow'
+          ? enforceSod(
+              findSodConflicts(
+                await this.userKeys(tx, userId, null, [input.key]),
+                await this.sodRules(tx),
+              ),
+              'key',
+            )
+          : [];
       const [before] = await tx
         .select()
         .from(userPermissionOverrides)
@@ -493,7 +616,7 @@ export class RbacAdminService {
         createdBy: actor.userId,
       });
       return {
-        result: undefined,
+        result: warnings,
         recordId: userId,
         before: before ? { key: before.permissionKey, effect: before.effect } : null,
         after: { ...input, expiresAt: input.expiresAt?.toISOString() ?? null },
@@ -570,4 +693,91 @@ export class RbacAdminService {
       return { result: undefined, recordId: delegationId, before: null, after: { revoked: true } };
     });
   }
+
+  // ------------------------------------------------------------------ SoD rules
+
+  /** A conflicting pair (09 §2.7); stored sorted so (a, b) and (b, a) are the same rule. */
+  async createSodRule(
+    actor: Actor,
+    input: {
+      name: Label;
+      permissionA: string;
+      permissionB: string;
+      mode: 'warn' | 'block';
+    },
+  ): Promise<string> {
+    for (const [path, key] of [
+      ['permissionA', input.permissionA],
+      ['permissionB', input.permissionB],
+    ] as const) {
+      if (!this.catalog.has(key)) throw invalid(path, `Unknown or disabled permission "${key}"`);
+    }
+    if (input.permissionA === input.permissionB) {
+      throw invalid('permissionB', 'Choose two different permissions');
+    }
+    const [a, b] = [input.permissionA, input.permissionB].sort() as [string, string];
+    return this.write(actor, 'sod_rule', async (tx) => {
+      const [dup] = await tx
+        .select({ id: sodRules.id })
+        .from(sodRules)
+        .where(and(eq(sodRules.permissionA, a), eq(sodRules.permissionB, b)));
+      if (dup) throw new AppError('DUPLICATE', 'A rule for these two permissions already exists');
+      const [row] = await tx
+        .insert(sodRules)
+        .values({
+          tenantId: actor.tenantId,
+          name: input.name,
+          permissionA: a,
+          permissionB: b,
+          mode: input.mode,
+          createdBy: actor.userId,
+        })
+        .returning({ id: sodRules.id });
+      return {
+        result: row!.id,
+        recordId: row!.id,
+        before: null,
+        after: { ...input, permissionA: a, permissionB: b },
+      };
+    });
+  }
+
+  async updateSodRule(
+    actor: Actor,
+    id: string,
+    patch: { name?: Label; mode?: 'warn' | 'block'; active?: boolean },
+  ): Promise<void> {
+    await this.write(actor, 'sod_rule', async (tx) => {
+      const [before] = await tx.select().from(sodRules).where(eq(sodRules.id, id)).for('update');
+      if (!before) throw new AppError('NOT_FOUND', 'Rule not found');
+      await tx
+        .update(sodRules)
+        .set({ ...patch, updatedAt: this.now(), updatedBy: actor.userId })
+        .where(eq(sodRules.id, id));
+      return {
+        result: undefined,
+        recordId: id,
+        before: { name: before.name, mode: before.mode, active: before.active },
+        after: patch,
+      };
+    });
+  }
+
+  async deleteSodRule(actor: Actor, id: string): Promise<void> {
+    await this.write(actor, 'sod_rule', async (tx) => {
+      const removed = await tx.delete(sodRules).where(eq(sodRules.id, id)).returning();
+      if (!removed.length) throw new AppError('NOT_FOUND', 'Rule not found');
+      const r = removed[0]!;
+      return {
+        result: undefined,
+        recordId: id,
+        before: { permissionA: r.permissionA, permissionB: r.permissionB, mode: r.mode },
+        after: null,
+      };
+    });
+  }
+}
+
+function uniqueWarnings(warnings: SodWarning[]): SodWarning[] {
+  return [...new Map(warnings.map((w) => [w.ruleId, w])).values()];
 }

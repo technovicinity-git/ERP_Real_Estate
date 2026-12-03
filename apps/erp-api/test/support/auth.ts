@@ -18,6 +18,8 @@ import {
   startTestDatabase,
   type TestDatabase,
 } from '../../../../packages/db/test/support/postgres.js';
+import { AdminQueries } from '../../src/admin/queries.js';
+import { UserAdminService } from '../../src/admin/user-admin-service.js';
 import { createApp } from '../../src/app.js';
 import { type CounterStore, MemoryCounterStore } from '../../src/auth/counters.js';
 import { AuthService } from '../../src/auth/service.js';
@@ -25,8 +27,9 @@ import type { AuthConfig } from '../../src/config.js';
 import { Readiness } from '../../src/health.js';
 import { createLogger } from '../../src/logger.js';
 import { type Mailer, MemoryMailer } from '../../src/mail/mailer.js';
+import { RbacAdminService } from '../../src/rbac/admin-service.js';
 import { MemoryPermissionCache, type PermissionCache } from '../../src/rbac/cache.js';
-import { createCatalog } from '../../src/rbac/catalog.js';
+import { createCatalog, moduleLabels } from '../../src/rbac/catalog.js';
 import { PermissionService } from '../../src/rbac/permission-service.js';
 
 export const ADMIN = { username: 'admin', password: 'Temp-admin-pass-1' };
@@ -152,6 +155,11 @@ export async function buildAuthApp(
     logger,
     readiness: new Readiness(),
     auth: { service, counters, mailer, permissions },
+    admin: {
+      queries: new AdminQueries(world.app.db, permissions, moduleLabels(), () => world.clock.now),
+      rbac: new RbacAdminService(world.app.db, permissions, () => world.clock.now),
+      users: new UserAdminService(world.app.db, permissions, () => world.clock.now),
+    },
     trustProxy: 'loopback', // supertest connects from 127.0.0.1; X-Forwarded-For sets req.ip
     registerRoutes: (router) => {
       router.get('/probe', (req, res) => {
@@ -214,6 +222,37 @@ export class Browser {
       })
       .send(body);
     return this.remember(res);
+  }
+
+  /** Any unsafe method, with the CSRF header like @nexus/api-client sends it. */
+  async send(
+    method: 'put' | 'patch' | 'delete',
+    path: string,
+    body?: object,
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
+    const csrf = this.cookies.get(CSRF_COOKIE);
+    const req = request(this.app)
+      [method](`/api/v1${path}`)
+      .set({
+        Cookie: this.cookieHeader(),
+        'X-Forwarded-For': this.ip,
+        ...(csrf ? { [CSRF_HEADER]: csrf } : {}),
+        ...headers,
+      });
+    return this.remember(await (body === undefined ? req : req.send(body)));
+  }
+
+  put(path: string, body: object = {}): Promise<Response> {
+    return this.send('put', path, body);
+  }
+
+  patch(path: string, body: object = {}): Promise<Response> {
+    return this.send('patch', path, body);
+  }
+
+  delete(path: string): Promise<Response> {
+    return this.send('delete', path);
   }
 
   /** GET /auth/csrf then POST /auth/login — what the login page does. */

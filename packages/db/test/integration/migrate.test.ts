@@ -23,6 +23,7 @@ const CORE_TABLES = [
   'role_permissions',
   'roles',
   'sessions',
+  'sod_rules',
   'tenants',
   'user_company_access',
   'user_data_assignments',

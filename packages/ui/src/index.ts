@@ -69,6 +69,15 @@ export {
   SheetTrigger,
 } from './primitives/sheet.js';
 export { Skeleton } from './primitives/skeleton.js';
+export {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from './primitives/table.js';
 export { Tabs, TabsContent, TabsList, TabsTrigger } from './primitives/tabs.js';
 export { Toaster, type ToasterProps } from './primitives/toaster.js';
 export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './primitives/tooltip.js';
@@ -105,6 +114,7 @@ export { OfflineBanner, type OfflineBannerProps } from './composites/OfflineBann
 export { PageHeader, type PageHeaderProps } from './composites/PageHeader.js';
 export { PasswordInput, type PasswordInputProps } from './composites/PasswordInput.js';
 export { QrCode, type QrCodeProps } from './composites/QrCode.js';
+export { SaveBar, type SaveBarProps, useUnsavedChangesPrompt } from './composites/SaveBar.js';
 export { StatCard, type StatCardComparison, type StatCardProps } from './composites/StatCard.js';
 export {
   isStatusTone,

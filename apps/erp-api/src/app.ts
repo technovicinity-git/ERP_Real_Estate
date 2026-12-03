@@ -5,6 +5,7 @@
 import express, { type Express, type Router } from 'express';
 import type { Logger } from 'pino';
 
+import { type AdminRouteDeps, adminRoutes } from './admin/routes.js';
 import type { CounterStore } from './auth/counters.js';
 import {
   authenticate,
@@ -41,6 +42,8 @@ export interface AppDeps {
     /** Effective permissions per request (P1-04). */
     permissions: PermissionService;
   };
+  /** Access Control & user administration (P1-04b); needs `auth`. */
+  admin?: AdminRouteDeps;
   /** Express `trust proxy`: which proxies' X-Forwarded-For to believe for req.ip. */
   trustProxy?: string;
 }
@@ -72,6 +75,7 @@ export function createApp(deps: AppDeps): Express {
         mailer,
       }),
     );
+    if (deps.admin) api.use(adminRoutes(deps.admin));
   }
   deps.registerRoutes?.(api);
   app.use(API_PREFIX, api);

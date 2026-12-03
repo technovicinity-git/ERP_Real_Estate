@@ -13,6 +13,7 @@ import { OfflineBanner } from '../../src/composites/OfflineBanner.js';
 import { PageHeader } from '../../src/composites/PageHeader.js';
 import { PasswordInput } from '../../src/composites/PasswordInput.js';
 import { QrCode } from '../../src/composites/QrCode.js';
+import { SaveBar } from '../../src/composites/SaveBar.js';
 import { StatCard } from '../../src/composites/StatCard.js';
 import { StatusBadge } from '../../src/composites/StatusBadge.js';
 
@@ -307,5 +308,44 @@ describe('QrCode', () => {
     const first = container.querySelector('path')?.getAttribute('d');
     rerender(<QrCode value="b" label="x" />);
     expect(container.querySelector('path')?.getAttribute('d')).not.toBe(first);
+  });
+});
+
+describe('SaveBar', () => {
+  const props = {
+    message: '2 unsaved changes',
+    saveLabel: 'Save',
+    savingLabel: 'Saving…',
+    discardLabel: 'Discard',
+    regionLabel: 'Unsaved changes',
+  };
+
+  it('renders nothing when there is nothing to save', () => {
+    const { container } = render(
+      <SaveBar {...props} dirty={false} onSave={vi.fn()} onDiscard={vi.fn()} />,
+    );
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('is a named region with the message, Discard and Save; asks before leaving', async () => {
+    const onSave = vi.fn();
+    const onDiscard = vi.fn();
+    render(<SaveBar {...props} dirty onSave={onSave} onDiscard={onDiscard} />);
+    expect(screen.getByRole('region', { name: 'Unsaved changes' }).textContent).toContain(
+      '2 unsaved changes',
+    );
+    await user().click(screen.getByRole('button', { name: 'Save' }));
+    await user().click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onDiscard).toHaveBeenCalledTimes(1);
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('while saving both buttons are disabled and Save says so', () => {
+    render(<SaveBar {...props} dirty saving onSave={vi.fn()} onDiscard={vi.fn()} />);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Saving…' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Discard' }).disabled).toBe(true);
   });
 });

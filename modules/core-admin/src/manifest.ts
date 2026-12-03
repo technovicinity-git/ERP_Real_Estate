@@ -72,6 +72,26 @@ export const manifest = defineModule({
       risk: 'high',
       supportsScope: false,
     },
-    ...menuPermissions([{ key: 'home.dashboard', label: { en: 'Dashboard', bn: 'ড্যাশবোর্ড' } }]),
+    ...menuPermissions([
+      { key: 'home.dashboard', label: { en: 'Dashboard', bn: 'ড্যাশবোর্ড' } },
+      { key: 'admin.users', label: { en: 'Users', bn: 'ব্যবহারকারী' } },
+      { key: 'admin.roles', label: { en: 'Roles & permissions', bn: 'রোল ও অনুমতি' } },
+      { key: 'admin.sod', label: { en: 'Separation of duties', bn: 'দায়িত্ব পৃথকীকরণ' } },
+    ]),
+  ],
+  entities: [
+    {
+      key: 'core.user',
+      label: { en: 'User', bn: 'ব্যবহারকারী' },
+      fields: [
+        { name: 'username', label: { en: 'Username', bn: 'ইউজারনেম' } },
+        { name: 'full_name', label: { en: 'Full name', bn: 'পূর্ণ নাম' } },
+        { name: 'email', label: { en: 'E-mail', bn: 'ই-মেইল' }, sensitive: true },
+        { name: 'phone', label: { en: 'Phone', bn: 'ফোন' }, sensitive: true },
+        { name: 'status', label: { en: 'Status', bn: 'অবস্থা' } },
+        { name: 'last_login_at', label: { en: 'Last sign-in', bn: 'সর্বশেষ সাইন ইন' } },
+        { name: 'mfa_enabled', label: { en: 'Two-step verification', bn: 'দুই-ধাপের যাচাই' } },
+      ],
+    },
   ],
 });

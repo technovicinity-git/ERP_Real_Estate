@@ -50,6 +50,13 @@
       "when": 1796267585229,
       "tag": "0006_rbac",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796270289813,
+      "tag": "0007_sod",
+      "breakpoints": true
     }
   ]
 }

@@ -96,3 +96,28 @@ describe('Skeleton', () => {
     expect(el.className).toContain('w-20');
   });
 });
+
+describe('Table', () => {
+  it('renders a real table inside a horizontally scrolling container', async () => {
+    const { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } =
+      await import('../../src/primitives/table.js');
+    render(
+      <Table aria-label="Users">
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">Name</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell>Salma</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    );
+    const table = screen.getByRole('table', { name: 'Users' });
+    expect(table.parentElement?.className).toContain('overflow-x-auto');
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: 'Salma' })).toBeTruthy();
+  });
+});

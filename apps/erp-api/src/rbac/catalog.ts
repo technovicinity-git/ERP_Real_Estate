@@ -30,6 +30,11 @@ export function devLicense(): EnabledFeatures {
   return allFeaturesEnabled(MODULE_MANIFESTS);
 }
 
+/** Module key → label, for the role editor's module sections. */
+export function moduleLabels(): ReadonlyMap<string, { en: string; bn?: string | undefined }> {
+  return new Map(MODULE_MANIFESTS.map((m) => [m.key, m.label]));
+}
+
 export function createCatalog(enabled: EnabledFeatures = devLicense()): PermissionCatalog {
   return buildPermissionCatalog(MODULE_MANIFESTS, enabled);
 }

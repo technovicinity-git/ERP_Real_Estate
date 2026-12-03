@@ -104,6 +104,30 @@ export const SHELL_FIXTURE: ShellData = {
         ],
       },
       {
+        key: 'admin',
+        label: { en: 'Administration', bn: 'প্রশাসন' },
+        items: [
+          {
+            key: 'admin.users',
+            label: { en: 'Users', bn: 'ব্যবহারকারী' },
+            icon: 'employee',
+            path: '/admin/users',
+          },
+          {
+            key: 'admin.roles',
+            label: { en: 'Roles & permissions', bn: 'রোল ও অনুমতি' },
+            icon: 'key',
+            path: '/admin/roles',
+          },
+          {
+            key: 'admin.sod',
+            label: { en: 'Separation of duties', bn: 'দায়িত্ব পৃথকীকরণ' },
+            icon: 'lock',
+            path: '/admin/sod',
+          },
+        ],
+      },
+      {
         key: 'rpt',
         label: { en: 'Reports', bn: 'রিপোর্ট' },
         items: [

@@ -12,6 +12,7 @@ differ, this folder wins.
 
 | Wireframe | Screen | Gates | Status |
 |---|---|---|---|
+| [core-access-control.md](core-access-control.md) | Access Control · users, roles, matrix, SoD | P1-04b | Draft |
 | [re-availability-grid.md](re-availability-grid.md) | Unit availability grid | P5-04 | Approved |
 | [re-booking-wizard.md](re-booking-wizard.md) | Booking wizard | P5-07 | Approved |
 | [re-sale-360.md](re-sale-360.md) | Sale 360° | P5-09 | Approved |

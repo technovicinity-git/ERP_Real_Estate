@@ -12,6 +12,7 @@ import { readText, ROOT } from './helpers.js';
 const DIR = 'docs/wireframes';
 
 const REQUIRED = [
+  'core-access-control.md',
   're-availability-grid.md',
   're-booking-wizard.md',
   're-sale-360.md',
@@ -36,7 +37,8 @@ const SECTIONS = [
 ];
 
 const STATUS = /\*\*Status:\*\* (Draft|Changes requested|Approved)\b/;
-const GATES = /\*\*Gates:\*\* (P\d+-\d+(?:, P\d+-\d+)*)/;
+// Task ids may have a letter suffix (P1-04b).
+const GATES = /\*\*Gates:\*\* (P\d+-\d+[a-z]?(?:, P\d+-\d+[a-z]?)*)/;
 
 const files = readdirSync(path.join(ROOT, DIR)).filter(
   (f) => f.endsWith('.md') && f !== 'README.md' && !f.startsWith('_'),

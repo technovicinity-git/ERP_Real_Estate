@@ -2,6 +2,8 @@
 import { createDb } from '@nexus/db';
 import { Redis } from 'ioredis';
 
+import { AdminQueries } from './admin/queries.js';
+import { UserAdminService } from './admin/user-admin-service.js';
 import { createApp } from './app.js';
 import { ValkeyCounterStore } from './auth/counters.js';
 import { AuthService } from './auth/service.js';
@@ -10,8 +12,9 @@ import { type Config, loadConfig } from './config.js';
 import { Readiness } from './health.js';
 import { createLogger } from './logger.js';
 import { SmtpMailer } from './mail/mailer.js';
+import { RbacAdminService } from './rbac/admin-service.js';
 import { ValkeyPermissionCache } from './rbac/cache.js';
-import { createCatalog } from './rbac/catalog.js';
+import { createCatalog, moduleLabels } from './rbac/catalog.js';
 import { PermissionService } from './rbac/permission-service.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -61,6 +64,11 @@ const app = createApp({
   logger,
   readiness,
   auth: { service: auth, counters, mailer, permissions },
+  admin: {
+    queries: new AdminQueries(database.db, permissions, moduleLabels()),
+    rbac: new RbacAdminService(database.db, permissions),
+    users: new UserAdminService(database.db, permissions),
+  },
   trustProxy: config.trustProxy,
 });
 

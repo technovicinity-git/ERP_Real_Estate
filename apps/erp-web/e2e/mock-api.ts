@@ -5,6 +5,7 @@ import type { MeResponse } from '@nexus/contracts';
 import type { BrowserContext, Route } from '@playwright/test';
 
 import { meFixture } from '../test/fixtures/me';
+import { MockAdmin } from './mock-admin';
 
 export const E2E_PASSWORD = 'Right-password-1';
 export const E2E_TEMP_PASSWORD = 'Temp-password-1';
@@ -27,6 +28,19 @@ export class MockApi {
   readonly calls: string[] = [];
   /** Request bodies by route key, for assertions. */
   readonly bodies: Record<string, unknown[]> = {};
+  /** Access Control model (P1-04b): /admin/* and, when `useAdminModel`, who is signed in. */
+  readonly admin = new MockAdmin();
+  /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
+  useAdminModel = false;
+
+  /** Be signed in as this mock user, with permissions from the admin model. */
+  actAs(username: string) {
+    const user = this.admin.findByUsername(username);
+    if (!user) throw new Error(`No mock user ${username}`);
+    this.useAdminModel = true;
+    this.admin.currentUserId = user.id;
+    this.me = this.admin.meFor(user.id);
+  }
 
   private json(route: Route, status: number, body: unknown, headers: Record<string, string> = {}) {
     return route.fulfill({
@@ -105,6 +119,18 @@ export class MockApi {
           this.me = meFixture();
           this.setMfa(true);
           return this.json(route, 200, { mfaRequired: true }, this.sessionCookies('e2e-pending'));
+        }
+        const known = this.useAdminModel ? this.admin.findByUsername(body.username) : undefined;
+        if (known && body.password === E2E_PASSWORD) {
+          this.admin.currentUserId = known.id;
+          this.me = this.admin.meFor(known.id);
+          this.sessionState = 'valid';
+          return this.json(
+            route,
+            200,
+            { mfaRequired: false, user: this.me.user, mustChangePassword: false },
+            this.sessionCookies(),
+          );
         }
         if (body.password === E2E_PASSWORD || body.password === E2E_TEMP_PASSWORD) {
           this.me = meFixture({ mustChangePassword: body.password === E2E_TEMP_PASSWORD });
@@ -221,6 +247,12 @@ export class MockApi {
         return route.fulfill({ status: 204 });
       }
       default:
+        if (path.startsWith('/admin/')) {
+          // Refresh /auth/me answers too: admin writes may change the signed-in user's access.
+          await this.admin.handle(route, request.method(), path, request.postDataJSON() as unknown);
+          if (this.useAdminModel) this.me = this.admin.meFor(this.admin.currentUserId);
+          return;
+        }
         return this.error(route, 404, 'NOT_FOUND', 'Route not found');
     }
   }

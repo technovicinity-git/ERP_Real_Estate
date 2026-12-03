@@ -52,6 +52,8 @@ export const PermissionDefinitionSchema = z.object({
   supportsLimit: z.boolean().default(false),
   /** Member-portal permission (09 §1.1): the only kind a member user may hold; scope `self`. */
   portal: z.boolean().default(false),
+  /** Label of the entity (row in the role editor's matrix), e.g. { en: 'units' }. */
+  entityLabel: I18nTextSchema.optional(),
 });
 export type PermissionDefinition = z.infer<typeof PermissionDefinitionSchema>;
 export type PermissionDefinitionInput = z.input<typeof PermissionDefinitionSchema>;
@@ -74,6 +76,26 @@ export const FeatureManifestSchema = z.object({
 });
 export type FeatureManifest = z.infer<typeof FeatureManifestSchema>;
 
+/** A field of an entity, for the role editor's field-access grid (09 §2.4). */
+export const EntityFieldSchema = z.object({
+  name: z.string().regex(/^(cf\.)?[a-z][a-z0-9_]*$/),
+  label: I18nTextSchema,
+  /** PII (NID, phone…): new roles default to `mask` (09 §2.4). */
+  sensitive: z.boolean().default(false),
+});
+export type EntityField = z.infer<typeof EntityFieldSchema>;
+
+/**
+ * Minimal entity declaration (key, label, fields) — enough for field access until the full
+ * EntityDefinition metadata (P2-01) replaces it.
+ */
+export const EntityDeclarationSchema = z.object({
+  key: z.string().regex(new RegExp(`^${SEGMENT}\\.${SEGMENT}$`)),
+  label: I18nTextSchema,
+  fields: z.array(EntityFieldSchema).min(1),
+});
+export type EntityDeclaration = z.infer<typeof EntityDeclarationSchema>;
+
 export const ModuleManifestSchema = z.object({
   /** `real_estate` */
   key: z.string().regex(new RegExp(`^${SEGMENT}$`)),
@@ -85,6 +107,7 @@ export const ModuleManifestSchema = z.object({
   dependsOn: z.array(z.string()).default([]),
   features: z.array(FeatureManifestSchema).default([]),
   permissions: z.array(PermissionDefinitionSchema).default([]),
+  entities: z.array(EntityDeclarationSchema).default([]),
 });
 export type ModuleManifest = z.infer<typeof ModuleManifestSchema>;
 export type ModuleManifestInput = z.input<typeof ModuleManifestSchema>;
@@ -140,8 +163,14 @@ export interface CatalogEntry extends PermissionDefinition {
   vendorLocked: boolean;
 }
 
+export interface CatalogEntity extends EntityDeclaration {
+  module: string;
+}
+
 export interface PermissionCatalog {
   readonly entries: readonly CatalogEntry[];
+  /** Entities with declared fields, of enabled modules. */
+  readonly entities: readonly CatalogEntity[];
   has(key: string): boolean;
   get(key: string): CatalogEntry | undefined;
 }
@@ -160,12 +189,14 @@ export function buildPermissionCatalog(
   const modules = new Set(enabled.modules);
   const features = new Set(enabled.features);
   const entries: CatalogEntry[] = [];
+  const entities: CatalogEntity[] = [];
   const byKey = new Map<string, CatalogEntry>();
 
   for (const manifest of manifests) {
     const moduleMode = enabled.dataModes?.[manifest.key];
     const moduleOn = manifest.alwaysOn || modules.has(manifest.key);
     if (!moduleOn && moduleMode !== 'readonly') continue;
+    entities.push(...manifest.entities.map((e) => ({ ...e, module: manifest.key })));
 
     for (const permission of manifest.permissions) {
       const owner = manifest.features.find((f) =>
@@ -201,6 +232,7 @@ export function buildPermissionCatalog(
 
   return {
     entries,
+    entities,
     has: (key) => byKey.has(key),
     get: (key) => byKey.get(key),
   };
@@ -268,6 +300,7 @@ export function entityPermissions(
       const std = STANDARD_ACTIONS[a];
       return {
         key: `${entity}.${a}`,
+        entityLabel: label,
         label: { en: std.en.replace('{e}', label.en), bn: std.bn.replace('{e}', label.bn) },
         risk: std.risk,
         supportsLimit: std.limit,
@@ -276,6 +309,7 @@ export function entityPermissions(
     }
     return {
       key: `${entity}.${a.action}`,
+      entityLabel: label,
       label: a.label,
       risk: a.risk ?? 'low',
       supportsLimit: a.supportsLimit ?? false,

@@ -179,7 +179,7 @@ export const roles = pgTable(
     ...standardColumns(),
     key: text('key').notNull(),
     /** I18nText: { en, bn? } */
-    name: jsonb('name').$type<{ en: string; bn?: string }>().notNull(),
+    name: jsonb('name').$type<{ en: string; bn?: string | undefined }>().notNull(),
     description: text('description'),
     isSystem: boolean('is_system').notNull().default(false),
     isSuperAdmin: boolean('is_super_admin').notNull().default(false),

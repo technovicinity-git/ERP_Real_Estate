@@ -146,6 +146,12 @@ Grouped sections with left nav, explanation text for each setting, "changed" ind
 - **Forgot password** (`/forgot-password`, linked from sign-in): step 1 e-mail → a neutral "If an account uses this address, we've sent a code" (never reveals accounts); step 2 code + new password + confirm, "Send a new code" after 60 s, "Use a different e-mail address". Success → sign-in with "Your password was changed and every device was signed out".
 - **Security page** (`/account/security`, account menu → Security): two-step verification card with an On/Off badge and the recovery codes left (warning at ≤ 3). Turn on = one dialog: QR code (`QrCode`, always dark on white) + the key grouped in fours with Copy → code → recovery codes shown **once** (copy, download .txt; the dialog only closes after "I have saved these codes" + Done). Create new codes and Turn off (password + code, danger button) are dialogs too. Success toasts appear only after the dialog closes (a toast under a modal overlay is hidden and fails contrast).
 
+### 5.0.1 Access Control (09 §2.6, P1-04b; wireframe `core-access-control.md`)
+- **Users** list: search (debounced), status filter, pages; columns follow the admin's field access (hidden → no column, masked → `*****1234`). "New user" dialog: temporary password, companies + default.
+- **User** tabs: Profile (fields read-only when not editable; activate/deactivate, unlock, sign out everywhere — destructive ones confirm), Companies, Roles (give per company or all; SoD warnings inline), Overrides (allow/deny, reason, end date), Effective permissions (company picker, each key with *why*), History (who/when, before/after on request).
+- **Roles** list and **role editor**: Permissions matrix (module sections, entity rows × action columns, "Other" actions, one scope per row, limits below the row, high risk tinted + named), Menus & reports, Field access (Hidden/Masked/Read/Edit radios, PII marked), Users, History. One sticky **save bar** ("N unsaved changes · Discard · Save", leaving the page asks first). Super Admin is read-only with the reason.
+- Disabled actions keep a reason (`aria-disabled` + tooltip), errors and SoD conflicts are explained in plain words, never only by colour.
+
 ### 5.1 Group housing screens (group-housing §15)
 | Screen | Must have |
 |---|---|

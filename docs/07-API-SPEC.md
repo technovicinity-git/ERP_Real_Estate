@@ -171,6 +171,27 @@ GET    /admin/features                             enabled features & data modes
 /admin/integrations/sms, /admin/integrations/email, /admin/integrations/sslcommerz
 ```
 
+**Implemented (P1-04b)** — users and access control; contracts in `@nexus/contracts` `admin.ts`, responses parsed through them. Every route is guarded by a permission (`requirePermission`), never a role.
+
+| Route | Permission | Notes |
+|---|---|---|
+| `GET /admin/permissions/catalog` | `core.role.read` | modules → entity rows (label EN/BN, risk, supportsScope/Limit, portal) + resources (`menu.*`, `report.*`, …) + entities with declared fields; vendor-locked keys left out |
+| `GET /admin/companies` | `core.user.read` | for selectors |
+| `GET /admin/roles` · `POST /admin/roles` · `POST /admin/roles/:id/clone` · `PATCH`/`DELETE /admin/roles/:id` | `core.role.read` / `create` / `update` / `delete` | list has users count and last change; delete only when unused; system roles → 409 `INVALID_STATE` |
+| `GET /admin/roles/:id` · `PUT /admin/roles/:id/permissions` · `PUT /admin/roles/:id/field-access` · `GET /admin/roles/:id/history` | `core.role.read` / `update` | permissions PUT → `{ warnings[] }` |
+| `GET /admin/users?q&status&page&pageSize` · `GET /admin/users/:id` | `core.user.read` | **row scope** from the caller's `core.user.read` scope (own → self, team → team, company/branch/project → people of the current company, all); **field access** applied (hidden fields absent, `mask` → `*****1234`) and returned as `fields{}`; out of scope → 404 |
+| `POST /admin/users` | `core.user.create` | temporary password (policy), `must_change_password`; 409 `DUPLICATE` on username/e-mail |
+| `PATCH /admin/users/:id` · `POST …/unlock` · `POST …/sessions/revoke` · `PUT …/companies` | `core.user.update` | fields the caller can't edit → 403 `FIELD_FORBIDDEN`; deactivating ends sessions; self-deactivation and deactivating the last Super Admin → 409 |
+| `GET /admin/users/:id/history` | `core.user.read` | |
+| `GET`/`POST`/`DELETE /admin/users/:id/roles` (DELETE `?roleId=&companyId=uuid|all`) | `core.role.read` / `core.role.assign` | POST → `{ warnings[] }`; removing your own roles or the last Super Admin → 409 |
+| `GET /admin/users/:id/overrides` · `PUT`/`DELETE /admin/users/:id/overrides/:key` | `core.role.read` / `core.rbac.override` | PUT → `{ warnings[] }`; denying yourself → 409 |
+| `GET /admin/users/:id/effective?companyId=` | `core.role.read` | each key with its grants (scope, limit, conditional/time-window flags, source: role / override reason / delegation / super admin) + denied keys with the reason |
+| `GET`/`POST /admin/sod-rules` · `PATCH`/`DELETE /admin/sod-rules/:id` | `core.rbac.sod` | pair stored sorted; same pair twice → 409 `DUPLICATE` |
+
+- **Separation of duties**: a write that would give a role (alone) or a user (all their roles in that company + allow overrides) both permissions of an active rule → 422 `BUSINESS_RULE` `rule: "sod_conflict"`, one detail per rule (`"<name>: <a> + <b>"`); `warn` rules let the write through and return `warnings[]`.
+- **Guard errors** carry a detail code the UI translates: `last_super_admin`, `self_protection`.
+- Not yet (P1-04c): view-as, role compare/import/export, delegation and data-assignment routes, branch access, second-admin approval.
+
 ### 4.7 Module action endpoints (examples; full list in module docs)
 ```
 # Real estate

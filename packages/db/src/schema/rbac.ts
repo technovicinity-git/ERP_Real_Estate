@@ -11,6 +11,7 @@ import {
 } from '@nexus/contracts';
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   date,
   foreignKey,
@@ -210,6 +211,38 @@ export const delegations = pgTable(
     check('delegations_kind_check', sql`${t.kind} in (${inList(DELEGATION_KINDS)})`),
     check('delegations_dates_check', sql`${t.endsOn} >= ${t.startsOn}`),
     check('delegations_not_self_check', sql`${t.fromUserId} <> ${t.toUserId}`),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+export const SOD_MODES = ['warn', 'block'] as const;
+export type SodMode = (typeof SOD_MODES)[number];
+
+/**
+ * Segregation-of-duties rules (09 §2.7): one role or user must not hold both permissions,
+ * e.g. `acc.voucher.create` + `acc.voucher.approve`. `warn` lets the change through with a
+ * warning; `block` refuses it. The pair is stored sorted (a < b) so it is unique either way.
+ */
+export const sodRules = pgTable(
+  'sod_rules',
+  {
+    ...linkColumns(),
+    name: jsonb('name').$type<{ en: string; bn?: string | undefined }>().notNull(),
+    permissionA: text('permission_a').notNull(),
+    permissionB: text('permission_b').notNull(),
+    mode: text('mode').$type<SodMode>().notNull().default('block'),
+    active: boolean('active').notNull().default(true),
+  },
+  (t) => [
+    foreignKey({
+      name: 'sod_rules_tenant_id_fk',
+      columns: [t.tenantId],
+      foreignColumns: [tenants.id],
+    }).onDelete('restrict'),
+    index('sod_rules_tenant_id_idx').on(t.tenantId),
+    unique('sod_rules_pair_uq').on(t.tenantId, t.permissionA, t.permissionB),
+    check('sod_rules_mode_check', sql`${t.mode} in (${inList(SOD_MODES)})`),
+    check('sod_rules_pair_order_check', sql`${t.permissionA} < ${t.permissionB}`),
     tenantIsolation(),
   ],
 ).enableRLS();
