@@ -32,6 +32,7 @@ describe('loadConfig', () => {
         mfaIssuer: 'Nexus ERP',
         viewAsMinutes: 30,
       },
+      files: { dir: './data/files', maxBytes: 25 * 1024 * 1024, requireScan: false, clamav: null },
       mail: {
         host: 'localhost',
         port: 1025,

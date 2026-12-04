@@ -16,6 +16,7 @@
   "dependencies": {
     "@nexus/contracts": "workspace:*",
     "@nexus/core-events": "workspace:*",
+    "@nexus/core-files": "workspace:*",
     "@nexus/db": "workspace:*",
     "bullmq": "6.7.6",
     "drizzle-orm": "0.45.4",

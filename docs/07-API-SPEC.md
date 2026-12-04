@@ -147,6 +147,18 @@ GET  /jobs/:id                   → {status, progress, resultFileId, error}
 GET  /files/:id                  (signed, permission-checked download)
 ```
 
+**Implemented (P1-08)** — files and attachments (`apps/erp-api/src/files`, `@nexus/core-files`):
+
+| Route | Permission | Notes |
+|---|---|---|
+| `POST /files?name=<file name>` | `core.file.upload` | Body = the **raw file** (not multipart), `Content-Type` = its type. ≤ `FILES_MAX_MB` (25) — checked from `Content-Length` and while streaming → 400 `too_big`; the type must be allowed (PDF, PNG, JPEG, GIF, WebP, docx/xlsx/pptx, CSV, text) **and** match the content's first bytes → 400 `type_not_allowed` / `type_mismatch` / `empty`; HTML, SVG and executables never pass. Antivirus when configured: infected → 422 `BUSINESS_RULE` `rule: "infected"` (nothing stored, audited); `FILES_REQUIRE_SCAN` without a scanner → 409 `scanner_unavailable`. 30 uploads / user / minute. → 201 `{file}` |
+| `GET /files/:id` · `POST /files/:id/link {disposition: attachment\|inline}` | the file's records | Visible to someone who may **read a record the file is attached to** (the entity's `read` key + row scope), or to its uploader before it is attached; otherwise 404. The link is valid 5 minutes and bound to the user: `{url, expiresAt}` |
+| `GET /files/:id/content?exp&d&u&sig` | the signature | Public route (works in `<img src>`, new tabs); tampered/expired → 403. Streams with `Content-Disposition` (RFC 5987 name), `nosniff`, `CSP: sandbox`, `Cache-Control: private, no-store`; audited (`export`, entity `file`) |
+| `GET`/`POST /e/:entity/:id/attachments` · `DELETE /e/:entity/:id/attachments/:attachmentId?version=` | the record's `read` / `update` key + row scope | Attach `{fileId, category?, note?, supersedesId?, revisionNote?}` → 201; `supersedesId` makes the next revision (one successor only → 409 `DUPLICATE`). List = each document's current revision with its `history`. Detach = soft delete with the lock version (stale → 409). Unknown entity / record out of reach → 404 |
+
+```
+```
+
 ### 4.6 Admin (client super admin)
 ```
 /admin/users, /admin/companies, /admin/branches,

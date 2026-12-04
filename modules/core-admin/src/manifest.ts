@@ -70,6 +70,13 @@ export const manifest = defineModule({
     ]),
     ...entityPermissions('core.settings', { en: 'settings', bn: 'সেটিংস' }, ['read', 'update']),
     ...entityPermissions('core.audit', { en: 'the audit log', bn: 'অডিট লগ' }, ['read', 'export']),
+    ...entityPermissions('core.file', { en: 'files', bn: 'ফাইল' }, [
+      {
+        action: 'upload',
+        label: { en: 'Upload files', bn: 'ফাইল আপলোড' },
+        risk: 'low',
+      },
+    ]),
     ...entityPermissions('core.import', { en: 'data imports', bn: 'ডেটা ইমপোর্ট' }, [
       'read',
       'create',

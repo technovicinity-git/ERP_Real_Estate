@@ -18,6 +18,7 @@
     "@nexus/contracts": "workspace:*",
     "@nexus/core-auth": "workspace:*",
     "@nexus/core-events": "workspace:*",
+    "@nexus/core-files": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
     "@nexus/db": "workspace:*",
     "@nexus/i18n": "workspace:*",

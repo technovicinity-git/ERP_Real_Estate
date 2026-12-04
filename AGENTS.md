@@ -53,6 +53,7 @@ packages/
   core-print/         Print template engine (Handlebars → HTML → PDF)
   core-report/        Report/query builder engine
   core-events/        Domain event bus (outbox pattern)
+  core-files/         File storage driver (local; S3 per client), type checks, antivirus, signed URLs
   licensing/          License verify, fingerprint, heartbeat, guards
   plugin-sdk/         Plugin interface for client-specific code
   ui/                 Shared React components, form renderer, data grid

@@ -19,6 +19,8 @@ import { PasswordResetService } from './auth/password-reset.js';
 import type { AuthService } from './auth/service.js';
 import { ViewAsService } from './auth/view-as.js';
 import { ctxMiddleware } from './context.js';
+import type { FilesService } from './files/files-service.js';
+import { filesRoutes } from './files/routes.js';
 import { healthRouter, type Readiness } from './health.js';
 import type { Mailer } from './mail/mailer.js';
 import { errorHandler, notFound } from './middleware/errors.js';
@@ -43,6 +45,8 @@ export interface AppDeps {
     /** Effective permissions per request (P1-04). */
     permissions: PermissionService;
   };
+  /** Files and attachments (P1-08); needs `auth`. */
+  files?: FilesService;
   /** Access Control & user administration (P1-04b); needs `auth`. */
   admin?: AdminRouteDeps;
   /** Express `trust proxy`: which proxies' X-Forwarded-For to believe for req.ip. */
@@ -78,6 +82,7 @@ export function createApp(deps: AppDeps): Express {
       }),
     );
     if (deps.admin) api.use(adminRoutes(deps.admin));
+    if (deps.files) api.use(filesRoutes(deps.files));
   }
   deps.registerRoutes?.(api);
   app.use(API_PREFIX, api);

@@ -137,7 +137,7 @@ export function catalogView(
 }
 
 /** Row filter for the users list from the caller's `core.user.read` scope. */
-function userScopeSql(predicate: ScopePredicate): SQL {
+export function userScopeSql(predicate: ScopePredicate): SQL {
   if (predicate.kind === 'all') return sql`true`;
   if (predicate.kind === 'none') return sql`false`;
   const parts = predicate.terms.map((term): SQL => {

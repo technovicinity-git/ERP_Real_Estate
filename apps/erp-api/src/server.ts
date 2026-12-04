@@ -1,5 +1,12 @@
 // erp-api entry point: `pnpm --filter @nexus/erp-api dev` (watch) or `start` (built).
 import { createJobCatalog, QUEUES, SYSTEM_JOBS, type SystemJobData } from '@nexus/core-events';
+import {
+  ClamdScanner,
+  FileLinkSigner,
+  filesPurgeJob,
+  LocalStorageDriver,
+  NoScanner,
+} from '@nexus/core-files';
 import { createDb } from '@nexus/db';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -14,6 +21,8 @@ import { ValkeyCounterStore } from './auth/counters.js';
 import { AuthService } from './auth/service.js';
 import { dbCheck, tenantCheck, valkeyCheck } from './checks.js';
 import { type Config, loadConfig } from './config.js';
+import { FilesService } from './files/files-service.js';
+import { createRecordAccess } from './files/record-access.js';
 import { Readiness } from './health.js';
 import { createLogger } from './logger.js';
 import { SmtpMailer } from './mail/mailer.js';
@@ -70,6 +79,21 @@ const readiness = new Readiness()
 const systemQueue = new Queue<SystemJobData>(QUEUES.system, {
   connection: valkey.duplicate({ maxRetriesPerRequest: null, enableOfflineQueue: true }),
 });
+// Files (P1-08): local disk for now; an S3-compatible driver per client at go-live.
+const fileStorage = new LocalStorageDriver(config.files.dir);
+const files = new FilesService({
+  db: database.db,
+  driver: fileStorage,
+  scanner: config.files.clamav
+    ? new ClamdScanner(config.files.clamav.host, config.files.clamav.port)
+    : new NoScanner(),
+  signer: new FileLinkSigner(config.auth.secretKey),
+  records: createRecordAccess(),
+  counters,
+  maxBytes: config.files.maxBytes,
+  requireScan: config.files.requireScan,
+  tenant: () => auth.tenant(),
+});
 const app = createApp({
   logger,
   readiness,
@@ -79,8 +103,13 @@ const app = createApp({
     rbac: new RbacAdminService(database.db, permissions),
     users: new UserAdminService(database.db, permissions),
     audit: new AuditQueries(database.db),
-    jobs: new JobsAdmin(database.db, createJobCatalog(SYSTEM_JOBS), systemQueue),
+    jobs: new JobsAdmin(
+      database.db,
+      createJobCatalog([...SYSTEM_JOBS, filesPurgeJob(fileStorage)]),
+      systemQueue,
+    ),
   },
+  files,
   trustProxy: config.trustProxy,
 });
 

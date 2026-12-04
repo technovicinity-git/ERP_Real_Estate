@@ -248,6 +248,9 @@ importers:
       '@nexus/core-events':
         specifier: workspace:*
         version: link:../../packages/core-events
+      '@nexus/core-files':
+        specifier: workspace:*
+        version: link:../../packages/core-files
       '@nexus/core-metadata':
         specifier: workspace:*
         version: link:../../packages/core-metadata
@@ -406,6 +409,9 @@ importers:
       '@nexus/core-events':
         specifier: workspace:*
         version: link:../../packages/core-events
+      '@nexus/core-files':
+        specifier: workspace:*
+        version: link:../../packages/core-files
       '@nexus/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -567,6 +573,25 @@ importers:
       pg:
         specifier: 8.23.1
         version: 8.23.1
+
+  packages/core-files:
+    dependencies:
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@nexus/core-events':
+        specifier: workspace:*
+        version: link:../core-events
+      '@nexus/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+    devDependencies:
+      '@testcontainers/postgresql':
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
 
   packages/core-metadata:
     dependencies:

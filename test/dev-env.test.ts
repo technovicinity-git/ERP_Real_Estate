@@ -32,6 +32,7 @@ const IMAGE_ROWS: Record<string, string> = {
   mailpit: 'Mailpit (dev only)',
   s3: 'RustFS (dev only)',
   's3-init': 'AWS CLI (dev only)',
+  clamav: 'ClamAV (optional)',
 };
 const ONE_SHOT = new Set(['s3-init']);
 

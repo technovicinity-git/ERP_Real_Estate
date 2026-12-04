@@ -26,6 +26,7 @@ import { createApp } from '../../src/app.js';
 import { type CounterStore, MemoryCounterStore } from '../../src/auth/counters.js';
 import { AuthService } from '../../src/auth/service.js';
 import type { AuthConfig } from '../../src/config.js';
+import type { FilesService } from '../../src/files/files-service.js';
 import { Readiness } from '../../src/health.js';
 import { createLogger } from '../../src/logger.js';
 import { type Mailer, MemoryMailer } from '../../src/mail/mailer.js';
@@ -134,6 +135,8 @@ export async function buildAuthApp(
     registerRoutes?: (router: Router) => void;
     targets?: AssignmentTargetRegistry;
     jobs?: JobsAdmin;
+    /** Builds the files service with the app's permissions and counters (P1-08). */
+    files?: (deps: { permissions: PermissionService; counters: CounterStore }) => FilesService;
   } = {},
 ): Promise<{
   app: Express;
@@ -170,6 +173,7 @@ export async function buildAuthApp(
       ...(options.jobs ? { jobs: options.jobs } : {}),
       now: () => world.clock.now,
     },
+    ...(options.files ? { files: options.files({ permissions, counters }) } : {}),
     trustProxy: 'loopback', // supertest connects from 127.0.0.1; X-Forwarded-For sets req.ip
     registerRoutes: (router) => {
       router.get('/probe', (req, res) => {

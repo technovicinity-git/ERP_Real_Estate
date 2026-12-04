@@ -61,6 +61,15 @@ const EnvSchema = z.object({
   AUTH_VIEW_AS_MIN: z.coerce.number().int().min(1).max(240).default(30),
   /** Name shown in authenticator apps next to the account. */
   AUTH_MFA_ISSUER: z.string().min(1).max(64).default('Nexus ERP'),
+  /** Uploaded files (P1-08): the local storage folder (the `files` volume in production). */
+  FILES_DIR: z.string().min(1).default('./data/files'),
+  /** Largest upload, in megabytes. */
+  FILES_MAX_MB: z.coerce.number().int().min(1).max(1024).default(25),
+  /** Refuse uploads when no antivirus scanner answers (default: store them as unscanned). */
+  FILES_REQUIRE_SCAN: booleanString.default(false),
+  /** ClamAV daemon (optional `antivirus` compose profile); empty = no scanning. */
+  CLAMAV_HOST: z.string().optional(),
+  CLAMAV_PORT: z.coerce.number().int().min(1).max(65_535).default(3310),
   /** Outgoing e-mail (password-reset codes). Dev: Mailpit on localhost:1025. */
   SMTP_HOST: z.string().min(1).default('localhost'),
   SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(1025),
@@ -86,6 +95,13 @@ export interface AuthConfig {
   viewAsMinutes: number;
 }
 
+export interface FilesConfig {
+  dir: string;
+  maxBytes: number;
+  requireScan: boolean;
+  clamav: { host: string; port: number } | null;
+}
+
 export interface MailConfig {
   host: string;
   port: number;
@@ -104,6 +120,7 @@ export interface Config {
   trustProxy: string;
   auth: AuthConfig;
   mail: MailConfig;
+  files: FilesConfig;
 }
 
 /**
@@ -144,6 +161,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       resetCodeTtlMinutes: e.AUTH_RESET_CODE_TTL_MIN,
       mfaIssuer: e.AUTH_MFA_ISSUER,
       viewAsMinutes: e.AUTH_VIEW_AS_MIN,
+    },
+    files: {
+      dir: e.FILES_DIR,
+      maxBytes: e.FILES_MAX_MB * 1024 * 1024,
+      requireScan: e.FILES_REQUIRE_SCAN,
+      clamav: e.CLAMAV_HOST ? { host: e.CLAMAV_HOST, port: e.CLAMAV_PORT } : null,
     },
     mail: {
       host: e.SMTP_HOST,

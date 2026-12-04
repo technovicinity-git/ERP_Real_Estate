@@ -35,7 +35,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | P1-05 | Repository base: tenant/company scoping, soft delete, optimistic lock, `cf` handling, audit write | L | 06, AGENTS §3 | Tests: version conflict 409, audit row with diff, soft delete hides rows |
 | P1-06 | Audit log partitioning + viewer API (partitions kept ahead by erp-api at startup/daily until the worker's scheduled job, P1-07; viewer screen and export later) | M | 09 §6 | Monthly partitions auto-created; app role cannot UPDATE |
 | P1-07 | Outbox + BullMQ worker app + event bus API (+ scheduled jobs with Auto/Manual per job in platform settings and "Run now", decided 2026-12-04; the audit-partition job moved here from erp-api) | M | 02 §3 | Event published after commit only; retry test |
-| P1-08 | Files: upload/download, local + S3 storage driver, signed URLs, attachments | M | 06 §2 | Upload limits; permission check on download |
+| P1-08 | Files: upload/download, local + S3 storage driver, signed URLs, attachments (decided 2026-12-04: local driver now behind the `StorageDriver` interface — the S3/cloud option is chosen with each client at go-live and plugs in there; optional ClamAV antivirus) | M | 06 §2 | Upload limits; permission check on download |
 | P1-09 | Number series engine with period reset and FOR UPDATE counters | M | 03 §10 | Concurrency test: 50 parallel → no duplicates, no gaps on commit |
 | P1-10 | Notifications (in-app) + message log + SMS/email provider adapters (SMTP, generic HTTP SMS) | M | 08/core-admin | Templates with variables; logs status |
 

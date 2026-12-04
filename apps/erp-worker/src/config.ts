@@ -12,6 +12,8 @@ const EnvSchema = z.object({
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
   /** How often the outbox relay looks for committed events. */
   WORKER_RELAY_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(1000),
+  /** Uploaded files, the same folder as erp-api's (P1-08). */
+  FILES_DIR: z.string().min(1).default('./data/files'),
 });
 
 export interface WorkerConfig {
@@ -22,6 +24,7 @@ export interface WorkerConfig {
   tenantCode: string;
   concurrency: number;
   relayIntervalMs: number;
+  filesDir: string;
 }
 
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
@@ -39,5 +42,6 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     tenantCode: e.ERP_TENANT_CODE,
     concurrency: e.WORKER_CONCURRENCY,
     relayIntervalMs: e.WORKER_RELAY_INTERVAL_MS,
+    filesDir: e.FILES_DIR,
   };
 }

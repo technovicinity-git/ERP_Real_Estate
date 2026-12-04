@@ -32,6 +32,7 @@ modules/real-estate/
   test/
     unit/  api/  fixtures/
 ```
+- **Files** (P1-08): store and serve files only through `@nexus/core-files` (`StorageDriver`, never `fs` on user paths) and the erp-api files service. A module whose records take attachments registers a `RecordAccessRule` (its `read` / `update` keys and how to find a record within a scope); without one its attachments are refused.
 - **Events and jobs** (02 §3, P1-07): define an event once (`defineEvent('<module>.<entity>.<what_happened>', zodSchema)`), publish it inside the service's transaction (`publish(repo, event, payload, { aggregate, aggregateId })`) — never after commit, never from a route. Subscribe in the module's `eventHandlers` with a stable handler key (`accounting.post_collection`); handlers are idempotent on `envelope.id` (delivery is at least once). Scheduled work is a `defineScheduledJob({ key, label{en,bn}, everyMs, defaultMode, run })` in the module's `jobs` — the client can switch it between Auto and Manual.
 - **Data access** (AGENTS §3 rules 2–4): business tables use `standardColumns()` + `tenantIsolation()` and are read/written only through a repository from `defineRepository` (`@nexus/db`, 06 §1.2). Services get their transaction from `inTransaction(req, db, { permission, entity }, fn)`; route handlers never query tables. Pass the permission whose data scope applies (`re.unit.read` for reads, the action's key for writes) and the entity for field checks; always send the record's `version` on update/delete/restore.
 
@@ -364,6 +365,7 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | Valkey | 8.1 (image `valkey/valkey:8.1`) | Redis-compatible, BSD licence; BullMQ + cache |
 | Mailpit (dev only) | v1.34.1 (image `axllent/mailpit:v1.34.1`) | local SMTP catcher |
 | RustFS (dev only) | 1.0.7 (image `rustfs/rustfs:1.0.7`) | local S3-compatible storage; replaces MinIO (discontinued 2025) |
+| ClamAV (optional) | 1.4.3 (image `clamav/clamav:1.4.3`) | antivirus for uploads (P1-08), compose profile `antivirus`; free, open source (GPL — used over the network only); ~1 GB RAM |
 | AWS CLI (dev only) | 2.43.0 (image `amazon/aws-cli:2.43.0`) | creates the local bucket |
 | yaml | 2.9.x | parses `compose.yaml` in contract tests |
 | Docker Engine / Compose (client VPS) | 24+ / v2+ | |

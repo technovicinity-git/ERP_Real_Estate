@@ -30,3 +30,6 @@ blob-report/
 
 # Storybook
 storybook-static/
+
+# Uploaded files in local development (FILES_DIR, P1-08)
+data/

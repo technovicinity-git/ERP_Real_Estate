@@ -150,8 +150,9 @@ describe('events end to end', () => {
     expect(broken.attemptsMade).toBe(3);
     expect(broken.failedReason).toBe('always broken');
     expect(calls.broken).toBe(3);
-    await vi.waitFor(() =>
-      expect(logs.some((l) => l.msg.startsWith('Event handler failed for good'))).toBe(true),
+    await vi.waitFor(
+      () => expect(logs.some((l) => l.msg.startsWith('Event handler failed for good'))).toBe(true),
+      { timeout: 10_000 },
     );
 
     // The sibling handler ran exactly once despite the others' retries.

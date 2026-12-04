@@ -1,4 +1,5 @@
 // erp-worker entry point: `pnpm --filter @nexus/erp-worker dev` (watch) or `start` (built).
+import { LocalStorageDriver } from '@nexus/core-files';
 import { createDb } from '@nexus/db';
 import { sql } from 'drizzle-orm';
 
@@ -48,7 +49,8 @@ const worker = await startWorker({
   tenantId,
   connection,
   registry: createRegistry(),
-  catalog: createCatalog(),
+  // Same storage as erp-api (FILES_DIR): the orphan purge deletes their bytes (P1-08).
+  catalog: createCatalog(new LocalStorageDriver(config.filesDir)),
   logger,
   concurrency: config.concurrency,
   relayIntervalMs: config.relayIntervalMs,

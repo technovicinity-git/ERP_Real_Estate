@@ -19,6 +19,7 @@ describe('loadWorkerConfig', () => {
       tenantCode: 'demo',
       concurrency: 4,
       relayIntervalMs: 1000,
+      filesDir: './data/files',
     });
   });
 

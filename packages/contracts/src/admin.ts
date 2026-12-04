@@ -821,3 +821,73 @@ export type RunJobResponse = z.infer<typeof RunJobResponseSchema>;
 
 export const JobRunsResponseSchema = z.object({ items: z.array(JobRunViewSchema) });
 export type JobRunsResponse = z.infer<typeof JobRunsResponseSchema>;
+
+// ------------------------------------------------------------------ files (P1-08)
+
+export const FILE_SCAN_STATUSES = ['clean', 'infected', 'unscanned', 'error'] as const;
+
+export const FileMetaSchema = z.object({
+  id: Uuid,
+  name: z.string(),
+  mime: z.string(),
+  size: z.number().int().positive(),
+  sha256: z.string(),
+  scanStatus: z.enum(FILE_SCAN_STATUSES),
+  uploadedBy: Uuid.nullable(),
+  createdAt: IsoDateTime,
+});
+export type FileMeta = z.infer<typeof FileMetaSchema>;
+
+export const FileResponseSchema = z.object({ file: FileMetaSchema });
+export type FileResponse = z.infer<typeof FileResponseSchema>;
+
+export const DispositionSchema = z.enum(['attachment', 'inline']);
+export type Disposition = z.infer<typeof DispositionSchema>;
+
+export const FileLinkRequestSchema = z.object({
+  /** `inline` shows PDFs and images in the browser; everything else downloads. */
+  disposition: z.enum(['attachment', 'inline']).default('attachment'),
+});
+export type FileLinkRequest = z.infer<typeof FileLinkRequestSchema>;
+
+export const FileLinkResponseSchema = z.object({ url: z.string(), expiresAt: IsoDateTime });
+export type FileLinkResponse = z.infer<typeof FileLinkResponseSchema>;
+
+export const AttachmentSchema = z.object({
+  id: Uuid,
+  entity: z.string(),
+  recordId: z.string(),
+  file: FileMetaSchema,
+  category: z.string().nullable(),
+  note: z.string().nullable(),
+  /** Document revision (1, 2, …). */
+  revision: z.number().int().min(1),
+  supersedesId: Uuid.nullable(),
+  revisionNote: z.string().nullable(),
+  /** Optimistic lock: send it back to detach. */
+  version: z.number().int(),
+  createdAt: IsoDateTime,
+  createdBy: z.object({ id: Uuid, fullName: z.string() }).nullable(),
+});
+export type Attachment = z.infer<typeof AttachmentSchema>;
+
+/** The current revision of each document, with the revisions it replaced (newest first). */
+export const AttachmentsResponseSchema = z.object({
+  items: z.array(z.object({ current: AttachmentSchema, history: z.array(AttachmentSchema) })),
+});
+export type AttachmentsResponse = z.infer<typeof AttachmentsResponseSchema>;
+
+export const AttachRequestSchema = z
+  .object({
+    fileId: Uuid,
+    category: z.string().trim().min(1).max(60).optional(),
+    note: z.string().trim().max(500).optional(),
+    /** Make this a new revision of that attachment (same record). */
+    supersedesId: Uuid.optional(),
+    revisionNote: z.string().trim().max(500).optional(),
+  })
+  .refine((v) => v.revisionNote === undefined || v.supersedesId !== undefined, {
+    path: ['revisionNote'],
+    message: 'A revision note belongs to a new revision',
+  });
+export type AttachRequest = z.infer<typeof AttachRequestSchema>;

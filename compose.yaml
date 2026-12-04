@@ -117,7 +117,27 @@ services:
         aws --endpoint-url http://s3:9000 s3api head-bucket --bucket "$$BUCKET" 2>/dev/null ||
         aws --endpoint-url http://s3:9000 s3api create-bucket --bucket "$$BUCKET"
 
+  # Antivirus for uploads (P1-08) — optional: free and open source (ClamAV), but ~1 GB RAM, so
+  # it only runs with `docker compose --profile antivirus up -d clamav`. erp-api uses it when
+  # CLAMAV_HOST is set; signatures update themselves (freshclam) into the clamdata volume.
+  clamav:
+    image: clamav/clamav:1.4.3
+    profiles: [antivirus]
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${CLAMAV_PORT:-3310}:3310
+    volumes:
+      - clamdata:/var/lib/clamav
+    healthcheck:
+      # The image's own check (clamd answers PING); the first start downloads signatures.
+      test: ['CMD', 'clamdcheck.sh']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+
 volumes:
   pgdata:
   valkeydata:
   s3data:
+  clamdata:

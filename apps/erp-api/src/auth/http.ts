@@ -63,6 +63,8 @@ const PUBLIC_ROUTES = new Set([
   'POST /auth/password/forgot',
   'POST /auth/password/reset',
 ]);
+/** Signed file downloads (P1-08): the link's signature is the credential, not a session. */
+const PUBLIC_PATTERNS = [/^GET \/files\/[0-9a-f-]{36}\/content$/i];
 /** What a pending (`mfa` stage) session may do: enter the code, or give up. */
 const MFA_PENDING_ALLOWED = new Set(['POST /auth/mfa/verify', 'POST /auth/logout']);
 /** Public routes that check a secret (password or code): per-IP rate limit (07 §1). */
@@ -90,7 +92,7 @@ export function requestMeta(req: Request): RequestMeta {
 /** Resolves the session cookie into `req.auth` and fills ctx (tenant, user, company). */
 export function authenticate(auth: AuthService): RequestHandler {
   return async (req, res, next) => {
-    if (PUBLIC_ROUTES.has(routeKey(req))) {
+    if (PUBLIC_ROUTES.has(routeKey(req)) || PUBLIC_PATTERNS.some((p) => p.test(routeKey(req)))) {
       next();
       return;
     }

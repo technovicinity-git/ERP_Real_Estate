@@ -137,7 +137,7 @@ In addition to role-level SoD rules (§2.7), record-level checks:
 - The app connects to PostgreSQL as `nexus_api`: not a table owner, not a superuser, `NOBYPASSRLS`, no DDL rights — so tenant RLS always applies and a compromised app can't alter the schema (06 §1).
 - Secrets (SMTP, SMS, SSLCommerz) encrypted at rest with AES-256-GCM using a key from env/volume (`APP_ENC_KEY`), not in DB.
 - PII (NID, phone) masked wherever the role's field access is `mask` (§2.4).
-- File downloads via short-lived signed URLs, permission-checked.
+- File downloads via short-lived signed URLs, permission-checked. **Built (P1-08):** a file is visible only through a record its viewer may read (the record's `read` key and row scope, registered per entity in the `RecordAccessRegistry`; unknown entities are refused) or to its uploader before it is attached; links last 5 minutes, are HMAC-signed (key derived from `AUTH_SECRET_KEY`) and bound to the user; every download is audited.
 - Backups encrypted (age/gpg) when sent offsite.
 - Data export for client always available (their right).
 
@@ -145,7 +145,7 @@ In addition to role-level SoD rules (§2.7), record-level checks:
 - Zod validation on all inputs; output serialization through schemas.
 - Parameterized SQL only; identifier whitelist for dynamic metadata SQL.
 - Helmet headers, strict CSP on erp-web; no inline scripts in print templates.
-- Rate limiting (Redis), request size limits, upload type/size checks, antivirus scan optional (ClamAV container).
+- Rate limiting (Redis), request size limits, upload type/size checks, antivirus scan optional (ClamAV container). **Built (P1-08):** size limit while streaming, type allow-list checked against the content's first bytes (no HTML/SVG/executables), safe file names, optional ClamAV (own clamd client; `FILES_REQUIRE_SCAN` to refuse unscanned uploads), 30 uploads per user per minute.
 - CSRF protection for cookie sessions.
 - Dependency scanning (`pnpm audit`, Renovate), SAST (Semgrep) in CI, container scan (Trivy).
 - Security headers tested in E2E.
