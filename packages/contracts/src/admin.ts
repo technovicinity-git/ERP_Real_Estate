@@ -685,3 +685,139 @@ export const SetDataAssignmentsRequestSchema = z.object({
   refIds: z.array(Uuid).max(500),
 });
 export type SetDataAssignmentsRequest = z.infer<typeof SetDataAssignmentsRequestSchema>;
+
+// --------------------------------------------------------------- audit log (P1-06)
+
+/** Every audit action (09 §6); the `audit_log.action` CHECK is built from this list. */
+export const AUDIT_ACTION_VALUES = [
+  'create',
+  'update',
+  'delete',
+  'restore',
+  'transition',
+  'approve',
+  'post',
+  'reverse',
+  'print',
+  'export',
+  'import',
+  'login',
+  'login_failed',
+  'lockout',
+  'logout',
+  'password_change',
+  'password_reset_requested',
+  'password_reset',
+  'mfa_enabled',
+  'mfa_disabled',
+  'mfa_failed',
+  'mfa_recovery_used',
+  'mfa_recovery_regenerated',
+  'session_revoked',
+  'view_as',
+  'rbac_change',
+  'settings_change',
+  'package_install',
+  'license',
+  'job_run',
+] as const;
+export const AuditActionSchema = z.enum(AUDIT_ACTION_VALUES);
+export type AuditActionValue = z.infer<typeof AuditActionSchema>;
+
+export const AUDIT_PAGE_MAX = 200;
+
+/** `?action=a&action=b` or `?action=a,b`. */
+const listOf = <T extends z.ZodType>(item: T) =>
+  z.preprocess(
+    (v) =>
+      v === undefined
+        ? undefined
+        : (Array.isArray(v) ? v : [v]).flatMap((x) => String(x).split(',')),
+    z.array(item).min(1).max(30).optional(),
+  );
+
+export const AuditLogQuerySchema = z
+  .object({
+    /** Default: 30 days ago (keeps queries on a few monthly partitions). */
+    from: IsoDateTime.optional(),
+    to: IsoDateTime.optional(),
+    action: listOf(AuditActionSchema),
+    entity: z.string().trim().min(1).max(100).optional(),
+    recordId: z.string().trim().min(1).max(100).optional(),
+    userId: Uuid.optional(),
+    companyId: Uuid.optional(),
+    cursor: z.string().max(200).optional(),
+    limit: z.coerce.number().int().min(1).max(AUDIT_PAGE_MAX).default(50),
+  })
+  .refine((q) => !q.from || !q.to || q.from <= q.to, {
+    path: ['to'],
+    message: 'The end is before the start',
+  });
+export type AuditLogQuery = z.infer<typeof AuditLogQuerySchema>;
+
+export const AuditEntrySchema = z.object({
+  id: z.number().int(),
+  at: IsoDateTime,
+  action: z.string(),
+  entity: z.string().nullable(),
+  recordId: z.string().nullable(),
+  company: z.object({ id: Uuid, name: z.string() }).nullable(),
+  user: z.object({ id: Uuid, fullName: z.string() }).nullable(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  requestId: z.string().nullable(),
+  before: z.unknown(),
+  after: z.unknown(),
+  /** Changed fields only: `{column: {from, to}}`, custom fields as `cf.<key>` (06 §1.2). */
+  diff: z.unknown(),
+});
+export type AuditEntry = z.infer<typeof AuditEntrySchema>;
+
+/** Cursor pagination (07 §1): `nextCursor` null on the last page. */
+export const AuditLogResponseSchema = z.object({
+  data: z.array(AuditEntrySchema),
+  meta: z.object({ nextCursor: z.string().nullable() }),
+});
+export type AuditLogResponse = z.infer<typeof AuditLogResponseSchema>;
+
+// ----------------------------------------------------------- scheduled jobs (P1-07)
+
+export const JOB_MODE_VALUES = ['auto', 'manual'] as const;
+export const JobModeSchema = z.enum(JOB_MODE_VALUES);
+
+export const JobRunViewSchema = z.object({
+  id: Uuid,
+  trigger: z.enum(['schedule', 'manual']),
+  status: z.enum(['running', 'ok', 'failed', 'skipped_manual']),
+  requestedBy: z.object({ id: Uuid, fullName: z.string() }).nullable(),
+  startedAt: IsoDateTime,
+  finishedAt: IsoDateTime.nullable(),
+  result: z.unknown(),
+  error: z.string().nullable(),
+});
+export type JobRunView = z.infer<typeof JobRunViewSchema>;
+
+/** A scheduled job as the platform settings show it: Auto (on schedule) or Manual. */
+export const ScheduledJobViewSchema = z.object({
+  key: z.string(),
+  label: LabelSchema,
+  everyMs: z.number().int().positive(),
+  mode: JobModeSchema,
+  defaultMode: JobModeSchema,
+  lastRun: JobRunViewSchema.nullable(),
+  /** Next scheduled run (in Manual mode it is skipped when it comes). */
+  nextRunAt: IsoDateTime.nullable(),
+});
+export type ScheduledJobView = z.infer<typeof ScheduledJobViewSchema>;
+
+export const JobsResponseSchema = z.object({ items: z.array(ScheduledJobViewSchema) });
+export type JobsResponse = z.infer<typeof JobsResponseSchema>;
+
+export const SetJobModeRequestSchema = z.object({ mode: JobModeSchema });
+export type SetJobModeRequest = z.infer<typeof SetJobModeRequestSchema>;
+
+export const RunJobResponseSchema = z.object({ queued: z.boolean(), jobId: z.string() });
+export type RunJobResponse = z.infer<typeof RunJobResponseSchema>;
+
+export const JobRunsResponseSchema = z.object({ items: z.array(JobRunViewSchema) });
+export type JobRunsResponse = z.infer<typeof JobRunsResponseSchema>;

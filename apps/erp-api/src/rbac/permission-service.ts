@@ -65,7 +65,7 @@ export class PermissionService {
     const cached = await this.deps.cache.get(tenantId, userId, companyId);
     if (cached) return cached.value;
     const now = this.now();
-    const input = await loadPermissionInput(this.deps.db, tenantId, userId, companyId);
+    const input = await loadPermissionInput(this.deps.db, tenantId, userId, companyId, now);
     const value = compileEffective({ ...input, catalog: this.deps.catalog, now });
     await this.deps.cache.set(tenantId, userId, companyId, {
       value,

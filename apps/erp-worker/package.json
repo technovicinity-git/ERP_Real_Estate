@@ -2,13 +2,30 @@
   "name": "@nexus/erp-worker",
   "version": "0.0.0",
   "private": true,
-  "description": "BullMQ worker — jobs, PDFs (Chromium), emails, SMS, imports",
+  "description": "BullMQ worker \u00e2\u20ac\u201d jobs, PDFs (Chromium), emails, SMS, imports",
   "type": "module",
   "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
+    "start": "node --env-file-if-exists=../../.env dist/index.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/core-events": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "bullmq": "6.7.6",
+    "drizzle-orm": "0.45.4",
+    "ioredis": "6.0.0",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "12.2.2",
+    "testcontainers": "12.2.2",
+    "tsx": "4.23.15"
   }
 }

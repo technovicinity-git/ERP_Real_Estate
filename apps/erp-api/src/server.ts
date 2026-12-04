@@ -1,10 +1,15 @@
 // erp-api entry point: `pnpm --filter @nexus/erp-api dev` (watch) or `start` (built).
+import { createJobCatalog, QUEUES, SYSTEM_JOBS, type SystemJobData } from '@nexus/core-events';
 import { createDb } from '@nexus/db';
+import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 
+import { AuditQueries } from './admin/audit.js';
+import { JobsAdmin } from './admin/jobs.js';
 import { AdminQueries } from './admin/queries.js';
 import { UserAdminService } from './admin/user-admin-service.js';
 import { createApp } from './app.js';
+import { startAuditPartitionKeeper } from './audit/partition-keeper.js';
 import { ValkeyCounterStore } from './auth/counters.js';
 import { AuthService } from './auth/service.js';
 import { dbCheck, tenantCheck, valkeyCheck } from './checks.js';
@@ -60,6 +65,11 @@ const readiness = new Readiness()
   .register('db', dbCheck(database.pool))
   .register('valkey', valkeyCheck(counters))
   .register('tenant', tenantCheck(auth));
+// "Run now" for scheduled jobs goes to the worker's system queue (P1-07). Its own connection:
+// BullMQ needs no per-request retry limit, unlike the fail-fast login counters.
+const systemQueue = new Queue<SystemJobData>(QUEUES.system, {
+  connection: valkey.duplicate({ maxRetriesPerRequest: null, enableOfflineQueue: true }),
+});
 const app = createApp({
   logger,
   readiness,
@@ -68,9 +78,14 @@ const app = createApp({
     queries: new AdminQueries(database.db, permissions, moduleLabels()),
     rbac: new RbacAdminService(database.db, permissions),
     users: new UserAdminService(database.db, permissions),
+    audit: new AuditQueries(database.db),
+    jobs: new JobsAdmin(database.db, createJobCatalog(SYSTEM_JOBS), systemQueue),
   },
   trustProxy: config.trustProxy,
 });
+
+// audit_log months ahead (P1-06): once at startup; the worker's daily job does the rest (P1-07).
+const partitionKeeper = startAuditPartitionKeeper(database.db, logger, { intervalMs: 0 });
 
 const server = app.listen(config.port, (error?: Error) => {
   if (error) {
@@ -88,6 +103,8 @@ function shutdown(signal: NodeJS.Signals): void {
     process.exit(1);
   }, SHUTDOWN_TIMEOUT_MS).unref();
   server.close((error) => {
+    partitionKeeper.stop();
+    void systemQueue.close();
     void permissionCache.close();
     valkey.disconnect();
     database

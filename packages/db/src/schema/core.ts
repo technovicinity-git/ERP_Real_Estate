@@ -1,6 +1,7 @@
 // Core platform tables (docs/06-DATABASE-SCHEMA.md §2): tenants and companies (P0-04);
 // branches, users and the identity part of RBAC — roles, user_roles, user_company_access
 // (P1-01). Role permissions, overrides and the permission catalog follow with P1-04.
+import { AUDIT_ACTION_VALUES } from '@nexus/contracts';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -13,6 +14,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -385,48 +387,27 @@ export const sessions = pgTable(
   ],
 ).enableRLS();
 
-export const AUDIT_ACTIONS = [
-  'create',
-  'update',
-  'delete',
-  'restore',
-  'transition',
-  'approve',
-  'post',
-  'reverse',
-  'print',
-  'export',
-  'import',
-  'login',
-  'login_failed',
-  'lockout',
-  'logout',
-  'password_change',
-  'password_reset_requested',
-  'password_reset',
-  'mfa_enabled',
-  'mfa_disabled',
-  'mfa_failed',
-  'mfa_recovery_used',
-  'mfa_recovery_regenerated',
-  'session_revoked',
-  'view_as',
-  'rbac_change',
-  'settings_change',
-  'package_install',
-  'license',
-] as const;
+/** One list, shared with the API contracts (`AUDIT_ACTION_VALUES`). */
+export const AUDIT_ACTIONS = AUDIT_ACTION_VALUES;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /**
  * Append-only audit trail (06 §2, 09 §6). The app role may INSERT and SELECT only; a
- * trigger rejects UPDATE/DELETE even for owners (migration 0004). Partitioned by month
- * in P1-06.
+ * trigger rejects UPDATE/DELETE even for owners (migrations 0004, 0009). Partitioned by month
+ * of `at` (P1-06, migration 0009 — drizzle-kit can't express partitioning, so the DDL is
+ * hand-written there): `audit_log_yYYYYmMM` partitions kept ahead by
+ * `audit_log_ensure_partitions()` and a default partition as a safety net.
  */
 export const auditLog = pgTable(
   'audit_log',
   {
-    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    /**
+     * From the `audit_log_seq` sequence: partitioned tables can't have identity columns in
+     * PostgreSQL 16. Unique with `at` (the partition key), PK `(id, at)`.
+     */
+    id: bigint('id', { mode: 'number' })
+      .notNull()
+      .default(sql`nextval('audit_log_seq')`),
     tenantId: uuid('tenant_id').notNull(),
     companyId: uuid('company_id'),
     /** Actor (null for system actions or a login attempt for an unknown name). */
@@ -443,6 +424,7 @@ export const auditLog = pgTable(
     at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    primaryKey({ name: 'audit_log_id_at_pk', columns: [t.id, t.at] }),
     index('audit_log_tenant_at_idx').on(t.tenantId, t.at),
     index('audit_log_record_idx').on(t.entity, t.recordId),
     index('audit_log_user_idx').on(t.userId),

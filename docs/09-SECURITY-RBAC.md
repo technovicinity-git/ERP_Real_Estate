@@ -156,6 +156,7 @@ In addition to role-level SoD rules (§2.7), record-level checks:
 - Logged: auth events, CRUD with diff, transitions, approvals, prints of financial docs, exports, settings changes, license events, package installs.
 - Retention: 7 years default (setting) — financial records requirement.
 - UI: per-record "History" tab, admin audit viewer.
+- **Built (P1-06):** monthly partitions (06 §2 `audit_log`), kept 3 months ahead automatically, with a default partition so an audit write never fails; the app role can only INSERT/SELECT through the parent (no UPDATE/DELETE/TRUNCATE, no direct partition access) and a trigger stops even the owner. Viewer API `GET /admin/audit-log` (`core.audit.read`, 07 §4.6) limited by the data scope: `own` = rows the caller acted in, `company` = the current company's rows, `all` = everything (company-less rows such as sign-ins only with `all`). Not yet: the viewer screen, export (`core.audit.export`), retention purge.
 
 ## 7. Vendor access to client instances
 - Vendor support has **no standing access**. Client admin generates a time-limited support access token (e.g. 24h) from System page; all actions by support user are tagged and audited.

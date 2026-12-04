@@ -2,7 +2,7 @@
   "name": "@nexus/erp-api",
   "version": "0.0.0",
   "private": true,
-  "description": "Express — client runtime backend",
+  "description": "Express \u00e2\u20ac\u201d client runtime backend",
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -17,6 +17,7 @@
   "dependencies": {
     "@nexus/contracts": "workspace:*",
     "@nexus/core-auth": "workspace:*",
+    "@nexus/core-events": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
     "@nexus/db": "workspace:*",
     "@nexus/i18n": "workspace:*",
@@ -26,6 +27,7 @@
     "@nexus/module-group-housing": "workspace:*",
     "@nexus/module-real-estate": "workspace:*",
     "@nexus/module-reports": "workspace:*",
+    "bullmq": "6.7.6",
     "drizzle-orm": "0.45.4",
     "exceljs": "4.4.0",
     "express": "5.3.0",

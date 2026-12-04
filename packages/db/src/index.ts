@@ -1,4 +1,5 @@
 // @nexus/db — Drizzle schema, migrations, tenant scoping
+export * from './audit-partitions.js';
 export * from './client.js';
 export * from './columns.js';
 export * from './ids.js';

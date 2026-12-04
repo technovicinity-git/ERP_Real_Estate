@@ -13,7 +13,7 @@ import {
   userRoles,
   withTenant,
 } from '@nexus/db';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 
 export type RawPermissionInput = Omit<CompileInput, 'catalog' | 'now'>;
 
@@ -22,7 +22,11 @@ export async function loadPermissionInput(
   tenantId: string,
   userId: string,
   companyId: string,
+  /** The evaluator's clock (not the database's), so tests and the cache agree on "today". */
+  now: Date = new Date(),
 ): Promise<RawPermissionInput> {
+  // Loose bound: delegations that ended before yesterday (UTC) can't apply any more.
+  const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
   return withTenant({ db, tenantId }, async (tx) => {
     const delegationRows = await tx
       .select()
@@ -31,8 +35,8 @@ export async function loadPermissionInput(
         and(
           eq(delegations.toUserId, userId),
           isNull(delegations.revokedAt),
-          // Loose date bound; the evaluator applies the exact (Dhaka) business-date range.
-          sql`${delegations.endsOn} >= current_date - 1`,
+          // The evaluator applies the exact (Dhaka) business-date range.
+          gte(delegations.endsOn, yesterday),
         ),
       );
     const holders = [userId, ...delegationRows.map((d) => d.fromUserId)];

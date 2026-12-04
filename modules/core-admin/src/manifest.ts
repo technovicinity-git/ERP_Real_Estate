@@ -77,6 +77,14 @@ export const manifest = defineModule({
     ...entityPermissions('core.system', { en: 'system information', bn: 'সিস্টেম তথ্য' }, [
       'read',
       'update',
+      {
+        action: 'jobs',
+        label: {
+          en: 'Run background jobs and set them to Auto or Manual',
+          bn: 'ব্যাকগ্রাউন্ড কাজ চালানো ও স্বয়ংক্রিয়/ম্যানুয়াল ঠিক করা',
+        },
+        risk: 'high',
+      },
     ]),
     // Vendor-locked (09 §2.2): in the catalog for completeness, never grantable by a client.
     {

@@ -32,6 +32,7 @@ modules/real-estate/
   test/
     unit/  api/  fixtures/
 ```
+- **Events and jobs** (02 §3, P1-07): define an event once (`defineEvent('<module>.<entity>.<what_happened>', zodSchema)`), publish it inside the service's transaction (`publish(repo, event, payload, { aggregate, aggregateId })`) — never after commit, never from a route. Subscribe in the module's `eventHandlers` with a stable handler key (`accounting.post_collection`); handlers are idempotent on `envelope.id` (delivery is at least once). Scheduled work is a `defineScheduledJob({ key, label{en,bn}, everyMs, defaultMode, run })` in the module's `jobs` — the client can switch it between Auto and Manual.
 - **Data access** (AGENTS §3 rules 2–4): business tables use `standardColumns()` + `tenantIsolation()` and are read/written only through a repository from `defineRepository` (`@nexus/db`, 06 §1.2). Services get their transaction from `inTransaction(req, db, { permission, entity }, fn)`; route handlers never query tables. Pass the permission whose data scope applies (`re.unit.read` for reads, the action's key for writes) and the entity for field checks; always send the record's `version` on update/delete/restore.
 
 ### 2.1 Workspace conventions
@@ -348,7 +349,7 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | svgo / @svgr/core + @svgr/plugin-jsx | 4.1.x / 8.1.x | icon pipeline; SVGR's last release is 2023-08 — build-time only, never shipped |
 | @tabler/icons | 3.54.x | dev-only source artwork for `icons:import` (MIT) |
 | esbuild | 0.28.x | icons tree-shaking test |
-| BullMQ | 6.x | |
+| BullMQ | 6.7.x (pinned 6.7.6) | erp-worker (queues, retries, job schedulers) and erp-api ("Run now" only). MIT, self-hosted on our Valkey; **no BullMQ Pro, no Taskforce.sh** (paid). Its optional native `msgpackr-extract` build is not approved — the pure-JS fallback is used |
 | Pino / pino-http | 10.4.x / 11.0.x | `quietReqLogger`: app log lines bind only `requestId` |
 | supertest | 7.3.x | API tests |
 | tsx | 4.23.x | `pnpm dev` watch mode for Node apps |

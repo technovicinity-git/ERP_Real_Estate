@@ -11,6 +11,9 @@ import {
   AssignmentTargetsQuerySchema,
   AssignmentTargetsResponseSchema,
   AssignRoleRequestSchema,
+  AuditEntrySchema,
+  AuditLogQuerySchema,
+  AuditLogResponseSchema,
   CloneRoleRequestSchema,
   CreateDelegationRequestSchema,
   CreateRoleRequestSchema,
@@ -22,6 +25,8 @@ import {
   HistoryResponseSchema,
   ImportPreviewResponseSchema,
   ImportRoleRequestSchema,
+  JobRunsResponseSchema,
+  JobsResponseSchema,
   OverridesResponseSchema,
   RbacChangesQuerySchema,
   RbacChangesResponseSchema,
@@ -31,8 +36,10 @@ import {
   RoleDetailSchema,
   RoleExportQuerySchema,
   RoleListResponseSchema,
+  RunJobResponseSchema,
   SetDataAssignmentsRequestSchema,
   SetFieldAccessRequestSchema,
+  SetJobModeRequestSchema,
   SetOverrideRequestSchema,
   SetRolePermissionsRequestSchema,
   SetUserCompaniesRequestSchema,
@@ -54,6 +61,8 @@ import { validated } from '../middleware/validate.js';
 import type { RbacAdminService, WriteResult } from '../rbac/admin-service.js';
 import { AssignmentTargetRegistry } from '../rbac/assignment-targets.js';
 import { requirePermission } from '../rbac/http.js';
+import type { AuditQueries } from './audit.js';
+import type { JobsAdmin } from './jobs.js';
 import type { AdminQueries } from './queries.js';
 import {
   previewImport,
@@ -94,6 +103,10 @@ export interface AdminRouteDeps {
   queries: AdminQueries;
   rbac: RbacAdminService;
   users: UserAdminService;
+  /** Audit log viewer (P1-06). */
+  audit: AuditQueries;
+  /** Scheduled jobs: Auto / Manual and "Run now" (P1-07); routes only when given. */
+  jobs?: JobsAdmin;
   /** Project/warehouse/department lookups registered by modules (none until they exist). */
   targets?: AssignmentTargetRegistry;
   now?: () => Date;
@@ -132,6 +145,8 @@ export function adminRoutes({
   queries,
   rbac,
   users,
+  audit,
+  jobs,
   targets = new AssignmentTargetRegistry(),
   now = () => new Date(),
 }: AdminRouteDeps): Router {
@@ -730,6 +745,83 @@ export function adminRoutes({
       },
     ),
   );
+
+  // ---------------------------------------------------- audit log (P1-06)
+  r.get(
+    '/admin/audit-log',
+    requirePermission('core.audit.read'),
+    validated({ query: AuditLogQuerySchema }, async ({ query }, ctx, req, res) => {
+      const a = await actorOf(req);
+      res.json(
+        AuditLogResponseSchema.parse(await audit.list(a.tenantId, ctx.companyId!, a.access, query)),
+      );
+    }),
+  );
+
+  r.get(
+    '/admin/audit-log/:id',
+    requirePermission('core.audit.read'),
+    validated(
+      { params: z.object({ id: z.coerce.number().int().positive() }) },
+      async ({ params }, ctx, req, res) => {
+        const a = await actorOf(req);
+        res.json(
+          AuditEntrySchema.parse(await audit.get(a.tenantId, ctx.companyId!, a.access, params.id)),
+        );
+      },
+    ),
+  );
+
+  // ------------------------------------------------- scheduled jobs (P1-07)
+  if (jobs) {
+    const JobParams = z.object({ key: z.string().min(3).max(100) });
+    r.get('/admin/jobs', requirePermission('core.system.jobs'), async (req, res) => {
+      const a = await actorOf(req);
+      res.json(JobsResponseSchema.parse({ items: await jobs.list(a.tenantId) }));
+    });
+
+    r.put(
+      '/admin/jobs/:key/mode',
+      requirePermission('core.system.jobs'),
+      validated(
+        { params: JobParams, body: SetJobModeRequestSchema },
+        async ({ params, body }, _ctx, req, res) => {
+          const a = await actorOf(req);
+          await jobs.setMode(a, params.key, body.mode);
+          res.status(204).end();
+        },
+      ),
+    );
+
+    r.post(
+      '/admin/jobs/:key/run',
+      requirePermission('core.system.jobs'),
+      validated({ params: JobParams }, async ({ params }, _ctx, req, res) => {
+        const a = await actorOf(req);
+        const { jobId } = await jobs.runNow(a, params.key);
+        res.status(202).json(RunJobResponseSchema.parse({ queued: true, jobId }));
+      }),
+    );
+
+    r.get(
+      '/admin/jobs/:key/runs',
+      requirePermission('core.system.jobs'),
+      validated(
+        {
+          params: JobParams,
+          query: z.object({ limit: z.coerce.number().int().min(1).max(200).default(20) }),
+        },
+        async ({ params, query }, _ctx, req, res) => {
+          const a = await actorOf(req);
+          res.json(
+            JobRunsResponseSchema.parse({
+              items: await jobs.runs(a.tenantId, params.key, query.limit),
+            }),
+          );
+        },
+      ),
+    );
+  }
 
   return r;
 }

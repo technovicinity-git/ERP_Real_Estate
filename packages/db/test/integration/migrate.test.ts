@@ -18,6 +18,8 @@ const CORE_TABLES = [
   'branches',
   'companies',
   'delegations',
+  'job_runs',
+  'outbox_events',
   'password_reset_codes',
   'rbac_change_log',
   'role_field_access',
@@ -55,8 +57,11 @@ afterAll(async () => {
 describe('core migrations', () => {
   it('create the core tables (06 §2)', async () => {
     const rows = await query<{ table_name: string }>(
-      `select table_name from information_schema.tables
-        where table_schema = 'public' order by table_name`,
+      // Top-level tables only: audit_log's monthly partitions are covered by audit-partitions.test.
+      `select t.table_name from information_schema.tables t
+         join pg_class c on c.relname = t.table_name
+         join pg_namespace n on n.oid = c.relnamespace and n.nspname = t.table_schema
+        where t.table_schema = 'public' and not c.relispartition order by t.table_name`,
     );
     expect(rows.map((r) => r.table_name)).toEqual(CORE_TABLES);
   });
@@ -89,7 +94,8 @@ describe('core migrations', () => {
     const rls = await query<{ relname: string; relrowsecurity: boolean }>(
       `select c.relname, c.relrowsecurity from pg_class c
          join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = 'public' and c.relkind = 'r' order by c.relname`,
+        where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relispartition
+        order by c.relname`,
     );
     expect(rls).toEqual(CORE_TABLES.map((relname) => ({ relname, relrowsecurity: true })));
     const policies = await query<{ tablename: string; policyname: string; roles: string }>(

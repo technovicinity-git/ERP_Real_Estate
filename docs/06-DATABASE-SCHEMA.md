@@ -125,7 +125,11 @@ wf_history(id, tenant_id, entity, record_id, from_state, to_state, transition_ke
 
 -- automation & jobs
 automation_runs(id, automation_key, trigger_ref, status, error, started_at, finished_at)
-outbox_events(id, tenant_id, event_type, aggregate, aggregate_id, payload jsonb, created_at, published_at)
+outbox_events(id uuidv7, tenant_id, company_id null, event_type, aggregate, aggregate_id, payload jsonb,
+              actor_id null, request_id null, created_at, published_at null,
+              attempts int, next_attempt_at, last_error null)   -- P1-07; partial index on next_attempt_at where unpublished
+job_runs(id, tenant_id, job_key, trigger[schedule|manual], status[running|ok|failed|skipped_manual],
+         requested_by null, started_at, finished_at null, result jsonb null, error null)   -- P1-07
 
 -- files & docs
 files(id, tenant_id, storage[local|s3], path, original_name, mime, size, sha256, uploaded_by, created_at)
@@ -144,7 +148,16 @@ comments(id, tenant_id, entity, record_id, body, mentions uuid[], created_by, cr
 audit_log(id bigserial, tenant_id, company_id, user_id, action[create|update|delete|restore|transition|approve|post|reverse|print|export|import|
           login|logout|view_as|rbac_change|settings_change|package_install|license],
           entity, record_id, before jsonb, after jsonb, diff jsonb, ip, user_agent, request_id, at)
-  -- partitioned monthly by at; append-only (revoke UPDATE/DELETE from app role)
+  -- P1-06 (migration 0009): PARTITION BY RANGE (at), one partition per UTC month
+  --   audit_log_yYYYYmMM + audit_log_default (safety net: a write never fails for a missing month);
+  --   id from sequence audit_log_seq (no identity on partitioned tables in PG16), PK (id, at);
+  --   audit_log_ensure_partitions(p_ahead int = 3, p_from date = null) (SECURITY DEFINER, callable
+  --   by nexus_app) creates missing months up to p_ahead ahead, closes each to nexus_app (REVOKE ALL,
+  --   RLS on) — rows are reached only through the parent — and reports months 'blocked' by rows
+  --   already in the default partition. erp-api runs it at startup and daily (P1-07: worker job).
+  --   Append-only: nexus_app has SELECT/INSERT on the parent only; a row trigger (cloned to every
+  --   partition) and a TRUNCATE trigger refuse changes even for the owner.
+  --   Retention (7 years) = dropping whole old partitions, an operator action (not built yet).
 
 -- licensing (local state)
 license_state(id, license_blob text, status, last_heartbeat_at, last_trusted_time, fingerprint, hmac)

@@ -18,6 +18,8 @@ import {
   startTestDatabase,
   type TestDatabase,
 } from '../../../../packages/db/test/support/postgres.js';
+import { AuditQueries } from '../../src/admin/audit.js';
+import type { JobsAdmin } from '../../src/admin/jobs.js';
 import { AdminQueries } from '../../src/admin/queries.js';
 import { UserAdminService } from '../../src/admin/user-admin-service.js';
 import { createApp } from '../../src/app.js';
@@ -131,6 +133,7 @@ export async function buildAuthApp(
     permissionCache?: PermissionCache;
     registerRoutes?: (router: Router) => void;
     targets?: AssignmentTargetRegistry;
+    jobs?: JobsAdmin;
   } = {},
 ): Promise<{
   app: Express;
@@ -162,7 +165,9 @@ export async function buildAuthApp(
       queries: new AdminQueries(world.app.db, permissions, moduleLabels(), () => world.clock.now),
       rbac: new RbacAdminService(world.app.db, permissions, () => world.clock.now),
       users: new UserAdminService(world.app.db, permissions, () => world.clock.now),
+      audit: new AuditQueries(world.app.db, () => world.clock.now),
       ...(options.targets ? { targets: options.targets } : {}),
+      ...(options.jobs ? { jobs: options.jobs } : {}),
       now: () => world.clock.now,
     },
     trustProxy: 'loopback', // supertest connects from 127.0.0.1; X-Forwarded-For sets req.ip
