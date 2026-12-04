@@ -19,6 +19,7 @@
     "@nexus/core-auth": "workspace:*",
     "@nexus/core-events": "workspace:*",
     "@nexus/core-files": "workspace:*",
+    "@nexus/core-messaging": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
     "@nexus/core-numbering": "workspace:*",
     "@nexus/db": "workspace:*",

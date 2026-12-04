@@ -145,4 +145,52 @@ export const manifest = defineModule({
       defaultReset: 'fiscal_yearly',
     },
   ],
+  // Messages this module sends (P1-10).
+  messageTemplates: [
+    {
+      key: 're.collection_receipt',
+      label: { en: 'Payment received', bn: 'টাকা গ্রহণ' },
+      variables: [
+        { name: 'customerName', label: { en: 'Customer', bn: 'গ্রাহক' }, example: 'Rahim Uddin' },
+        { name: 'amount', label: { en: 'Amount', bn: 'টাকার পরিমাণ' }, example: '500000' },
+        {
+          name: 'receiptNo',
+          label: { en: 'Receipt no.', bn: 'রসিদ নং' },
+          example: 'MR-2026-27-00042',
+        },
+        {
+          name: 'projectName',
+          label: { en: 'Project', bn: 'প্রকল্প' },
+          example: 'Lake View Residence',
+        },
+        { name: 'unitNo', label: { en: 'Unit', bn: 'ইউনিট' }, example: 'A-5' },
+        { name: 'receivedOn', label: { en: 'Date', bn: 'তারিখ' }, example: '2026-12-04' },
+        {
+          name: 'companyName',
+          label: { en: 'Company', bn: 'কোম্পানি' },
+          example: 'Nexus Developers Ltd.',
+        },
+      ],
+      defaults: {
+        sms: {
+          en: {
+            body: 'Dear {{customerName}}, we received {{amount|money}} for {{projectName}} {{unitNo}} (receipt {{receiptNo}}). Thank you. {{companyName}}',
+          },
+          bn: {
+            body: 'প্রিয় {{customerName}}, {{projectName}} {{unitNo}}-এর জন্য {{amount|money}} পেয়েছি (রসিদ {{receiptNo}})। ধন্যবাদ। {{companyName}}',
+          },
+        },
+        email: {
+          en: {
+            subject: 'Payment received — {{receiptNo}}',
+            body: 'Dear {{customerName}},\n\nWe received {{amount|money}} on {{receivedOn|date}} for {{projectName}}, unit {{unitNo}}. Your receipt number is {{receiptNo}}.\n\nThank you,\n{{companyName}}',
+          },
+          bn: {
+            subject: 'টাকা গ্রহণ — {{receiptNo}}',
+            body: 'প্রিয় {{customerName}},\n\n{{receivedOn|date}} তারিখে {{projectName}}, ইউনিট {{unitNo}}-এর জন্য {{amount|money}} পেয়েছি। আপনার রসিদ নম্বর {{receiptNo}}।\n\nধন্যবাদ,\n{{companyName}}',
+          },
+        },
+      },
+    },
+  ],
 });

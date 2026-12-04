@@ -54,6 +54,7 @@ packages/
   core-report/        Report/query builder engine
   core-events/        Domain event bus (outbox pattern)
   core-files/         File storage driver (local; S3 per client), type checks, antivirus, signed URLs
+  core-messaging/      Message templates, e-mail (SMTP) / SMS (HTTP gateway) adapters, failover, sealed provider secrets
   licensing/          License verify, fingerprint, heartbeat, guards
   plugin-sdk/         Plugin interface for client-specific code
   ui/                 Shared React components, form renderer, data grid

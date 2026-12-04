@@ -10,6 +10,8 @@
 //   - merges and checks custom fields (`cf`),
 //   - writes ONE audit row (before / after / diff of the changed fields) in the same transaction.
 // Rows outside the caller's scope are "not found" (404), never "forbidden": no existence leak.
+import { createHash } from 'node:crypto';
+
 import { AppError, type ErrorDetail, type ScopePredicate } from '@nexus/contracts';
 import {
   and,
@@ -99,6 +101,11 @@ export interface RepositoryConfig<T extends StandardTable> {
    */
   scopeColumns?: Omit<ScopeColumns, 'company'>;
   cfValidator?: CfValidator;
+  /**
+   * Columns (snake_case names) never written to the audit log in clear — e.g. sealed secrets. The
+   * audit shows a short fingerprint instead, so a change is still visible.
+   */
+  redactColumns?: readonly string[];
 }
 
 export interface ListOptions {
@@ -116,6 +123,13 @@ export const CF_MAX_BYTES = 64 * 1024;
 
 const UNIQUE_VIOLATION = '23505';
 const FK_VIOLATION = '23503';
+
+/** `[redacted:1a2b3c4d]` for a set value (changes when the value changes), null when unset. */
+function fingerprint(value: unknown): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return `[redacted:${createHash('sha256').update(text).digest('hex').slice(0, 8)}]`;
+}
 
 function pgCode(error: unknown): string | undefined {
   const e = error as { code?: string; cause?: { code?: string } };
@@ -213,7 +227,8 @@ export interface Repository<T extends StandardTable> {
   /** Like `findById`, but a missing (or out-of-scope) row is 404 NOT_FOUND. */
   getById(ctx: RepoContext, id: string, options?: { includeDeleted?: boolean }): Promise<Row<T>>;
   list(ctx: RepoContext, options?: ListOptions): Promise<{ rows: Row<T>[]; total: number }>;
-  insert(ctx: RepoContext, values: InsertValues<T>): Promise<Row<T>>;
+  /** `options.id`: a pre-generated id (e.g. bound into a sealed secret); default a new UUIDv7. */
+  insert(ctx: RepoContext, values: InsertValues<T>, options?: { id?: string }): Promise<Row<T>>;
   update(
     ctx: RepoContext,
     id: string,
@@ -239,10 +254,14 @@ export function defineRepository<T extends StandardTable>(
     ...config.scopeColumns,
     ...(companyColumn ? { company: companyColumn } : {}),
   };
+  const redacted = new Set(config.redactColumns ?? []);
   /** Table snapshot keyed by column name (snake_case), JSON-safe — for audit and field checks. */
   const snapshot = (row: Record<string, unknown>) =>
     Object.fromEntries(
-      Object.entries(row).map(([key, value]) => [columns[key]?.name ?? key, jsonSafe(value)]),
+      Object.entries(row).map(([key, value]) => {
+        const name = columns[key]?.name ?? key;
+        return [name, redacted.has(name) ? fingerprint(value) : jsonSafe(value)];
+      }),
     );
   const byColumnName = (values: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(values).map(([key, v]) => [columns[key]?.name ?? key, v]));
@@ -414,7 +433,7 @@ export function defineRepository<T extends StandardTable>(
       return { rows: rows, total: totals?.n ?? 0 };
     },
 
-    async insert(ctx, values) {
+    async insert(ctx, values, options = {}) {
       const input = values as Record<string, unknown>;
       rejectSystemFields(input);
       if (companyColumn && !ctx.companyId) {
@@ -430,7 +449,7 @@ export function defineRepository<T extends StandardTable>(
           .values({
             ...input,
             cf,
-            id: newId(),
+            id: options.id ?? newId(),
             tenantId: ctx.tenantId,
             ...(companyColumn ? { companyId: ctx.companyId } : {}),
             createdAt: now,

@@ -3,6 +3,7 @@
 // X-CSRF-Token like @nexus/api-client does.
 import { CSRF_COOKIE, CSRF_HEADER } from '@nexus/contracts';
 import { hashPassword } from '@nexus/core-auth';
+import type { AdapterDeps } from '@nexus/core-messaging';
 import {
   createDb,
   type DbHandle,
@@ -22,7 +23,7 @@ import { AuditQueries } from '../../src/admin/audit.js';
 import type { JobsAdmin } from '../../src/admin/jobs.js';
 import { AdminQueries } from '../../src/admin/queries.js';
 import { UserAdminService } from '../../src/admin/user-admin-service.js';
-import { createApp } from '../../src/app.js';
+import { createApp, type MessagingDeps } from '../../src/app.js';
 import { type CounterStore, MemoryCounterStore } from '../../src/auth/counters.js';
 import { AuthService } from '../../src/auth/service.js';
 import type { AuthConfig } from '../../src/config.js';
@@ -30,6 +31,7 @@ import type { FilesService } from '../../src/files/files-service.js';
 import { Readiness } from '../../src/health.js';
 import { createLogger } from '../../src/logger.js';
 import { type Mailer, MemoryMailer } from '../../src/mail/mailer.js';
+import { createMessaging } from '../../src/messaging/create.js';
 import { NumberSeriesAdmin } from '../../src/numbering/number-series-admin.js';
 import { RbacAdminService } from '../../src/rbac/admin-service.js';
 import type { AssignmentTargetRegistry } from '../../src/rbac/assignment-targets.js';
@@ -140,6 +142,10 @@ export async function buildAuthApp(
     files?: (deps: { permissions: PermissionService; counters: CounterStore }) => FilesService;
     /** Number series admin (P1-09); defaults to the catalog's document types. */
     numberSeries?: NumberSeriesAdmin | false;
+    /** null: no server SMTP fallback (P1-10). */
+    fallbackMailer?: null;
+    /** Provider test seams: a fetch for SMS gateways, SMTP transports. */
+    adapters?: AdapterDeps;
   } = {},
 ): Promise<{
   app: Express;
@@ -147,6 +153,7 @@ export async function buildAuthApp(
   counters: CounterStore;
   mailer: Mailer;
   permissions: PermissionService;
+  messaging: MessagingDeps;
 }> {
   const counters = options.counters ?? new MemoryCounterStore(() => world.clock.now);
   const mailer = options.mailer ?? new MemoryMailer();
@@ -163,13 +170,31 @@ export async function buildAuthApp(
     now: () => world.clock.now,
   });
   const logger = createLogger({ logLevel: 'silent', nodeEnv: 'test' });
+  const messaging = createMessaging({
+    db: world.app.db,
+    templates: createCatalog().messageTemplates,
+    secretKey: AUTH_CONFIG.secretKey,
+    fallbackMailer: options.fallbackMailer === null ? null : mailer,
+    ...(options.adapters ? { adapters: options.adapters } : {}),
+    now: () => world.clock.now,
+  });
   const app = createApp({
     logger,
     readiness: new Readiness(),
-    auth: { service, counters, mailer, permissions },
+    auth: {
+      service,
+      counters,
+      permissions,
+      messaging,
+    },
     admin: {
       queries: new AdminQueries(world.app.db, permissions, moduleLabels(), () => world.clock.now),
-      rbac: new RbacAdminService(world.app.db, permissions, () => world.clock.now),
+      rbac: new RbacAdminService(
+        world.app.db,
+        permissions,
+        () => world.clock.now,
+        messaging.notifications.changeDecisionNotifier(),
+      ),
       users: new UserAdminService(world.app.db, permissions, () => world.clock.now),
       audit: new AuditQueries(world.app.db, () => world.clock.now),
       ...(options.targets ? { targets: options.targets } : {}),
@@ -199,7 +224,7 @@ export async function buildAuthApp(
       options.registerRoutes?.(router);
     },
   });
-  return { app, service, counters, mailer, permissions };
+  return { app, service, counters, mailer, permissions, messaging };
 }
 
 /** Browser-like client: keeps cookies, echoes the CSRF cookie in X-CSRF-Token. */

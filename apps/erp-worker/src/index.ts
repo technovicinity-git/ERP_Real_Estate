@@ -1,5 +1,6 @@
 // erp-worker entry point: `pnpm --filter @nexus/erp-worker dev` (watch) or `start` (built).
 import { LocalStorageDriver } from '@nexus/core-files';
+import { IntegrationSecretBox, SmtpAdapter } from '@nexus/core-messaging';
 import { createDb } from '@nexus/db';
 import { sql } from 'drizzle-orm';
 
@@ -48,7 +49,21 @@ const worker = await startWorker({
   db: database.db,
   tenantId,
   connection,
-  registry: createRegistry(),
+  registry: createRegistry(database.db, {
+    secrets: new IntegrationSecretBox(config.secretKey),
+    // The server's SMTP (env) while the client has no e-mail provider of their own.
+    emailFallback: new SmtpAdapter(
+      {
+        host: config.mail.host,
+        port: config.mail.port,
+        security: config.mail.secure ? 'tls' : 'none',
+        username: config.mail.user ?? '',
+        fromAddress: config.mail.from.address,
+        fromName: config.mail.from.name,
+      },
+      config.mail.pass ? { password: config.mail.pass } : {},
+    ),
+  }),
   // Same storage as erp-api (FILES_DIR): the orphan purge deletes their bytes (P1-08).
   catalog: createCatalog(new LocalStorageDriver(config.filesDir)),
   logger,

@@ -25,7 +25,6 @@ import {
 import { hashToken, newToken, permissionKeys, safeEqual } from '@nexus/core-auth';
 import { type Request, type RequestHandler, type Response, Router } from 'express';
 
-import type { Mailer } from '../mail/mailer.js';
 import { validated } from '../middleware/validate.js';
 import { requirePermission } from '../rbac/http.js';
 import {
@@ -36,7 +35,7 @@ import {
 } from './cookies.js';
 import type { CounterStore } from './counters.js';
 import type { MfaService } from './mfa.js';
-import type { PasswordResetService } from './password-reset.js';
+import type { PasswordResetService, ResetMail } from './password-reset.js';
 import {
   type AuthService,
   type AuthSession,
@@ -198,10 +197,17 @@ export interface AuthRouteDeps {
   viewAs: ViewAsService;
   mfa: MfaService;
   passwordReset: PasswordResetService;
-  mailer: Mailer;
+  /** Sends the reset code (through the client's e-mail provider, P1-10); rejects on failure. */
+  sendResetMail: (mail: ResetMail) => Promise<void>;
 }
 
-export function authRoutes({ auth, viewAs, mfa, passwordReset, mailer }: AuthRouteDeps): Router {
+export function authRoutes({
+  auth,
+  viewAs,
+  mfa,
+  passwordReset,
+  sendResetMail,
+}: AuthRouteDeps): Router {
   const router = Router();
   const secure = () => auth.config.cookieSecure;
   const giveCookies = (res: Response, issued: IssuedSession) =>
@@ -347,12 +353,12 @@ export function authRoutes({ auth, viewAs, mfa, passwordReset, mailer }: AuthRou
   router.post(
     '/auth/password/forgot',
     validated({ body: ForgotPasswordRequestSchema }, async ({ body }, _ctx, req, res) => {
-      const message = await passwordReset.request(body.email, requestMeta(req));
+      const mail = await passwordReset.request(body.email, requestMeta(req));
       // Same answer whether or not the address has an account; the e-mail goes out after
       // the response, so its timing doesn't tell either.
       res.status(202).end();
-      if (message) {
-        mailer.send(message).catch((err: unknown) => {
+      if (mail) {
+        sendResetMail(mail).catch((err: unknown) => {
           req.log.error({ err }, 'Sending the password-reset e-mail failed');
         });
       }

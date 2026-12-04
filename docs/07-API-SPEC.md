@@ -180,8 +180,22 @@ GET    /admin/features                             enabled features & data modes
 /admin/number-series (P1-09 — see below), /admin/settings,
 /admin/audit-log, /admin/license (status, limits, last heartbeat),
 /admin/system (version, package version, backups status, check-updates)
-/admin/integrations/sms, /admin/integrations/email, /admin/integrations/sslcommerz
+/admin/integrations/* (P1-10 — see below; SSLCommerz with its module), /admin/message-templates, /admin/message-log
 ```
+
+**Implemented (P1-10)** — notifications, the client's providers, message templates and the message log (`apps/erp-api/src/messaging`, `src/notifications`, `@nexus/core-messaging`, 08 core-admin):
+
+| Route | Permission | Notes |
+|---|---|---|
+| `GET /notifications?unread&cursor&limit` · `GET /notifications/unread-count` · `POST /notifications/read {ids}\|{all: true}` | signed in | Own notifications only (others' ids are ignored); `{items, nextCursor, unread}`; title/body `{en, bn}` |
+| `GET /admin/integrations/presets` | `core.integration.read` | Ready-made settings: e-mail (Gmail, Microsoft 365, Zoho, SES, Brevo, SendGrid, Mailgun, cPanel, custom) and SMS (SSL Wireless, BulkSMSBD, Alpha SMS, Green Web, MiM SMS, Twilio, Infobip, custom); `verify: true` = from public docs, check with the provider |
+| `GET /admin/integrations/providers?channel` · `GET …/providers/:id` | `core.integration.read` | `{items, emailFallback}`; secrets only as `{name: {set}}` — never values |
+| `POST /admin/integrations/providers` · `PATCH …/:id` · `DELETE …/:id?version=` | `core.integration.update` (high) | `{channel, name, preset?, config, secrets?, priority?, enabled?}`; config validated per kind (SMTP / HTTP gateway) → 400 with `config.<field>` paths; secrets write-only (value replaces, `null` clears, absent/'' keeps); audited without secrets |
+| `POST /admin/integrations/providers/:id/test {to}` | `core.integration.update` | Sends `core.test_message` now through that provider only; logged; → `{ok, status, error, response (≤ 500 chars, secrets masked), providerRef, durationMs, messageId}` |
+| `GET /admin/message-templates` · `POST /admin/message-templates/preview` | `core.integration.read` | Each module template with its variables and per channel/language the wording in use (`custom`, `defaultBody`, `version`); preview → `{subject, text, problems[{field, code, value}], sms: {encoding, characters, parts}}` |
+| `PUT /admin/message-templates/:key/:channel/:locale {subject?, body, version?}` · `DELETE …?version=` | `core.integration.update` | Save the client's wording (declared variables and formats only → 400 `unknown_variable` / `unknown_format` / `malformed_placeholder`; replacing needs `version`) · reset to default; audited |
+| `GET /admin/message-log?channel&status&q&cursor&limit` · `GET /admin/message-log/:id` | `core.message_log.read` | Newest first, keyset cursor; status, attempts, provider, providerRef, error |
+| `POST /admin/message-log/:id/retry` | `core.message_log.retry` | Failed only (else 409 `not_failed`): back to `queued`, attempts reset, a new outbox event; audited |
 
 **Implemented (P1-09)** — number series of the request's company (`apps/erp-api/src/numbering`, `@nexus/core-numbering`, 03 §10). Written through the repository (company scope, `version` lock, audit diff).
 

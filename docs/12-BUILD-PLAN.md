@@ -37,7 +37,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 | P1-07 | Outbox + BullMQ worker app + event bus API (+ scheduled jobs with Auto/Manual per job in platform settings and "Run now", decided 2026-12-04; the audit-partition job moved here from erp-api) | M | 02 §3 | Event published after commit only; retry test |
 | P1-08 | Files: upload/download, local + S3 storage driver, signed URLs, attachments (decided 2026-12-04: local driver now behind the `StorageDriver` interface — the S3/cloud option is chosen with each client at go-live and plugs in there; optional ClamAV antivirus) | M | 06 §2 | Upload limits; permission check on download |
 | P1-09 | Number series engine with period reset and FOR UPDATE counters (decided 2026-12-04: the `{FY}` style is a per-company setting, default `2026-27`; series editable by permission now, the feature flag on top with P3-05; plus the admin screen) | M | 03 §10 | Concurrency test: 50 parallel → no duplicates, no gaps on commit |
-| P1-10 | Notifications (in-app) + message log + SMS/email provider adapters (SMTP, generic HTTP SMS) | M | 08/core-admin | Templates with variables; logs status |
+| P1-10 | Notifications (in-app) + message log + SMS/email provider adapters (SMTP, generic HTTP SMS) (decided 2026-12-04: the client configures their own providers in platform settings — SMTP with presets, one fully configurable HTTP SMS adapter with presets for 7 gateways, failover; the client may edit message wording; secrets sealed under a key derived from `AUTH_SECRET_KEY`) | M | 08/core-admin | Templates with variables; logs status |
 
 ## Phase 2 — Metadata engine (most important)
 | ID | Task | Size | Read | AC |

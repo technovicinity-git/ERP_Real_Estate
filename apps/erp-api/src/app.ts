@@ -2,6 +2,7 @@
 //   request id → access log → /healthz /readyz → ctx → JSON body
 //   → /api/v1 [authenticate → permissions → rate limit → CSRF → auth routes → module routes]
 //   → 404 → errors
+import { getTranslator } from '@nexus/i18n';
 import express, { type Express, type Router } from 'express';
 import type { Logger } from 'pino';
 
@@ -15,21 +16,43 @@ import {
   RATE_LIMITED_ROUTES,
 } from './auth/http.js';
 import { MfaService } from './auth/mfa.js';
-import { PasswordResetService } from './auth/password-reset.js';
+import { PasswordResetService, type ResetMail } from './auth/password-reset.js';
 import type { AuthService } from './auth/service.js';
 import { ViewAsService } from './auth/view-as.js';
 import { ctxMiddleware } from './context.js';
 import type { FilesService } from './files/files-service.js';
 import { filesRoutes } from './files/routes.js';
 import { healthRouter, type Readiness } from './health.js';
-import type { Mailer } from './mail/mailer.js';
+import type { MessagingService } from './messaging/messaging-service.js';
+import { type MessagingRouteDeps, messagingRoutes } from './messaging/routes.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import { httpLogger } from './middleware/http-logger.js';
 import { requestId } from './middleware/request-id.js';
+import type { NotificationService } from './notifications/notification-service.js';
+import { notificationRoutes } from './notifications/routes.js';
 import type { NumberSeriesAdmin } from './numbering/number-series-admin.js';
 import { numberSeriesRoutes } from './numbering/routes.js';
 import { permissionContext } from './rbac/http.js';
 import type { PermissionService } from './rbac/permission-service.js';
+
+export interface MessagingDeps extends MessagingRouteDeps {
+  notifications: NotificationService;
+}
+
+/** The reset code goes out at once through the client's e-mail provider (or server SMTP). */
+export function resetMailSender(messaging: MessagingService) {
+  return async (mail: ResetMail): Promise<void> => {
+    const t = await getTranslator(mail.locale);
+    const { outcome } = await messaging.sendNow(mail.tenantId, {
+      channel: 'email',
+      to: mail.to,
+      template: 'core.password_reset',
+      vars: { name: mail.fullName, code: mail.code, minutes: mail.minutes, app: t('app.name') },
+      locale: mail.locale,
+    });
+    if (outcome.status !== 'sent') throw new Error(`Reset e-mail not sent: ${outcome.error ?? ''}`);
+  };
+}
 
 export const API_PREFIX = '/api/v1';
 export const JSON_BODY_LIMIT = '1mb';
@@ -43,9 +66,10 @@ export interface AppDeps {
   auth?: {
     service: AuthService;
     counters: CounterStore;
-    mailer: Mailer;
     /** Effective permissions per request (P1-04). */
     permissions: PermissionService;
+    /** Messages, the client's providers, templates, the bell (P1-10). */
+    messaging: MessagingDeps;
   };
   /** Files and attachments (P1-08); needs `auth`. */
   files?: FilesService;
@@ -71,7 +95,7 @@ export function createApp(deps: AppDeps): Express {
 
   const api = express.Router();
   if (deps.auth) {
-    const { service, counters, mailer, permissions } = deps.auth;
+    const { service, counters, permissions, messaging } = deps.auth;
     api.use(authenticate(service));
     api.use(permissionContext(permissions));
     api.post(RATE_LIMITED_ROUTES, loginRateLimit(counters, service.config.loginRatePerMinute));
@@ -82,9 +106,11 @@ export function createApp(deps: AppDeps): Express {
         viewAs: new ViewAsService(service, permissions),
         mfa: new MfaService(service),
         passwordReset: new PasswordResetService(service),
-        mailer,
+        sendResetMail: resetMailSender(messaging.messaging),
       }),
     );
+    api.use(notificationRoutes(messaging.notifications));
+    api.use(messagingRoutes(messaging));
     if (deps.admin) api.use(adminRoutes(deps.admin));
     if (deps.files) api.use(filesRoutes(deps.files));
     if (deps.numberSeries) api.use(numberSeriesRoutes(deps.numberSeries));

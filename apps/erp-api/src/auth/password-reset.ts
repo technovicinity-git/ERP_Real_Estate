@@ -13,8 +13,6 @@ import {
 import { passwordResetCodes, sessions, users } from '@nexus/db';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 
-import type { MailMessage } from '../mail/mailer.js';
-import { passwordResetMail } from '../mail/templates.js';
 import { type AuthService, HttpAppError, type RequestMeta } from './service.js';
 
 const RESET_PURPOSE = 'password-reset';
@@ -27,6 +25,16 @@ export const FORGOT_LIMITS = {
 } as const;
 
 const INVALID_CODE = 'The code is incorrect or has expired';
+
+/** What the reset e-mail needs (template `core.password_reset`, P1-10). */
+export interface ResetMail {
+  tenantId: string;
+  to: string;
+  locale: 'en' | 'bn';
+  fullName: string;
+  code: string;
+  minutes: number;
+}
 
 export class PasswordResetService {
   constructor(private readonly auth: AuthService) {}
@@ -47,10 +55,10 @@ export class PasswordResetService {
   }
 
   /**
-   * Creates a code for an active account with this e-mail and returns the message to send
-   * (null when there is no such account — the caller answers the same either way).
+   * Creates a code for an active account with this e-mail and returns what to send (null when
+   * there is no such account — the caller answers the same either way).
    */
-  async request(email: string, meta: RequestMeta): Promise<MailMessage | null> {
+  async request(email: string, meta: RequestMeta): Promise<ResetMail | null> {
     const tenantId = await this.auth.tenant();
     await this.limit(`rl:forgot:ip:${meta.ip ?? 'unknown'}`, FORGOT_LIMITS.perIp);
     await this.limit(`rl:forgot:email:${tenantId}:${this.hash(email)}`, FORGOT_LIMITS.perEmail);
@@ -95,13 +103,14 @@ export class PasswordResetService {
       return { user: { ...user, email: user.email }, code };
     });
     if (!found) return null;
-    return passwordResetMail({
+    return {
+      tenantId,
       to: found.user.email,
       locale: found.user.locale === 'bn' ? 'bn' : 'en',
       fullName: found.user.fullName,
       code: found.code,
       minutes: ttl,
-    });
+    };
   }
 
   /** Sets a new password with a valid code; ends every session of the user. */

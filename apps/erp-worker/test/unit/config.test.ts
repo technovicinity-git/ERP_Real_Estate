@@ -7,6 +7,7 @@ const REQUIRED = {
   DATABASE_URL: 'postgres://nexus_api:pw@localhost:5432/nexus',
   VALKEY_URL: 'redis://:pw@localhost:6379',
   ERP_TENANT_CODE: 'demo',
+  AUTH_SECRET_KEY: Buffer.alloc(32, 1).toString('base64'),
 };
 
 describe('loadWorkerConfig', () => {
@@ -20,7 +21,25 @@ describe('loadWorkerConfig', () => {
       concurrency: 4,
       relayIntervalMs: 1000,
       filesDir: './data/files',
+      secretKey: Buffer.alloc(32, 1),
+      mail: {
+        host: 'localhost',
+        port: 1025,
+        secure: false,
+        user: undefined,
+        pass: undefined,
+        from: { name: 'Nexus ERP', address: 'no-reply@nexus.local' },
+      },
     });
+  });
+
+  it('reads the server SMTP fallback (P1-10) and refuses a bad secret key', () => {
+    expect(
+      loadWorkerConfig({ ...REQUIRED, MAIL_FROM: 'ops@x.test', SMTP_SECURE: 'true' }).mail,
+    ).toMatchObject({ secure: true, from: { name: '', address: 'ops@x.test' } });
+    expect(() => loadWorkerConfig({ ...REQUIRED, AUTH_SECRET_KEY: 'c2hvcnQ=' })).toThrow(
+      /AUTH_SECRET_KEY/,
+    );
   });
 
   it('reads overrides and refuses bad values with every problem listed', () => {

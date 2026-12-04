@@ -184,12 +184,48 @@ function invalid(path: string, message: string): AppError {
   });
 }
 
+/** Notifies the requester of a held change's outcome (in-app, P1-10). */
+export type ChangeDecisionNotifier = (
+  tenantId: string,
+  input: {
+    userId: string;
+    changeId: string;
+    keys: string;
+    by: string;
+  } & ({ approved: true } | { approved: false; reason: string }),
+) => Promise<void>;
+
 export class RbacAdminService {
   constructor(
     private readonly db: Database,
     private readonly permissions: PermissionService,
     private readonly now: () => Date = () => new Date(),
+    /** Tells the requester the outcome of a held change (P1-10 notifications); optional. */
+    private readonly notifier?: ChangeDecisionNotifier,
   ) {}
+
+  /** Best effort: the decision stands even if the notice fails. */
+  private async notifyDecision(
+    actor: Actor,
+    change: { id: string; requestedBy: string; highRiskKeys: string[] },
+    decision: { approved: true } | { approved: false; reason: string },
+  ): Promise<void> {
+    if (!this.notifier) return;
+    try {
+      const [me] = await withTenant({ db: this.db, tenantId: actor.tenantId }, (tx) =>
+        tx.select({ name: users.fullName }).from(users).where(eq(users.id, actor.userId)),
+      );
+      await this.notifier(actor.tenantId, {
+        userId: change.requestedBy,
+        changeId: change.id,
+        keys: change.highRiskKeys.join(', ') || '—',
+        by: me?.name ?? '—',
+        ...decision,
+      });
+    } catch {
+      // The decision is recorded; a missing notice is not worth failing it.
+    }
+  }
 
   private get catalog(): PermissionCatalog {
     return this.permissions.catalog;
@@ -1303,6 +1339,17 @@ export class RbacAdminService {
    */
   async approveChange(actor: Actor, changeId: string, note: string | null): Promise<WriteResult> {
     const change = await this.pendingChange(actor.tenantId, changeId);
+    const result = await this.applyApproval(actor, changeId, note);
+    await this.notifyDecision(actor, change, { approved: true });
+    return result;
+  }
+
+  private async applyApproval(
+    actor: Actor,
+    changeId: string,
+    note: string | null,
+  ): Promise<WriteResult> {
+    const change = await this.pendingChange(actor.tenantId, changeId);
     RbacAdminService.notOwn(actor, change.requestedBy);
     const as: Actor = { ...actor, approval: { changeId, note } };
     const p = change.payload as {
@@ -1361,6 +1408,7 @@ export class RbacAdminService {
     const change = await this.pendingChange(actor.tenantId, changeId);
     RbacAdminService.notOwn(actor, change.requestedBy);
     await this.decide(actor, changeId, { status: 'rejected', approvedBy: actor.userId, note });
+    await this.notifyDecision(actor, change, { approved: false, reason: note });
   }
 
   /** The requester withdraws their own held change. */

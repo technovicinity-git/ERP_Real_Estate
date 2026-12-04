@@ -20,7 +20,7 @@
   - Audit actions written by auth: `login`, `login_failed`, `lockout`, `logout`, `password_change` (`audit_log`, append-only).
 - Password reset via email/SMS OTP (6 digits, 10 min, single use).
   - Implemented (P1-03, `apps/erp-api/src/auth/password-reset.ts`): **e-mail only** for now (SMS with the SMS gateway task). The code is stored as HMAC-SHA256 under `AUTH_SECRET_KEY` (`password_reset_codes`) so a leaked table can't be brute-forced; 5 wrong tries burn it; a new request replaces the old code. Requesting never reveals whether an address has an account (same 202, e-mail sent after the response); limits 5 / 15 min per IP and 3 / hour per address. A reset ends every session, clears the lockout, and doesn't sign in.
-  - E-mail goes out directly from erp-api over SMTP (`SMTP_*`, `MAIL_FROM`; Mailpit in dev) through a `Mailer` interface; delivery moves to the worker/outbox later without changing callers. An SMTP outage doesn't affect sign-in (startup check only, not readiness).
+  - E-mail goes out directly from erp-api over SMTP (`SMTP_*`, `MAIL_FROM`; Mailpit in dev) through a `Mailer` interface; delivery moves to the worker/outbox later without changing callers. **Since P1-10** the reset e-mail is the template `core.password_reset` (wording editable by the client), sent at once through the client's e-mail provider (server SMTP as fallback) and recorded in the message log. An SMTP outage doesn't affect sign-in (startup check only, not readiness).
   - Audit actions: `password_reset_requested`, `password_reset`.
 - API keys for integrations: hashed, scoped, expirable.
 
@@ -136,6 +136,7 @@ In addition to role-level SoD rules (§2.7), record-level checks:
 - TLS everywhere (Caddy auto HTTPS on VPS).
 - The app connects to PostgreSQL as `nexus_api`: not a table owner, not a superuser, `NOBYPASSRLS`, no DDL rights — so tenant RLS always applies and a compromised app can't alter the schema (06 §1).
 - Secrets (SMTP, SMS, SSLCommerz) encrypted at rest with AES-256-GCM using a key from env/volume (`APP_ENC_KEY`), not in DB.
+  - **Built (P1-10), decided 2026-12-04:** no separate `APP_ENC_KEY` — the key is derived from the installation's `AUTH_SECRET_KEY` (HMAC, purpose `nexus:integrations:v1`), so there is one secret to keep. Provider secrets are sealed with the tenant and provider id as additional data (a value copied to another provider does not open), are **write-only** in the API (only "saved: yes/no"), are masked in provider answers and errors, and appear in the audit log only as a fingerprint (`redactColumns`). The worker needs the same `AUTH_SECRET_KEY` to deliver.
 - PII (NID, phone) masked wherever the role's field access is `mask` (§2.4).
 - File downloads via short-lived signed URLs, permission-checked. **Built (P1-08):** a file is visible only through a record its viewer may read (the record's `read` key and row scope, registered per entity in the `RecordAccessRegistry`; unknown entities are refused) or to its uploader before it is attached; links last 5 minutes, are HMAC-signed (key derived from `AUTH_SECRET_KEY`) and bound to the user; every download is audited.
 - Backups encrypted (age/gpg) when sent offsite.

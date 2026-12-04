@@ -251,6 +251,9 @@ importers:
       '@nexus/core-files':
         specifier: workspace:*
         version: link:../../packages/core-files
+      '@nexus/core-messaging':
+        specifier: workspace:*
+        version: link:../../packages/core-messaging
       '@nexus/core-metadata':
         specifier: workspace:*
         version: link:../../packages/core-metadata
@@ -415,6 +418,9 @@ importers:
       '@nexus/core-files':
         specifier: workspace:*
         version: link:../../packages/core-files
+      '@nexus/core-messaging':
+        specifier: workspace:*
+        version: link:../../packages/core-messaging
       '@nexus/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -591,6 +597,40 @@ importers:
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+    devDependencies:
+      '@testcontainers/postgresql':
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
+
+  packages/core-messaging:
+    dependencies:
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@nexus/core-auth':
+        specifier: workspace:*
+        version: link:../core-auth
+      '@nexus/core-events':
+        specifier: workspace:*
+        version: link:../core-events
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../core-metadata
+      '@nexus/db':
+        specifier: workspace:*
+        version: link:../db
+      '@nexus/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      nodemailer:
+        specifier: 10.5.0
+        version: 10.5.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@testcontainers/postgresql':
         specifier: 12.2.2

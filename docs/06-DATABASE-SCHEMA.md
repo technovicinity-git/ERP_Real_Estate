@@ -154,6 +154,19 @@ print_jobs(id, tenant_id, template_key, entity, record_id, file_id, status, crea
 -- communication
 notifications(id, tenant_id, user_id, title, body, link, read_at, created_at)
 message_log(id, tenant_id, channel[sms|email], to_addr, template_key, body, status, provider_ref, error, sent_at, entity, record_id)
+  -- P1-10: notifications also have kind, entity, record_id; title/body are jsonb {en, bn} (written
+  --   in both languages from an in_app template); link is a relative path. message_log also has
+  --   company_id, locale, subject, html, provider_id (FK, set null), attempts, requested_by,
+  --   created_at, next_attempt_at; status ∈ queued|sending|sent|failed (link-style, no lock).
+integration_providers(standard columns, channel[email|sms], name, kind[smtp|http], preset null,
+                      config jsonb, secrets_enc text null, priority int 1-99, enabled)
+  -- P1-10: the client's own providers (platform settings). config = everything except secrets;
+  --   secrets_enc = AES-256-GCM sealed JSON (key derived from AUTH_SECRET_KEY, aad tenant|provider);
+  --   the audit shows it only as a fingerprint (repository redactColumns). Failover by priority.
+message_templates(standard columns, template_key, channel[email|sms|in_app], locale[en|bn],
+                  subject null, body)
+  -- P1-10: the client's wording of a module template; unique (tenant, key, channel, locale) among
+  --   rows not deleted; no row = the module default from the manifest.
 comments(id, tenant_id, entity, record_id, body, mentions uuid[], created_by, created_at)
 
 -- audit

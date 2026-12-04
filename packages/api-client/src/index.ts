@@ -27,6 +27,8 @@ export { useEntityList } from './hooks/entity/useEntityList.js';
 export { useEntityRecord } from './hooks/entity/useEntityRecord.js';
 export { type UpdateRecordInput, useUpdateRecord } from './hooks/entity/useUpdateRecord.js';
 export * from './hooks/files/index.js';
+export * from './hooks/messaging/index.js';
+export * from './hooks/notifications/index.js';
 export * from './hooks/numbering/index.js';
 export * from './http.js';
 export * from './idempotency.js';

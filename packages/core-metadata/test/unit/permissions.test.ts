@@ -214,3 +214,46 @@ describe('document types (P1-09)', () => {
     expect(lease).toMatchObject({ module: 'real_estate', feature: 'real_estate.rental' });
   });
 });
+
+describe('message templates (P1-10)', () => {
+  const tpl = (key: string) => ({
+    key,
+    label: label(key),
+    variables: [{ name: 'name', label: label('Name'), example: 'Rahim' }],
+    defaults: { sms: { en: { body: 'Hi {{name}}' }, bn: { body: 'প্রিয় {{name}}' } } },
+  });
+  const WITH_TEMPLATES: ModuleManifestInput = {
+    ...RE,
+    features: [
+      {
+        key: 'real_estate.rental',
+        label: label('Rental'),
+        owns: { permissions: ['re.lease.*', 'menu.re.leases'], messageTemplates: ['re.rent_due'] },
+      },
+    ],
+    messageTemplates: [tpl('re.collection_receipt'), tpl('re.rent_due')],
+  };
+
+  it('are validated: prefix, duplicates, owned keys, at least one channel', () => {
+    expect(() => defineModule({ ...WITH_TEMPLATES, messageTemplates: [tpl('acc.x')] })).toThrow(
+      /must start with "re."/,
+    );
+    expect(() =>
+      defineModule({ ...WITH_TEMPLATES, messageTemplates: [tpl('re.a'), tpl('re.a')] }),
+    ).toThrow(/duplicate message template/);
+    expect(() =>
+      defineModule({ ...WITH_TEMPLATES, messageTemplates: [tpl('re.collection_receipt')] }),
+    ).toThrow(/owns message template "re.rent_due"/);
+    expect(() =>
+      defineModule({ ...WITH_TEMPLATES, messageTemplates: [{ ...tpl('re.a'), defaults: {} }] }),
+    ).toThrow();
+  });
+
+  it("a deselected feature's templates are absent", () => {
+    const manifests = [defineModule(CORE), defineModule(WITH_TEMPLATES)];
+    const keys = (enabled: Parameters<typeof buildPermissionCatalog>[1]) =>
+      buildPermissionCatalog(manifests, enabled).messageTemplates.map((t) => t.key);
+    expect(keys(allFeaturesEnabled(manifests))).toEqual(['re.collection_receipt', 're.rent_due']);
+    expect(keys({ modules: ['real_estate'], features: [] })).toEqual(['re.collection_receipt']);
+  });
+});

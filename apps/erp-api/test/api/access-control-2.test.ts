@@ -6,6 +6,7 @@ import {
   DelegationsResponseSchema,
   ImportPreviewResponseSchema,
   MeResponseSchema,
+  NotificationsResponseSchema,
   RbacChangesResponseSchema,
   type RoleDetail,
   RoleDetailSchema,
@@ -593,6 +594,15 @@ describe('second-admin approval of high-risk grants', () => {
       (await rafi.post(`/admin/rbac/changes/${first.pending.id}/reject`, { note: 'Too wide' }))
         .status,
     ).toBe(204);
+    // P1-10: the requester is told, in both languages, with the reason.
+    const bell = NotificationsResponseSchema.parse((await admin.get('/notifications')).body);
+    expect(bell.unread).toBeGreaterThanOrEqual(1);
+    expect(bell.items[0]).toMatchObject({
+      kind: 'core.access_change_rejected',
+      title: { en: 'Your access change was rejected', bn: 'আপনার অ্যাক্সেস পরিবর্তন বাতিল হয়েছে' },
+      link: '/admin/approvals',
+    });
+    expect(bell.items[0]!.body.en).toMatch(/core\.role\.assign — rejected by .+: Too wide/);
     const second = (await put()).body as { pending: { id: string } };
     expectError(
       await rafi.post(`/admin/rbac/changes/${second.pending.id}/cancel`),

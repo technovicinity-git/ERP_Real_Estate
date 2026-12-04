@@ -5,7 +5,9 @@ import type { MeResponse } from '@nexus/contracts';
 import type { BrowserContext, Route } from '@playwright/test';
 
 import { meFixture } from '../test/fixtures/me';
+import { FakeNotifications } from '../test/fixtures/notifications';
 import { MockAdmin } from './mock-admin';
+import { MockMessaging } from './mock-messaging';
 import { MockNumbering } from './mock-numbering';
 
 export const E2E_PASSWORD = 'Right-password-1';
@@ -31,6 +33,10 @@ export class MockApi {
   readonly bodies: Record<string, unknown[]> = {};
   /** Access Control model (P1-04b): /admin/* and, when `useAdminModel`, who is signed in. */
   readonly admin = new MockAdmin();
+  /** Integrations, templates, message log (P1-10). */
+  readonly messaging = new MockMessaging();
+  /** The bell (P1-10). */
+  readonly notifications = new FakeNotifications();
   /** Number series (P1-09). */
   readonly numbering = new MockNumbering();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
@@ -105,6 +111,20 @@ export class MockApi {
       !path.startsWith('/auth/csrf')
     ) {
       return this.error(route, 401, 'MFA_REQUIRED', 'Enter the code from your authenticator app');
+    }
+
+    if (path === '/notifications' || path === '/notifications/read') {
+      const fake = await this.notifications.respond(request.url(), {
+        method: request.method(),
+        body: request.postData() ?? '{}',
+      });
+      if (fake) {
+        return route.fulfill({
+          status: fake.status,
+          contentType: 'application/json',
+          body: await fake.text(),
+        });
+      }
     }
 
     switch (key) {
@@ -261,6 +281,18 @@ export class MockApi {
         return route.fulfill({ status: 204 });
       }
       default:
+        if (
+          path.startsWith('/admin/integrations') ||
+          path.startsWith('/admin/message-templates') ||
+          path.startsWith('/admin/message-log')
+        ) {
+          return this.messaging.handle(
+            route,
+            request.method(),
+            path,
+            request.postDataJSON() as unknown,
+          );
+        }
         if (path.startsWith('/admin/number-series')) {
           return this.numbering.handle(
             route,

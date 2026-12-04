@@ -10,12 +10,19 @@ import { ThemeProvider } from 'next-themes';
 import type { ReactNode } from 'react';
 
 import { meFixture } from './fixtures/me';
+import { FakeNotifications } from './fixtures/notifications';
 
 export function makeWrapper({
   locale = 'en',
   messages = englishMessages,
   me = meFixture(),
-}: { locale?: Locale; messages?: Messages; me?: MeResponse } = {}) {
+  notifications = new FakeNotifications(),
+}: {
+  locale?: Locale;
+  messages?: Messages;
+  me?: MeResponse;
+  notifications?: FakeNotifications;
+} = {}) {
   const stores: Stores = createStores();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // Already known, like after the shell's first /auth/me — components render at once.
@@ -24,15 +31,18 @@ export function makeWrapper({
     baseUrl: 'http://api.test/api/v1',
     getContext: () => ({ locale, companyId: null }),
     getCsrfToken: () => 'csrf-test',
-    fetch: (input) =>
-      Promise.resolve(
-        (input instanceof Request ? input.url : input.toString()).endsWith('/auth/me')
-          ? Response.json(me)
-          : Response.json(
-              { error: { code: 'NOT_FOUND', message: 'x', requestId: 'req_t' } },
-              { status: 404 },
-            ),
-      ),
+    fetch: async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (new URL(url).pathname.endsWith('/auth/me')) return Response.json(me);
+      const fake = await notifications.respond(url, input instanceof Request ? input : init);
+      return (
+        fake ??
+        Response.json(
+          { error: { code: 'NOT_FOUND', message: 'x', requestId: 'req_t' } },
+          { status: 404 },
+        )
+      );
+    },
   });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
@@ -45,5 +55,5 @@ export function makeWrapper({
       </QueryClientProvider>
     </ThemeProvider>
   );
-  return { stores, queryClient, wrapper };
+  return { stores, queryClient, wrapper, notifications };
 }

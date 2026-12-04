@@ -137,6 +137,24 @@ export const SHELL_FIXTURE: ShellData = {
             icon: 'settings',
             path: '/admin/number-series',
           },
+          {
+            key: 'admin.integrations',
+            label: { en: 'Integrations', bn: 'ইন্টিগ্রেশন' },
+            icon: 'settings',
+            path: '/admin/integrations',
+          },
+          {
+            key: 'admin.message_templates',
+            label: { en: 'Message templates', bn: 'বার্তার টেমপ্লেট' },
+            icon: 'edit',
+            path: '/admin/message-templates',
+          },
+          {
+            key: 'admin.message_log',
+            label: { en: 'Message log', bn: 'বার্তা লগ' },
+            icon: 'history',
+            path: '/admin/message-log',
+          },
         ],
       },
       {

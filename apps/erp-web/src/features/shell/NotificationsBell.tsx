@@ -75,7 +75,7 @@ export function NotificationsBell() {
             <Skeleton className="h-4 w-3/4" />
             <Skeleton className="h-4 w-1/2" />
           </div>
-        ) : !data || data.length === 0 ? (
+        ) : !data || data.items.length === 0 ? (
           <EmptyState
             className="py-8"
             headingLevel={3}
@@ -84,7 +84,7 @@ export function NotificationsBell() {
           />
         ) : (
           <ul className="max-h-[min(28rem,70dvh)] overflow-y-auto">
-            {data.map((n) => {
+            {data.items.map((n) => {
               const isUnread = !n.readAt;
               const content = (
                 <>

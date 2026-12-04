@@ -86,6 +86,29 @@ export const manifest = defineModule({
         risk: 'medium',
       },
     ]),
+    ...entityPermissions(
+      'core.integration',
+      { en: 'integrations (e-mail, SMS)', bn: 'ইন্টিগ্রেশন (ই-মেইল, এসএমএস)' },
+      [
+        'read',
+        {
+          action: 'update',
+          label: {
+            en: 'Set up e-mail/SMS providers and message texts',
+            bn: 'ই-মেইল/এসএমএস প্রোভাইডার ও বার্তার লেখা ঠিক করা',
+          },
+          risk: 'high',
+        },
+      ],
+    ),
+    ...entityPermissions('core.message_log', { en: 'the message log', bn: 'বার্তা লগ' }, [
+      'read',
+      {
+        action: 'retry',
+        label: { en: 'Resend failed messages', bn: 'ব্যর্থ বার্তা আবার পাঠানো' },
+        risk: 'low',
+      },
+    ]),
     ...entityPermissions('core.import', { en: 'data imports', bn: 'ডেটা ইমপোর্ট' }, [
       'read',
       'create',
@@ -122,6 +145,9 @@ export const manifest = defineModule({
       { key: 'admin.sod', label: { en: 'Separation of duties', bn: 'দায়িত্ব পৃথকীকরণ' } },
       { key: 'admin.approvals', label: { en: 'Access approvals', bn: 'অ্যাক্সেস অনুমোদন' } },
       { key: 'admin.number_series', label: { en: 'Number series', bn: 'নম্বর সিরিজ' } },
+      { key: 'admin.integrations', label: { en: 'Integrations', bn: 'ইন্টিগ্রেশন' } },
+      { key: 'admin.message_templates', label: { en: 'Message templates', bn: 'বার্তার টেমপ্লেট' } },
+      { key: 'admin.message_log', label: { en: 'Message log', bn: 'বার্তা লগ' } },
     ]),
   ],
   entities: [
@@ -137,6 +163,104 @@ export const manifest = defineModule({
         { name: 'last_login_at', label: { en: 'Last sign-in', bn: 'সর্বশেষ সাইন ইন' } },
         { name: 'mfa_enabled', label: { en: 'Two-step verification', bn: 'দুই-ধাপের যাচাই' } },
       ],
+    },
+  ],
+  // Messages this module sends (P1-10). The client may change the wording in platform settings.
+  messageTemplates: [
+    {
+      key: 'core.password_reset',
+      label: { en: 'Password reset code', bn: 'পাসওয়ার্ড রিসেট কোড' },
+      variables: [
+        { name: 'name', label: { en: 'Full name', bn: 'পূর্ণ নাম' }, example: 'Salma Begum' },
+        { name: 'code', label: { en: 'Reset code', bn: 'রিসেট কোড' }, example: '482913' },
+        {
+          name: 'minutes',
+          label: { en: 'Valid for (minutes)', bn: 'মেয়াদ (মিনিট)' },
+          example: '10',
+        },
+        { name: 'app', label: { en: 'Application name', bn: 'অ্যাপের নাম' }, example: 'Nexus ERP' },
+      ],
+      defaults: {
+        email: {
+          en: {
+            subject: 'Your {{app}} password reset code',
+            body: 'Hello {{name}},\n\nSomeone asked to reset the password of your {{app}} account. Enter this code on the reset page:\n\n{{code}}\n\nThe code works once and expires in {{minutes|number}} minutes.\nIf you didn’t ask for this, ignore this e-mail — your password stays the same.\nWe will never ask you for this code by phone or chat.\n\n— {{app}}',
+          },
+          bn: {
+            subject: 'আপনার {{app}} পাসওয়ার্ড রিসেট কোড',
+            body: 'প্রিয় {{name}},\n\nআপনার {{app}} অ্যাকাউন্টের পাসওয়ার্ড রিসেট করার অনুরোধ করা হয়েছে। রিসেট পেজে এই কোডটি দিন:\n\n{{code}}\n\nকোডটি একবারই কাজ করবে এবং {{minutes|number}} মিনিট পর মেয়াদ শেষ হবে।\nআপনি অনুরোধ না করে থাকলে এই ই-মেইলটি উপেক্ষা করুন — আপনার পাসওয়ার্ড বদলাবে না।\nআমরা কখনো ফোন বা চ্যাটে এই কোড চাইব না।\n\n— {{app}}',
+          },
+        },
+      },
+    },
+    {
+      key: 'core.test_message',
+      label: { en: 'Test message', bn: 'পরীক্ষামূলক বার্তা' },
+      variables: [
+        { name: 'provider', label: { en: 'Provider', bn: 'প্রোভাইডার' }, example: 'Company SMTP' },
+        { name: 'app', label: { en: 'Application name', bn: 'অ্যাপের নাম' }, example: 'Nexus ERP' },
+      ],
+      defaults: {
+        email: {
+          en: {
+            subject: '{{app}}: test e-mail',
+            body: 'This is a test e-mail from {{app}} through “{{provider}}”. E-mail delivery works.',
+          },
+          bn: {
+            subject: '{{app}}: পরীক্ষামূলক ই-মেইল',
+            body: '“{{provider}}” দিয়ে {{app}} থেকে এটি একটি পরীক্ষামূলক ই-মেইল। ই-মেইল পাঠানো কাজ করছে।',
+          },
+        },
+        sms: {
+          en: { body: '{{app}} test SMS via {{provider}}. SMS delivery works.' },
+          bn: { body: '{{provider}} দিয়ে {{app}} পরীক্ষামূলক এসএমএস। এসএমএস কাজ করছে।' },
+        },
+      },
+    },
+    {
+      key: 'core.access_change_approved',
+      label: { en: 'Access change approved', bn: 'অ্যাক্সেস পরিবর্তন অনুমোদিত' },
+      variables: [
+        { name: 'keys', label: { en: 'Permissions', bn: 'অনুমতি' }, example: 'acc.voucher.approve' },
+        { name: 'by', label: { en: 'Approved by', bn: 'অনুমোদনকারী' }, example: 'Karim Ahmed' },
+      ],
+      defaults: {
+        in_app: {
+          en: {
+            subject: 'Your access change was approved',
+            body: '{{keys}} — approved by {{by}}.',
+          },
+          bn: {
+            subject: 'আপনার অ্যাক্সেস পরিবর্তন অনুমোদিত হয়েছে',
+            body: '{{keys}} — {{by}} অনুমোদন করেছেন।',
+          },
+        },
+      },
+    },
+    {
+      key: 'core.access_change_rejected',
+      label: { en: 'Access change rejected', bn: 'অ্যাক্সেস পরিবর্তন বাতিল' },
+      variables: [
+        { name: 'keys', label: { en: 'Permissions', bn: 'অনুমতি' }, example: 'acc.voucher.approve' },
+        { name: 'by', label: { en: 'Rejected by', bn: 'বাতিলকারী' }, example: 'Karim Ahmed' },
+        {
+          name: 'reason',
+          label: { en: 'Reason', bn: 'কারণ' },
+          example: 'Not needed for this role',
+        },
+      ],
+      defaults: {
+        in_app: {
+          en: {
+            subject: 'Your access change was rejected',
+            body: '{{keys}} — rejected by {{by}}: {{reason}}',
+          },
+          bn: {
+            subject: 'আপনার অ্যাক্সেস পরিবর্তন বাতিল হয়েছে',
+            body: '{{keys}} — {{by}} বাতিল করেছেন: {{reason}}',
+          },
+        },
+      },
     },
   ],
 });

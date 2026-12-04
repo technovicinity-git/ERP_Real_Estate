@@ -79,6 +79,7 @@ export {
   TableRow,
 } from './primitives/table.js';
 export { Tabs, TabsContent, TabsList, TabsTrigger } from './primitives/tabs.js';
+export { Textarea } from './primitives/textarea.js';
 export { Toaster, type ToasterProps } from './primitives/toaster.js';
 export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './primitives/tooltip.js';
 // Apps call `toast()` from here, never from sonner directly, so the library can change.

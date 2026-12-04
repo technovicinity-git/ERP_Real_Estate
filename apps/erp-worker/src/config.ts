@@ -14,7 +14,30 @@ const EnvSchema = z.object({
   WORKER_RELAY_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(1000),
   /** Uploaded files, the same folder as erp-api's (P1-08). */
   FILES_DIR: z.string().min(1).default('./data/files'),
+  /** Same key as erp-api: opens the client's sealed provider secrets (P1-10). */
+  AUTH_SECRET_KEY: z
+    .string()
+    .min(1)
+    .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
+  /** The server's SMTP: e-mail only while the client has no e-mail provider of their own. */
+  SMTP_HOST: z.string().min(1).default('localhost'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(1025),
+  SMTP_SECURE: z
+    .enum(['true', 'false', '1', '0'])
+    .transform((v) => v === 'true' || v === '1')
+    .default(false),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  MAIL_FROM: z.string().min(3).default('Nexus ERP <no-reply@nexus.local>'),
 });
+
+/** `Name <addr@x>` or `addr@x`. */
+export function parseMailFrom(value: string): { name: string; address: string } {
+  const m = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(value);
+  return m
+    ? { name: m[1]!.replace(/^"|"$/g, ''), address: m[2]! }
+    : { name: '', address: value.trim() };
+}
 
 export interface WorkerConfig {
   nodeEnv: 'development' | 'test' | 'production';
@@ -25,6 +48,15 @@ export interface WorkerConfig {
   concurrency: number;
   relayIntervalMs: number;
   filesDir: string;
+  secretKey: Buffer;
+  mail: {
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string | undefined;
+    pass: string | undefined;
+    from: { name: string; address: string };
+  };
 }
 
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
@@ -43,5 +75,14 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     concurrency: e.WORKER_CONCURRENCY,
     relayIntervalMs: e.WORKER_RELAY_INTERVAL_MS,
     filesDir: e.FILES_DIR,
+    secretKey: Buffer.from(e.AUTH_SECRET_KEY, 'base64'),
+    mail: {
+      host: e.SMTP_HOST,
+      port: e.SMTP_PORT,
+      secure: e.SMTP_SECURE,
+      user: e.SMTP_USER,
+      pass: e.SMTP_PASS,
+      from: parseMailFrom(e.MAIL_FROM),
+    },
   };
 }

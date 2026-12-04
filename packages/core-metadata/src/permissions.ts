@@ -75,8 +75,10 @@ export const FeatureManifestSchema = z.object({
       permissions: z.array(PermissionGlobSchema).default([]),
       /** Exact document type keys (numbered documents) this feature brings (P1-09). */
       documentTypes: z.array(z.string()).default([]),
+      /** Message template keys (e-mail/SMS/in-app texts) this feature brings (P1-10). */
+      messageTemplates: z.array(z.string()).default([]),
     })
-    .default({ permissions: [], documentTypes: [] }),
+    .default({ permissions: [], documentTypes: [], messageTemplates: [] }),
 });
 export type FeatureManifest = z.infer<typeof FeatureManifestSchema>;
 
@@ -115,6 +117,41 @@ export const DocumentTypeSchema = z.object({
 });
 export type DocumentType = z.infer<typeof DocumentTypeSchema>;
 
+export const MESSAGE_TEMPLATE_CHANNELS = ['email', 'sms', 'in_app'] as const;
+export type MessageTemplateChannel = (typeof MESSAGE_TEMPLATE_CHANNELS)[number];
+
+const TemplateText = z.object({
+  /** E-mail subject / in-app title; not used for SMS. */
+  subject: z.string().max(200).optional(),
+  body: z.string().min(1).max(5000),
+});
+
+/**
+ * A message the module sends (P1-10): its variables and the default wording per channel and
+ * language. The client may change the wording in platform settings; variables stay fixed here.
+ */
+export const MessageTemplateDeclarationSchema = z.object({
+  key: z.string().regex(new RegExp(`^${SEGMENT}\\.${SEGMENT}$`)),
+  label: I18nTextSchema,
+  variables: z
+    .array(
+      z.object({
+        name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/),
+        label: I18nTextSchema,
+        /** Sample value for previews. */
+        example: z.string(),
+      }),
+    )
+    .default([]),
+  defaults: z
+    .partialRecord(
+      z.enum(MESSAGE_TEMPLATE_CHANNELS),
+      z.object({ en: TemplateText, bn: TemplateText }),
+    )
+    .refine((d) => Object.keys(d).length > 0, 'At least one channel'),
+});
+export type MessageTemplateDeclaration = z.infer<typeof MessageTemplateDeclarationSchema>;
+
 export const ModuleManifestSchema = z.object({
   /** `real_estate` */
   key: z.string().regex(new RegExp(`^${SEGMENT}$`)),
@@ -128,6 +165,7 @@ export const ModuleManifestSchema = z.object({
   permissions: z.array(PermissionDefinitionSchema).default([]),
   entities: z.array(EntityDeclarationSchema).default([]),
   documentTypes: z.array(DocumentTypeSchema).default([]),
+  messageTemplates: z.array(MessageTemplateDeclarationSchema).default([]),
 });
 export type ModuleManifest = z.infer<typeof ModuleManifestSchema>;
 export type ModuleManifestInput = z.input<typeof ModuleManifestSchema>;
@@ -157,11 +195,29 @@ export function defineModule(input: ModuleManifestInput): ModuleManifest {
     if (docTypes.has(d.key)) throw new Error(`${manifest.key}: duplicate document type "${d.key}"`);
     docTypes.add(d.key);
   }
+  const templateKeys = new Set<string>();
+  for (const m of manifest.messageTemplates) {
+    if (!m.key.startsWith(`${manifest.permissionPrefix}.`)) {
+      throw new Error(
+        `${manifest.key}: message template "${m.key}" must start with "${manifest.permissionPrefix}."`,
+      );
+    }
+    if (templateKeys.has(m.key))
+      throw new Error(`${manifest.key}: duplicate message template "${m.key}"`);
+    templateKeys.add(m.key);
+  }
   for (const feature of manifest.features) {
     if (!feature.key.startsWith(`${manifest.key}.`)) {
       throw new Error(
         `${manifest.key}: feature "${feature.key}" must start with "${manifest.key}."`,
       );
+    }
+    for (const key of feature.owns.messageTemplates) {
+      if (!manifest.messageTemplates.some((m) => m.key === key)) {
+        throw new Error(
+          `${feature.key}: owns message template "${key}", which ${manifest.key} does not declare`,
+        );
+      }
     }
     for (const docType of feature.owns.documentTypes) {
       if (!manifest.documentTypes.some((d) => d.key === docType)) {
@@ -209,12 +265,19 @@ export interface CatalogDocumentType extends DocumentType {
   feature: string | null;
 }
 
+export interface CatalogMessageTemplate extends MessageTemplateDeclaration {
+  module: string;
+  feature: string | null;
+}
+
 export interface PermissionCatalog {
   readonly entries: readonly CatalogEntry[];
   /** Entities with declared fields, of enabled modules. */
   readonly entities: readonly CatalogEntity[];
   /** Numbered document types of enabled modules and features (read-only data modes excluded). */
   readonly documentTypes: readonly CatalogDocumentType[];
+  /** Message templates of enabled modules and features (P1-10). */
+  readonly messageTemplates: readonly CatalogMessageTemplate[];
   has(key: string): boolean;
   get(key: string): CatalogEntry | undefined;
 }
@@ -235,6 +298,7 @@ export function buildPermissionCatalog(
   const entries: CatalogEntry[] = [];
   const entities: CatalogEntity[] = [];
   const documentTypes: CatalogDocumentType[] = [];
+  const messageTemplates: CatalogMessageTemplate[] = [];
   const byKey = new Map<string, CatalogEntry>();
 
   for (const manifest of manifests) {
@@ -253,6 +317,16 @@ export function buildPermissionCatalog(
           continue;
         }
         documentTypes.push({ ...docType, module: manifest.key, feature: owner?.key ?? null });
+      }
+      for (const template of manifest.messageTemplates) {
+        const owner = manifest.features.find((f) => f.owns.messageTemplates.includes(template.key));
+        if (
+          owner &&
+          (!features.has(owner.key) || (enabled.dataModes?.[owner.key] ?? 'active') !== 'active')
+        ) {
+          continue;
+        }
+        messageTemplates.push({ ...template, module: manifest.key, feature: owner?.key ?? null });
       }
     }
 
@@ -292,6 +366,7 @@ export function buildPermissionCatalog(
     entries,
     entities,
     documentTypes,
+    messageTemplates,
     has: (key) => byKey.has(key),
     get: (key) => byKey.get(key),
   };

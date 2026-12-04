@@ -26,6 +26,7 @@ import { createRecordAccess } from './files/record-access.js';
 import { Readiness } from './health.js';
 import { createLogger } from './logger.js';
 import { SmtpMailer } from './mail/mailer.js';
+import { createMessaging } from './messaging/create.js';
 import { NumberSeriesAdmin } from './numbering/number-series-admin.js';
 import { RbacAdminService } from './rbac/admin-service.js';
 import { ValkeyPermissionCache } from './rbac/cache.js';
@@ -92,13 +93,30 @@ const files = new FilesService({
   requireScan: config.files.requireScan,
   tenant: () => auth.tenant(),
 });
+// Messages through the client's own providers; the env SMTP only as the e-mail fallback (P1-10).
+const messaging = createMessaging({
+  db: database.db,
+  templates: catalog.messageTemplates,
+  secretKey: config.auth.secretKey,
+  fallbackMailer: mailer,
+});
 const app = createApp({
   logger,
   readiness,
-  auth: { service: auth, counters, mailer, permissions },
+  auth: {
+    service: auth,
+    counters,
+    permissions,
+    messaging,
+  },
   admin: {
     queries: new AdminQueries(database.db, permissions, moduleLabels()),
-    rbac: new RbacAdminService(database.db, permissions),
+    rbac: new RbacAdminService(
+      database.db,
+      permissions,
+      undefined,
+      messaging.notifications.changeDecisionNotifier(),
+    ),
     users: new UserAdminService(database.db, permissions),
     audit: new AuditQueries(database.db),
     jobs: new JobsAdmin(

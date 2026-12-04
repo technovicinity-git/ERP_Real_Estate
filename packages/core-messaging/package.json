@@ -1,0 +1,34 @@
+{
+  "name": "@nexus/core-messaging",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Message templates, e-mail (SMTP) and SMS (HTTP gateway) adapters, failover, sealed provider secrets",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/core-auth": "workspace:*",
+    "@nexus/i18n": "workspace:*",
+    "nodemailer": "10.5.0",
+    "zod": "4.6.7",
+    "@nexus/core-metadata": "workspace:*",
+    "@nexus/core-events": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "12.2.2"
+  }
+}
