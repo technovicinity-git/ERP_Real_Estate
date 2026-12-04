@@ -160,3 +160,57 @@ describe('buildPermissionCatalog', () => {
     ).toThrow(/declared by two modules/);
   });
 });
+
+describe('document types (P1-09)', () => {
+  const doc = (key: string, prefix: string) => ({
+    key,
+    label: label(key),
+    prefix,
+    defaultFormat: '{PREFIX}-{FY}-{#####}',
+    defaultReset: 'fiscal_yearly' as const,
+  });
+  const WITH_DOCS: ModuleManifestInput = {
+    ...RE,
+    features: [
+      {
+        key: 'real_estate.rental',
+        label: label('Rental'),
+        owns: { permissions: ['re.lease.*', 'menu.re.leases'], documentTypes: ['re.lease'] },
+      },
+    ],
+    documentTypes: [doc('re.money_receipt', 'MR'), doc('re.lease', 'LS')],
+  };
+
+  it('are validated: module prefix, duplicates, owned types must be declared', () => {
+    expect(() => defineModule({ ...WITH_DOCS, documentTypes: [doc('acc.journal', 'JV')] })).toThrow(
+      /must start with "re."/,
+    );
+    expect(() =>
+      defineModule({ ...WITH_DOCS, documentTypes: [doc('re.x', 'X'), doc('re.x', 'Y')] }),
+    ).toThrow(/duplicate document type/);
+    expect(() =>
+      defineModule({ ...WITH_DOCS, documentTypes: [doc('re.money_receipt', 'MR')] }),
+    ).toThrow(/owns document type "re.lease"/);
+    expect(() =>
+      defineModule({ ...WITH_DOCS, documentTypes: [doc('re.money_receipt', 'mr')] }),
+    ).toThrow();
+  });
+
+  it('a deselected or read-only feature/module issues no new numbered documents', () => {
+    const manifests = [defineModule(CORE), defineModule(WITH_DOCS)];
+    const keys = (enabled: Parameters<typeof buildPermissionCatalog>[1]) =>
+      buildPermissionCatalog(manifests, enabled).documentTypes.map((d) => d.key);
+    expect(keys(allFeaturesEnabled(manifests))).toEqual(['re.money_receipt', 're.lease']);
+    expect(keys({ modules: ['real_estate'], features: [] })).toEqual(['re.money_receipt']);
+    expect(
+      keys({
+        modules: ['real_estate'],
+        features: ['real_estate.rental'],
+        dataModes: { 'real_estate.rental': 'readonly' },
+      }),
+    ).toEqual(['re.money_receipt']);
+    expect(keys({ modules: [], features: [], dataModes: { real_estate: 'readonly' } })).toEqual([]);
+    const lease = buildPermissionCatalog(manifests, allFeaturesEnabled(manifests)).documentTypes[1];
+    expect(lease).toMatchObject({ module: 'real_estate', feature: 'real_estate.rental' });
+  });
+});

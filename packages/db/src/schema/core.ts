@@ -45,6 +45,11 @@ export const tenants = pgTable(
   ],
 ).enableRLS();
 
+/** How `{FY}` prints in document numbers (03 §10): long 2026-27, full 2026-2027, compact 2627,
+ * fy_end FY27, start 2026. */
+export const FISCAL_YEAR_LABELS = ['long', 'full', 'compact', 'fy_end', 'start'] as const;
+export type FiscalYearLabel = (typeof FISCAL_YEAR_LABELS)[number];
+
 /** A legal entity inside a tenant. */
 export const companies = pgTable(
   'companies',
@@ -60,6 +65,7 @@ export const companies = pgTable(
     baseCurrency: char('base_currency', { length: 3 }).notNull().default('BDT'),
     /** Month the fiscal year starts (BD default: July). */
     fiscalYearStart: smallint('fiscal_year_start').notNull().default(7),
+    fiscalYearLabel: text('fiscal_year_label').$type<FiscalYearLabel>().notNull().default('long'),
     logoFileId: uuid('logo_file_id'),
     letterheadFileId: uuid('letterhead_file_id'),
     active: boolean('active').notNull().default(true),
@@ -75,6 +81,10 @@ export const companies = pgTable(
       .on(t.tenantId, t.code)
       .where(sql`${t.deletedAt} is null`),
     check('companies_fiscal_year_start_check', sql`${t.fiscalYearStart} between 1 and 12`),
+    check(
+      'companies_fiscal_year_label_check',
+      sql`${t.fiscalYearLabel} in ('long', 'full', 'compact', 'fy_end', 'start')`,
+    ),
     check('companies_base_currency_check', sql`${t.baseCurrency} ~ '^[A-Z]{3}$'`),
     tenantIsolation(),
   ],

@@ -20,6 +20,7 @@
     "@nexus/core-events": "workspace:*",
     "@nexus/core-files": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
+    "@nexus/core-numbering": "workspace:*",
     "@nexus/db": "workspace:*",
     "@nexus/i18n": "workspace:*",
     "@nexus/module-accounting": "workspace:*",

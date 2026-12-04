@@ -151,4 +151,21 @@ export const manifest = defineModule({
       { portal: true },
     ),
   ],
+  // Numbered documents (03 §10, P1-09).
+  documentTypes: [
+    {
+      key: 'gh.member',
+      label: { en: 'Member number', bn: 'সদস্য নম্বর' },
+      prefix: 'MEM',
+      defaultFormat: '{PREFIX}-{#####}',
+      defaultReset: 'never',
+    },
+    {
+      key: 'gh.land',
+      label: { en: 'Land code', bn: 'জমির কোড' },
+      prefix: 'LND',
+      defaultFormat: '{PREFIX}-{####}',
+      defaultReset: 'never',
+    },
+  ],
 });

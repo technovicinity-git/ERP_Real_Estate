@@ -30,6 +30,7 @@ import type { FilesService } from '../../src/files/files-service.js';
 import { Readiness } from '../../src/health.js';
 import { createLogger } from '../../src/logger.js';
 import { type Mailer, MemoryMailer } from '../../src/mail/mailer.js';
+import { NumberSeriesAdmin } from '../../src/numbering/number-series-admin.js';
 import { RbacAdminService } from '../../src/rbac/admin-service.js';
 import type { AssignmentTargetRegistry } from '../../src/rbac/assignment-targets.js';
 import { MemoryPermissionCache, type PermissionCache } from '../../src/rbac/cache.js';
@@ -137,6 +138,8 @@ export async function buildAuthApp(
     jobs?: JobsAdmin;
     /** Builds the files service with the app's permissions and counters (P1-08). */
     files?: (deps: { permissions: PermissionService; counters: CounterStore }) => FilesService;
+    /** Number series admin (P1-09); defaults to the catalog's document types. */
+    numberSeries?: NumberSeriesAdmin | false;
   } = {},
 ): Promise<{
   app: Express;
@@ -174,6 +177,17 @@ export async function buildAuthApp(
       now: () => world.clock.now,
     },
     ...(options.files ? { files: options.files({ permissions, counters }) } : {}),
+    ...(options.numberSeries === false
+      ? {}
+      : {
+          numberSeries:
+            options.numberSeries ??
+            new NumberSeriesAdmin(
+              world.app.db,
+              createCatalog().documentTypes,
+              () => world.clock.now,
+            ),
+        }),
     trustProxy: 'loopback', // supertest connects from 127.0.0.1; X-Forwarded-For sets req.ip
     registerRoutes: (router) => {
       router.get('/probe', (req, res) => {

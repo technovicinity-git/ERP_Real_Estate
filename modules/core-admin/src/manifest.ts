@@ -77,6 +77,15 @@ export const manifest = defineModule({
         risk: 'low',
       },
     ]),
+    ...entityPermissions('core.number_series', { en: 'number series', bn: 'নম্বর সিরিজ' }, [
+      'read',
+      'create',
+      {
+        action: 'update',
+        label: { en: 'Edit number series', bn: 'নম্বর সিরিজ সম্পাদনা' },
+        risk: 'medium',
+      },
+    ]),
     ...entityPermissions('core.import', { en: 'data imports', bn: 'ডেটা ইমপোর্ট' }, [
       'read',
       'create',
@@ -112,6 +121,7 @@ export const manifest = defineModule({
       { key: 'admin.roles', label: { en: 'Roles & permissions', bn: 'রোল ও অনুমতি' } },
       { key: 'admin.sod', label: { en: 'Separation of duties', bn: 'দায়িত্ব পৃথকীকরণ' } },
       { key: 'admin.approvals', label: { en: 'Access approvals', bn: 'অ্যাক্সেস অনুমোদন' } },
+      { key: 'admin.number_series', label: { en: 'Number series', bn: 'নম্বর সিরিজ' } },
     ]),
   ],
   entities: [

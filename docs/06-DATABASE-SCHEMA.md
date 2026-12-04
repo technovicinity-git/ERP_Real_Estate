@@ -116,6 +116,13 @@ user_views(id, user_id, view_key, entity, config jsonb, is_default)
 -- numbering
 number_series(id, tenant_id, company_id, key, doc_type, format, reset_policy, branch_id null, active)
 number_series_counters(series_id, period_key text, last_value bigint, primary key(series_id, period_key))
+  -- P1-09: number_series has the standard columns (company-scoped) + name, start_value bigint ≥ 1;
+  --   key ^[a-z][a-z0-9_.-]{0,63}$ unique per company; one ACTIVE series per
+  --   (company_id, doc_type, branch_id) — a company-wide series (branch null) counts once;
+  --   reset_policy ∈ never|yearly|fiscal_yearly|monthly. Counters also carry tenant_id (RLS) and
+  --   updated_at; period_key = all | 2026 | FY2026 (fiscal start year) | 2026-12.
+  --   Sequence number_draft_seq (DRAFT-000123). companies.fiscal_year_label ∈
+  --   long|full|compact|fy_end|start (default long → 2026-27) is how {FY} prints (03 §10).
 
 -- workflow
 wf_instances(id, tenant_id, entity, record_id, workflow_key, state, started_at, completed_at)

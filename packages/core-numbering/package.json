@@ -2,7 +2,7 @@
   "name": "@nexus/core-numbering",
   "version": "0.0.0",
   "private": true,
-  "description": "Document number series",
+  "description": "Document number series: formats, periods, gap-free counters",
   "type": "module",
   "exports": {
     ".": {
@@ -16,5 +16,14 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "@nexus/core-metadata": "workspace:*",
+    "@testcontainers/postgresql": "12.2.2"
   }
 }

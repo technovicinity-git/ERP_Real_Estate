@@ -6,6 +6,7 @@ import type { BrowserContext, Route } from '@playwright/test';
 
 import { meFixture } from '../test/fixtures/me';
 import { MockAdmin } from './mock-admin';
+import { MockNumbering } from './mock-numbering';
 
 export const E2E_PASSWORD = 'Right-password-1';
 export const E2E_TEMP_PASSWORD = 'Temp-password-1';
@@ -30,6 +31,8 @@ export class MockApi {
   readonly bodies: Record<string, unknown[]> = {};
   /** Access Control model (P1-04b): /admin/* and, when `useAdminModel`, who is signed in. */
   readonly admin = new MockAdmin();
+  /** Number series (P1-09). */
+  readonly numbering = new MockNumbering();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
   useAdminModel = false;
 
@@ -258,6 +261,14 @@ export class MockApi {
         return route.fulfill({ status: 204 });
       }
       default:
+        if (path.startsWith('/admin/number-series')) {
+          return this.numbering.handle(
+            route,
+            request.method(),
+            path,
+            request.postDataJSON() as unknown,
+          );
+        }
         if (path.startsWith('/admin/')) {
           // Refresh /auth/me answers too: admin writes may change the signed-in user's access.
           await this.admin.handle(route, request.method(), path, request.postDataJSON() as unknown);

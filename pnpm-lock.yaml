@@ -254,6 +254,9 @@ importers:
       '@nexus/core-metadata':
         specifier: workspace:*
         version: link:../../packages/core-metadata
+      '@nexus/core-numbering':
+        specifier: workspace:*
+        version: link:../../packages/core-numbering
       '@nexus/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -599,7 +602,24 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
-  packages/core-numbering: {}
+  packages/core-numbering:
+    dependencies:
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@nexus/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+    devDependencies:
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../core-metadata
+      '@testcontainers/postgresql':
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
 
   packages/core-print: {}
 

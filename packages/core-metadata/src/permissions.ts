@@ -70,9 +70,13 @@ export const FeatureManifestSchema = z.object({
   key: z.string().regex(new RegExp(`^${SEGMENT}(\\.${SEGMENT})+$`)),
   label: I18nTextSchema,
   dependsOn: z.array(z.string()).default([]),
-  owns: z.object({ permissions: z.array(PermissionGlobSchema).default([]) }).default({
-    permissions: [],
-  }),
+  owns: z
+    .object({
+      permissions: z.array(PermissionGlobSchema).default([]),
+      /** Exact document type keys (numbered documents) this feature brings (P1-09). */
+      documentTypes: z.array(z.string()).default([]),
+    })
+    .default({ permissions: [], documentTypes: [] }),
 });
 export type FeatureManifest = z.infer<typeof FeatureManifestSchema>;
 
@@ -96,6 +100,21 @@ export const EntityDeclarationSchema = z.object({
 });
 export type EntityDeclaration = z.infer<typeof EntityDeclarationSchema>;
 
+export const RESET_POLICY_VALUES = ['never', 'yearly', 'fiscal_yearly', 'monthly'] as const;
+
+/**
+ * A numbered document type (03 §10, P1-09): number series are set up per company for these.
+ * `prefix` fills `{PREFIX}`; `defaultFormat`/`defaultReset` prefill a new series.
+ */
+export const DocumentTypeSchema = z.object({
+  key: z.string().regex(new RegExp(`^${SEGMENT}\\.${SEGMENT}$`)),
+  label: I18nTextSchema,
+  prefix: z.string().regex(/^[A-Z][A-Z0-9]{0,9}$/),
+  defaultFormat: z.string().min(1).max(64),
+  defaultReset: z.enum(RESET_POLICY_VALUES),
+});
+export type DocumentType = z.infer<typeof DocumentTypeSchema>;
+
 export const ModuleManifestSchema = z.object({
   /** `real_estate` */
   key: z.string().regex(new RegExp(`^${SEGMENT}$`)),
@@ -108,6 +127,7 @@ export const ModuleManifestSchema = z.object({
   features: z.array(FeatureManifestSchema).default([]),
   permissions: z.array(PermissionDefinitionSchema).default([]),
   entities: z.array(EntityDeclarationSchema).default([]),
+  documentTypes: z.array(DocumentTypeSchema).default([]),
 });
 export type ModuleManifest = z.infer<typeof ModuleManifestSchema>;
 export type ModuleManifestInput = z.input<typeof ModuleManifestSchema>;
@@ -127,11 +147,28 @@ export function defineModule(input: ModuleManifestInput): ModuleManifest {
     if (keys.has(p.key)) throw new Error(`${manifest.key}: duplicate permission "${p.key}"`);
     keys.add(p.key);
   }
+  const docTypes = new Set<string>();
+  for (const d of manifest.documentTypes) {
+    if (!d.key.startsWith(`${manifest.permissionPrefix}.`)) {
+      throw new Error(
+        `${manifest.key}: document type "${d.key}" must start with "${manifest.permissionPrefix}."`,
+      );
+    }
+    if (docTypes.has(d.key)) throw new Error(`${manifest.key}: duplicate document type "${d.key}"`);
+    docTypes.add(d.key);
+  }
   for (const feature of manifest.features) {
     if (!feature.key.startsWith(`${manifest.key}.`)) {
       throw new Error(
         `${manifest.key}: feature "${feature.key}" must start with "${manifest.key}."`,
       );
+    }
+    for (const docType of feature.owns.documentTypes) {
+      if (!manifest.documentTypes.some((d) => d.key === docType)) {
+        throw new Error(
+          `${feature.key}: owns document type "${docType}", which ${manifest.key} does not declare`,
+        );
+      }
     }
     for (const glob of feature.owns.permissions) {
       if (![...keys].some((k) => matchesGlob(glob, k))) {
@@ -167,10 +204,17 @@ export interface CatalogEntity extends EntityDeclaration {
   module: string;
 }
 
+export interface CatalogDocumentType extends DocumentType {
+  module: string;
+  feature: string | null;
+}
+
 export interface PermissionCatalog {
   readonly entries: readonly CatalogEntry[];
   /** Entities with declared fields, of enabled modules. */
   readonly entities: readonly CatalogEntity[];
+  /** Numbered document types of enabled modules and features (read-only data modes excluded). */
+  readonly documentTypes: readonly CatalogDocumentType[];
   has(key: string): boolean;
   get(key: string): CatalogEntry | undefined;
 }
@@ -190,6 +234,7 @@ export function buildPermissionCatalog(
   const features = new Set(enabled.features);
   const entries: CatalogEntry[] = [];
   const entities: CatalogEntity[] = [];
+  const documentTypes: CatalogDocumentType[] = [];
   const byKey = new Map<string, CatalogEntry>();
 
   for (const manifest of manifests) {
@@ -197,6 +242,19 @@ export function buildPermissionCatalog(
     const moduleOn = manifest.alwaysOn || modules.has(manifest.key);
     if (!moduleOn && moduleMode !== 'readonly') continue;
     entities.push(...manifest.entities.map((e) => ({ ...e, module: manifest.key })));
+    // New numbered documents only where the module/feature is fully on (not read-only).
+    if (moduleOn && (moduleMode ?? 'active') === 'active') {
+      for (const docType of manifest.documentTypes) {
+        const owner = manifest.features.find((f) => f.owns.documentTypes.includes(docType.key));
+        if (
+          owner &&
+          (!features.has(owner.key) || (enabled.dataModes?.[owner.key] ?? 'active') !== 'active')
+        ) {
+          continue;
+        }
+        documentTypes.push({ ...docType, module: manifest.key, feature: owner?.key ?? null });
+      }
+    }
 
     for (const permission of manifest.permissions) {
       const owner = manifest.features.find((f) =>
@@ -233,6 +291,7 @@ export function buildPermissionCatalog(
   return {
     entries,
     entities,
+    documentTypes,
     has: (key) => byKey.has(key),
     get: (key) => byKey.get(key),
   };

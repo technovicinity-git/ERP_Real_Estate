@@ -26,6 +26,7 @@ import { createRecordAccess } from './files/record-access.js';
 import { Readiness } from './health.js';
 import { createLogger } from './logger.js';
 import { SmtpMailer } from './mail/mailer.js';
+import { NumberSeriesAdmin } from './numbering/number-series-admin.js';
 import { RbacAdminService } from './rbac/admin-service.js';
 import { ValkeyPermissionCache } from './rbac/cache.js';
 import { createCatalog, moduleLabels } from './rbac/catalog.js';
@@ -58,11 +59,8 @@ const counters = new ValkeyCounterStore(valkey);
 const auth = await AuthService.create({ db: database.db, counters, config: config.auth });
 const permissionCache = await ValkeyPermissionCache.create(valkey, logger);
 // Catalog from module manifests + the license (dev provider: all features until P3-05).
-const permissions = new PermissionService({
-  db: database.db,
-  catalog: createCatalog(),
-  cache: permissionCache,
-});
+const catalog = createCatalog();
+const permissions = new PermissionService({ db: database.db, catalog, cache: permissionCache });
 const mailer = new SmtpMailer(config.mail);
 // Not a readiness check: an SMTP outage must not take sign-in down — only password-reset
 // e-mails fail (logged). Checked once at startup so a misconfiguration shows early.
@@ -110,6 +108,8 @@ const app = createApp({
     ),
   },
   files,
+  // Number series (P1-09): document types of enabled modules/features only.
+  numberSeries: new NumberSeriesAdmin(database.db, catalog.documentTypes),
   trustProxy: config.trustProxy,
 });
 

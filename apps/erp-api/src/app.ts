@@ -26,6 +26,8 @@ import type { Mailer } from './mail/mailer.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import { httpLogger } from './middleware/http-logger.js';
 import { requestId } from './middleware/request-id.js';
+import type { NumberSeriesAdmin } from './numbering/number-series-admin.js';
+import { numberSeriesRoutes } from './numbering/routes.js';
 import { permissionContext } from './rbac/http.js';
 import type { PermissionService } from './rbac/permission-service.js';
 
@@ -47,6 +49,8 @@ export interface AppDeps {
   };
   /** Files and attachments (P1-08); needs `auth`. */
   files?: FilesService;
+  /** Number series administration (P1-09). */
+  numberSeries?: NumberSeriesAdmin;
   /** Access Control & user administration (P1-04b); needs `auth`. */
   admin?: AdminRouteDeps;
   /** Express `trust proxy`: which proxies' X-Forwarded-For to believe for req.ip. */
@@ -83,6 +87,7 @@ export function createApp(deps: AppDeps): Express {
     );
     if (deps.admin) api.use(adminRoutes(deps.admin));
     if (deps.files) api.use(filesRoutes(deps.files));
+    if (deps.numberSeries) api.use(numberSeriesRoutes(deps.numberSeries));
   }
   deps.registerRoutes?.(api);
   app.use(API_PREFIX, api);

@@ -131,6 +131,12 @@ export const SHELL_FIXTURE: ShellData = {
             icon: 'approval',
             path: '/admin/approvals',
           },
+          {
+            key: 'admin.number_series',
+            label: { en: 'Number series', bn: 'নম্বর সিরিজ' },
+            icon: 'settings',
+            path: '/admin/number-series',
+          },
         ],
       },
       {

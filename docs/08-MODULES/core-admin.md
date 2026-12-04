@@ -11,7 +11,7 @@ Always installed. Provides platform screens to client super admins.
 - **Features page (read-only)**: shows which modules/features are enabled in this ERP (from the signed license).
 - **Settings**: per module settings exposed as typed forms (schema from metadata `Setting` definitions); some settings locked to vendor (Studio only).
 - **Master data**: parties, currencies & rates, UoM, tax codes, payment terms, cost centers, BD geography.
-- **Number series**: view; edit if flag enabled.
+- **Number series** (built P1-09, `/admin/number-series`): per company and document type — format builder with live preview, the company's `{FY}` style, next number; editable with `core.number_series.create/update` (the vendor feature flag on top with P3-05); numbering locked once numbers are issued (03 §10).
 - **Integrations**: SMS gateway (provider adapter: generic HTTP, SSL Wireless, BulkSMSBD...), SMTP, SSLCommerz credentials (store encrypted).
 - **Audit log viewer**: filter by user, entity, action, date; before/after diff.
 - **System page**: runtime version, package version, license status/limits/expiry, last heartbeat, backups status, "check for updates", maintenance mode.
@@ -20,4 +20,4 @@ Always installed. Provides platform screens to client super admins.
 - **User preferences**: language EN/BN, theme, saved views, dashboard default.
 
 ## Permissions
-Declared in `modules/core-admin/src/manifest.ts` (P1-04), plus the vendor-locked `system.license.view_keys` and `system.package.apply`. `core.user.*`, `core.role.read|create|update|delete|export|import|assign`, `core.rbac.override`, `core.rbac.view_as`, `core.rbac.sod`, `core.rbac.approve`, `core.rbac.delegate` (P1-04c), menus `menu.admin.users|roles|sod|approvals`, `core.company.*`, `core.settings.*`, `core.audit.read`, `core.import.*`, `core.system.read|update`.
+Declared in `modules/core-admin/src/manifest.ts` (P1-04), plus the vendor-locked `system.license.view_keys` and `system.package.apply`. `core.user.*`, `core.role.read|create|update|delete|export|import|assign`, `core.rbac.override`, `core.rbac.view_as`, `core.rbac.sod`, `core.rbac.approve`, `core.rbac.delegate` (P1-04c), menus `menu.admin.users|roles|sod|approvals|number_series`, `core.number_series.read|create|update` (P1-09), `core.file.upload` (P1-08), `core.company.*`, `core.settings.*`, `core.audit.read`, `core.import.*`, `core.system.read|update`.

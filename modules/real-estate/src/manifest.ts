@@ -15,7 +15,7 @@ export const manifest = defineModule({
     {
       key: 'real_estate.rental',
       label: { en: 'Rental & lease', bn: 'ভাড়া ও লিজ' },
-      owns: { permissions: ['re.lease.*'] },
+      owns: { permissions: ['re.lease.*'], documentTypes: ['re.lease'] },
     },
     {
       key: 'real_estate.agents',
@@ -113,5 +113,36 @@ export const manifest = defineModule({
       { key: 're.sales', label: { en: 'Sales', bn: 'বিক্রয়' } },
       { key: 're.collections', label: { en: 'Collections', bn: 'আদায়' } },
     ]),
+  ],
+  // Numbered documents (03 §10, P1-09): a number series per company for each.
+  documentTypes: [
+    {
+      key: 're.booking',
+      label: { en: 'Booking', bn: 'বুকিং' },
+      prefix: 'BK',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 're.sale',
+      label: { en: 'Sale agreement', bn: 'বিক্রয় চুক্তি' },
+      prefix: 'SA',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 're.money_receipt',
+      label: { en: 'Money receipt', bn: 'মানি রিসিট' },
+      prefix: 'MR',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 're.lease',
+      label: { en: 'Lease', bn: 'লিজ' },
+      prefix: 'LS',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
   ],
 });

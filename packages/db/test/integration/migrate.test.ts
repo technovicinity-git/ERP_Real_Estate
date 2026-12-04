@@ -21,6 +21,8 @@ const CORE_TABLES = [
   'delegations',
   'files',
   'job_runs',
+  'number_series',
+  'number_series_counters',
   'outbox_events',
   'password_reset_codes',
   'rbac_change_log',

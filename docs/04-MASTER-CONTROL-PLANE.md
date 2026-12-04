@@ -123,6 +123,7 @@ features: [{
     workflows: ['re.lease.approval'], automations: ['re.rent_invoice.monthly'],
     jobs: ['re.generate_rent_invoices'], routes: ['/real-estate/leases*'],
     settings: ['real_estate.rental.*'], dashboardWidgets: ['re.rent_collection_kpi'],
+    documentTypes: ['re.lease'],   // numbered documents (03 §10); built P1-09
   },
   pricing: { monthly: 1500 },      // optional, for subscription calculation
 }]

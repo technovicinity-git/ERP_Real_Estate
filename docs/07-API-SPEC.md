@@ -177,11 +177,24 @@ POST   /auth/view-as                               read-only simulation session 
 GET|POST|PATCH /admin/rbac/sod-rules
 GET    /admin/rbac/history
 GET    /admin/features                             enabled features & data modes (read-only for client)
-/admin/number-series (view; edit only if feature flag), /admin/settings,
+/admin/number-series (P1-09 — see below), /admin/settings,
 /admin/audit-log, /admin/license (status, limits, last heartbeat),
 /admin/system (version, package version, backups status, check-updates)
 /admin/integrations/sms, /admin/integrations/email, /admin/integrations/sslcommerz
 ```
+
+**Implemented (P1-09)** — number series of the request's company (`apps/erp-api/src/numbering`, `@nexus/core-numbering`, 03 §10). Written through the repository (company scope, `version` lock, audit diff).
+
+| Route | Permission | Notes |
+|---|---|---|
+| `GET /admin/number-series` | `core.number_series.read` | `{items, settings: {companyId, fiscalYearLabel, fiscalYearStart}, branches}`; each series with `nextNumber` (today), `lastValue`, `periodKey`, `inUse`, `docTypeEnabled` |
+| `GET /admin/number-series/doc-types` | `core.number_series.read` | Document types of enabled modules/features, with prefix, default format and reset |
+| `GET /admin/number-series/:id` | `core.number_series.read` | One series |
+| `POST /admin/number-series/preview` | `core.number_series.read` | `{docType, format, resetPolicy, branchId?, startValue?, date?}` → `{sample, problems[{code, value?}]}` (codes as in 03 §10: `counter_missing`, `period_missing`, `branch_missing`, `unknown_token`, …) |
+| `POST /admin/number-series` | `core.number_series.create` | `{key, name, docType, format, resetPolicy, branchId?, startValue?, active?}` → 201. Invalid format → 400 with `format` details; unknown type → `docType: unknown_document_type`; key taken or a second active series for the type/branch → 409 `DUPLICATE` |
+| `PATCH /admin/number-series/:id` | `core.number_series.update` | `{version, name?, active?, docType?, format?, resetPolicy?, branchId?, startValue?}`; numbering fields after the first issued number → 409 `INVALID_STATE` `series_in_use`; stale version → 409 |
+| `PUT /admin/number-series/settings` | `core.number_series.update` | `{fiscalYearLabel}` — the company's `{FY}` style; audited (`settings_change`, entity `core.company`) |
+
 
 **Implemented (P1-04b)** — users and access control; contracts in `@nexus/contracts` `admin.ts`, responses parsed through them. Every route is guarded by a permission (`requirePermission`), never a role.
 

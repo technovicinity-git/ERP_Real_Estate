@@ -69,4 +69,35 @@ export const manifest = defineModule({
       { key: 'acc.ledger', label: { en: 'General ledger', bn: 'সাধারণ খতিয়ান' } },
     ]),
   ],
+  // Numbered documents (03 §10, P1-09).
+  documentTypes: [
+    {
+      key: 'acc.journal',
+      label: { en: 'Journal voucher', bn: 'জার্নাল ভাউচার' },
+      prefix: 'JV',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 'acc.payment',
+      label: { en: 'Payment voucher', bn: 'পেমেন্ট ভাউচার' },
+      prefix: 'PV',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 'acc.receipt',
+      label: { en: 'Receipt voucher', bn: 'রিসিপ্ট ভাউচার' },
+      prefix: 'RV',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 'acc.contra',
+      label: { en: 'Contra voucher', bn: 'কন্ট্রা ভাউচার' },
+      prefix: 'CV',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+  ],
 });
