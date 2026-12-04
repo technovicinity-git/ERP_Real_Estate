@@ -1,5 +1,12 @@
 // @nexus/core-metadata — metadata schemas (docs/03), validator, merger. Isomorphic (zod only).
+export * from './action.js';
+export * from './automation.js';
+export * from './dashboard.js';
+export * from './entity.js';
+export * from './expr.js';
+export * from './form.js';
 export { type I18nText, I18nTextSchema, type MetadataLocale, resolveText } from './i18n-text.js';
+export * from './keys.js';
 export {
   IconNameFormatSchema,
   type Menu,
@@ -13,6 +20,7 @@ export {
   MenuSchema,
   visibleMenu,
 } from './menu.js';
+export * from './overlay.js';
 export {
   allFeaturesEnabled,
   buildPermissionCatalog,
@@ -57,3 +65,9 @@ export {
   type StandardAction,
   VENDOR_LOCKED_PREFIX,
 } from './permissions.js';
+export * from './print-template.js';
+export * from './report.js';
+export * from './role-template.js';
+export * from './settings.js';
+export * from './view.js';
+export * from './workflow.js';

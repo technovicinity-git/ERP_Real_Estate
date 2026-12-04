@@ -42,7 +42,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 ## Phase 2 — Metadata engine (most important)
 | ID | Task | Size | Read | AC |
 |---|---|---|---|---|
-| P2-01 | `core-metadata` Zod schemas for all metadata types | M | 03 §2–12 | Schemas exported; sample definitions validate |
+| P2-01 | `core-metadata` Zod schemas for all metadata types (decided 2026-12-04: rules inside one definition now, rules across definitions at merge in P2-04; NumberSeries and NotificationTemplate reuse the P1-09/P1-10 schemas) | M | 03 §2–12 | Schemas exported; sample definitions validate |
 | P2-02 | Own JSONLogic-syntax evaluator with custom ops and decimal arithmetic; isomorphic (server+browser) | M | 03 §4.1 | Parity tests; money formulas exact (no floats); no eval; depth/size limits |
 | P2-03 | Module + feature manifest loader (`features[].owns`, dependsOn/conflicts), dependency resolution, filter by license features/disabledItems, per-feature data mode (active/readonly/hidden), per-module migrations | M | 02 §2, 04 §3.3 | Deselected HRM: no tables, routes, menus, permissions, reports; disabling feature with data → readonly, data intact |
 | P2-04 | Overlay merge algorithm + validation + hashing + cache | L | 03 §13 | Snapshot tests; invalid overlays produce readable errors |
