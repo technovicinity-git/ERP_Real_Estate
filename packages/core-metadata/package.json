@@ -20,5 +20,8 @@
   "dependencies": {
     "@nexus/contracts": "workspace:*",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "jsdom": "31.0.1"
   }
 }

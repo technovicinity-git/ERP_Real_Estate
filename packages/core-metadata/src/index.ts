@@ -3,6 +3,7 @@ export * from './action.js';
 export * from './automation.js';
 export * from './dashboard.js';
 export * from './entity.js';
+export * from './evaluator.js';
 export * from './expr.js';
 export * from './form.js';
 export { type I18nText, I18nTextSchema, type MetadataLocale, resolveText } from './i18n-text.js';
