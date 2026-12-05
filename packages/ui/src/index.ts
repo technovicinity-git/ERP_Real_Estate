@@ -125,6 +125,30 @@ export {
   type StatusTone,
 } from './composites/StatusBadge.js';
 
+// Metadata renderers (P2-09/P2-10)
+export { Chart, type ChartLabels, type ChartProps, type ChartSeries } from './metadata/Chart.js';
+export { ChildTable, type ChildTableProps } from './metadata/ChildTable.js';
+export {
+  aggregate,
+  type BulkAction,
+  DataGrid,
+  type DataGridLabels,
+  type DataGridProps,
+  quickFilterToFilter,
+  type SortState,
+} from './metadata/DataGrid.js';
+export { FieldDisplay, FieldInput, type FieldInputProps } from './metadata/FieldInput.js';
+export { LookupInput, type LookupInputProps } from './metadata/LookupInput.js';
+export { MetadataForm, type MetadataFormProps } from './metadata/MetadataForm.js';
+export type {
+  ComponentRegistry,
+  FieldLevel,
+  LookupOption,
+  LookupSearch,
+  MetadataFormLabels,
+  RegisteredComponentProps,
+} from './metadata/types.js';
+
 // Layout
 export { AppShell, type AppShellProps } from './layout/AppShell.js';
 export { type BreadcrumbItem, Breadcrumbs, type BreadcrumbsProps } from './layout/Breadcrumbs.js';

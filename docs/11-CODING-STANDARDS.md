@@ -291,6 +291,11 @@ export type IconProps = React.SVGProps<SVGSVGElement> & {
 - Brand names and each language's own name (`LOCALE_NAMES`) are not translated.
 - **Formatting** (`@nexus/i18n`, framework-free; also for print templates): `formatMoney(amount, { locale })` → `৳1,25,000.00` / `৳১,২৫,০০০.০০` (South-Asian grouping by default, `grouping: 'international'` optional, BN uses Bangla digits by default, other currencies by code, half-up rounding via `@nexus/contracts`, amounts are **strings** — `Intl.NumberFormat` formats the string exactly, never a float); `moneyAccessibleText` (screen readers hear "BDT …"); `formatNumber`; `formatDate` (`dd MMM yyyy`, BN month names; business dates never shift, timestamps shown in Asia/Dhaka); `formatDateTime`; `formatRelative`; `toBanglaDigits`. UI components: `MoneyText`, `DateText`.
 
+### 3.7 Metadata screens (P2-11)
+- Entities without a coded screen use the generic pages: `/e/<module>/<entity>` (list: `EntityListPage` = `DataGrid` over `useRecordList` with the user's views and saved views), `/e/<module>/<entity>/new` and `/<id>` (`EntityRecordPage` = `MetadataForm` + History / Attachments / Comments tabs). Menus point there with `path: '/e/<module>/<entity>'`.
+- Hooks: `@nexus/api-client` `hooks/meta` (`useMetaBootstrap`, `useMetaEntity`, `useMetaForm`, `useMetaViews`, `useRecordList`, `useRecord`, `useLookupSearch`, `useSaveRecord`, `useDeleteRecord`, `useRecordHistory`, `useRecordComments`, `useSaveView`, `useSettings`, `useUpdateSetting`). The form validates with `validateRecord` (the server's rules) before saving and maps API field errors (`detailsToErrors`) back onto fields.
+- Buttons that swap in place (Edit ↔ Save) get distinct `key`s: React would otherwise reuse the element and the click that shows "Save" would submit the form.
+
 ## 4. Testing
 | Level | Tool | Minimum |
 |---|---|---|

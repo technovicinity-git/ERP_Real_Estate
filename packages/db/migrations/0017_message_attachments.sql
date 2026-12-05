@@ -1,0 +1,1 @@
+ALTER TABLE "message_log" ADD COLUMN "attachments" jsonb DEFAULT '[]'::jsonb NOT NULL;

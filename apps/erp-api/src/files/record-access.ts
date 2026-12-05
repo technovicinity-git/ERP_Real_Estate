@@ -28,6 +28,13 @@ export type AccessMode = 'read' | 'write';
 
 export class RecordAccessRegistry {
   private readonly rules = new Map<string, RecordAccessRule>();
+  /** Rules for metadata entities, made on demand by the generic entity service (P2-07). */
+  private fallback: ((entity: string) => RecordAccessRule | undefined) | null = null;
+
+  setFallback(fallback: (entity: string) => RecordAccessRule | undefined): this {
+    this.fallback = fallback;
+    return this;
+  }
 
   register(rule: RecordAccessRule): this {
     if (this.rules.has(rule.entity)) throw new Error(`Record access for "${rule.entity}" twice`);
@@ -37,13 +44,13 @@ export class RecordAccessRegistry {
 
   /** The rule for an entity; an unknown entity doesn't exist for the API (404). */
   rule(entity: string): RecordAccessRule {
-    const rule = this.rules.get(entity);
+    const rule = this.rules.get(entity) ?? this.fallback?.(entity);
     if (!rule) throw new AppError('NOT_FOUND', `Unknown entity "${entity}"`);
     return rule;
   }
 
   has(entity: string): boolean {
-    return this.rules.has(entity);
+    return this.rules.has(entity) || Boolean(this.fallback?.(entity));
   }
 
   /** The record if the user may read / write it; null otherwise (callers answer 404). */

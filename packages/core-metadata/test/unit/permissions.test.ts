@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  allFeaturesEnabled,
-  buildPermissionCatalog,
-  defineModule,
-  type ModuleManifestInput,
-} from '../../src/permissions.js';
+import { defineModule, type ModuleManifestInput } from '../../src/module-manifest.js';
+import { allFeaturesEnabled, buildPermissionCatalog } from '../../src/permissions.js';
 
 const label = (en: string) => ({ en, bn: en });
 
@@ -125,7 +121,7 @@ describe('buildPermissionCatalog', () => {
     expect(keys(catalog)).toEqual(['core.user.read', 'system.package.apply']);
   });
 
-  it('readonly data mode keeps only read/export/print; hidden keeps nothing', () => {
+  it('readonly data mode keeps read/export/print and the menus to reach it; hidden keeps nothing', () => {
     const readonly = buildPermissionCatalog(manifests(), {
       modules: ['real_estate'],
       features: [],
@@ -134,7 +130,7 @@ describe('buildPermissionCatalog', () => {
     expect(keys(readonly)).toContain('re.lease.read');
     expect(keys(readonly)).toContain('re.lease.export');
     expect(keys(readonly)).not.toContain('re.lease.create');
-    expect(keys(readonly)).not.toContain('menu.re.leases');
+    expect(keys(readonly)).toContain('menu.re.leases'); // the read-only data stays reachable
 
     const moduleReadonly = buildPermissionCatalog(manifests(), {
       modules: [],
@@ -147,6 +143,8 @@ describe('buildPermissionCatalog', () => {
       're.unit.read',
       're.lease.read',
       're.lease.export',
+      'menu.re.units',
+      'menu.re.leases',
     ]);
   });
 

@@ -75,6 +75,15 @@ export class SmtpAdapter implements ProviderAdapter {
         subject: message.subject ?? '',
         text: message.text,
         ...(message.html ? { html: message.html } : {}),
+        ...(message.attachments?.length
+          ? {
+              attachments: message.attachments.map((a) => ({
+                filename: a.name,
+                content: a.content,
+                contentType: a.mime,
+              })),
+            }
+          : {}),
         headers: { 'X-Nexus-Message-Id': message.messageId },
       });
       return {

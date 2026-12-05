@@ -2,6 +2,7 @@
 //   request id → access log → /healthz /readyz → ctx → JSON body
 //   → /api/v1 [authenticate → permissions → rate limit → CSRF → auth routes → module routes]
 //   → 404 → errors
+import type { ModuleSet } from '@nexus/core-metadata';
 import { getTranslator } from '@nexus/i18n';
 import express, { type Express, type Router } from 'express';
 import type { Logger } from 'pino';
@@ -20,20 +21,37 @@ import { PasswordResetService, type ResetMail } from './auth/password-reset.js';
 import type { AuthService } from './auth/service.js';
 import { ViewAsService } from './auth/view-as.js';
 import { ctxMiddleware } from './context.js';
+import { dashboardRoutes } from './dashboards/routes.js';
+import type { DashboardService } from './dashboards/service.js';
+import type { CommentService } from './entities/comments.js';
+import { entityRoutes } from './entities/routes.js';
+import type { EntityService } from './entities/service.js';
 import type { FilesService } from './files/files-service.js';
 import { filesRoutes } from './files/routes.js';
 import { healthRouter, type Readiness } from './health.js';
+import { importRoutes } from './imports/routes.js';
+import type { ImportService } from './imports/service.js';
 import type { MessagingService } from './messaging/messaging-service.js';
 import { type MessagingRouteDeps, messagingRoutes } from './messaging/routes.js';
+import { metaRoutes } from './meta/routes.js';
+import type { MetaService } from './meta/service.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import { httpLogger } from './middleware/http-logger.js';
 import { requestId } from './middleware/request-id.js';
+import { moduleRouteGuard } from './modules/guard.js';
 import type { NotificationService } from './notifications/notification-service.js';
 import { notificationRoutes } from './notifications/routes.js';
 import type { NumberSeriesAdmin } from './numbering/number-series-admin.js';
 import { numberSeriesRoutes } from './numbering/routes.js';
+import { printRoutes } from './print/routes.js';
+import type { PrintService } from './print/service.js';
 import { permissionContext } from './rbac/http.js';
 import type { PermissionService } from './rbac/permission-service.js';
+import { reportRoutes } from './reports/routes.js';
+import type { ReportService } from './reports/service.js';
+import type { SettingsService } from './settings/settings-service.js';
+import { workflowRoutes } from './workflow/routes.js';
+import type { WorkflowService } from './workflow/service.js';
 
 export interface MessagingDeps extends MessagingRouteDeps {
   notifications: NotificationService;
@@ -77,6 +95,22 @@ export interface AppDeps {
   numberSeries?: NumberSeriesAdmin;
   /** Access Control & user administration (P1-04b); needs `auth`. */
   admin?: AdminRouteDeps;
+  /** Generic entity CRUD `/e/:entity` (P2-07) and record comments (P2-11); needs `auth`. */
+  entities?: { service: EntityService; comments: CommentService };
+  /** Dashboards (P2-16); needs `auth`. */
+  dashboards?: DashboardService;
+  /** Reports, exports, schedules (P2-15); needs `auth`. */
+  reports?: ReportService;
+  /** File imports into any entity (P2-17); needs `auth`. */
+  imports?: ImportService;
+  /** Print templates, previews, PDFs and background jobs (P2-14); needs `auth`. */
+  print?: PrintService;
+  /** Workflow transitions and the approval inbox (P2-12); needs `auth`. */
+  workflow?: WorkflowService;
+  /** Metadata API /meta/* and the client's settings (P2-08); needs `auth`. */
+  meta?: { service: MetaService; settings: SettingsService };
+  /** The licensed module set (P2-03): routes of deselected modules/features answer 402. */
+  modules?: ModuleSet;
   /** Express `trust proxy`: which proxies' X-Forwarded-For to believe for req.ip. */
   trustProxy?: string;
 }
@@ -100,6 +134,7 @@ export function createApp(deps: AppDeps): Express {
     api.use(permissionContext(permissions));
     api.post(RATE_LIMITED_ROUTES, loginRateLimit(counters, service.config.loginRatePerMinute));
     api.use(csrfProtection());
+    if (deps.modules) api.use(moduleRouteGuard(deps.modules));
     api.use(
       authRoutes({
         auth: service,
@@ -114,6 +149,17 @@ export function createApp(deps: AppDeps): Express {
     if (deps.admin) api.use(adminRoutes(deps.admin));
     if (deps.files) api.use(filesRoutes(deps.files));
     if (deps.numberSeries) api.use(numberSeriesRoutes(deps.numberSeries));
+    // Workflow routes first: `/e/:entity/:id/workflow` would otherwise not be reached.
+    if (deps.workflow) api.use(workflowRoutes(deps.workflow));
+    // Before entity routes: `/e/:entity/export` would match `/e/:entity/:id`.
+    if (deps.reports) api.use(reportRoutes(deps.reports));
+    if (deps.imports) api.use(importRoutes(deps.imports));
+    if (deps.entities) api.use(entityRoutes(deps.entities.service, deps.entities.comments));
+    if (deps.meta) api.use(metaRoutes(deps.meta.service, deps.meta.settings));
+    if (deps.print) api.use(printRoutes(deps.print));
+    if (deps.dashboards) api.use(dashboardRoutes(deps.dashboards));
+  } else if (deps.modules) {
+    api.use(moduleRouteGuard(deps.modules));
   }
   deps.registerRoutes?.(api);
   app.use(API_PREFIX, api);

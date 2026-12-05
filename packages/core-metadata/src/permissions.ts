@@ -7,6 +7,7 @@
 import { z } from 'zod';
 
 import { I18nTextSchema } from './i18n-text.js';
+import type { ModuleManifest } from './module-manifest.js';
 
 const SEGMENT = '[a-z][a-z0-9_]*';
 
@@ -66,19 +67,56 @@ export const PermissionGlobSchema = z
     'Use an exact key or a prefix ending in ".*"',
   );
 
+const OwnedKeys = z.array(z.string().min(1).max(120)).default([]);
+/** `{ 'real_estate.unit': ['is_rentable', 'monthly_rent'] }` */
+const OwnedByEntity = z.record(z.string(), z.array(z.string().min(1).max(63))).default({});
+
+/**
+ * What a feature brings (04 §3.3). When the feature is deselected all of it disappears from
+ * every layer; in `readonly` data mode its data stays visible (read/export/print only).
+ */
+export const FeatureOwnsSchema = z.object({
+  permissions: z.array(PermissionGlobSchema).default([]),
+  /** Exact document type keys (numbered documents) this feature brings (P1-09). */
+  documentTypes: OwnedKeys,
+  /** Message template keys (e-mail/SMS/in-app texts) this feature brings (P1-10). */
+  messageTemplates: OwnedKeys,
+  entities: OwnedKeys,
+  /** Fields of entities owned elsewhere (e.g. rental fields on the unit). */
+  fields: OwnedByEntity,
+  /** Field groups (`fieldGroup` on fields) of entities owned elsewhere. */
+  fieldGroups: OwnedByEntity,
+  forms: OwnedKeys,
+  views: OwnedKeys,
+  /** Menu item keys. */
+  menus: OwnedKeys,
+  reports: OwnedKeys,
+  dashboards: OwnedKeys,
+  dashboardWidgets: OwnedKeys,
+  printTemplates: OwnedKeys,
+  workflows: OwnedKeys,
+  automations: OwnedKeys,
+  /** Scheduled job / event handler keys. */
+  jobs: OwnedKeys,
+  /** API route globs under /api/v1, e.g. `/real-estate/leases*`. */
+  routes: z.array(z.string().regex(/^\/[a-z0-9/_-]*\*?$/)).default([]),
+  /** Setting keys or globs (`real_estate.rental.*`). */
+  settings: OwnedKeys,
+});
+export type FeatureOwns = z.infer<typeof FeatureOwnsSchema>;
+
 export const FeatureManifestSchema = z.object({
+  /** `module.feature` or `module.feature.sub_feature` (04 §3.3 feature tree). */
   key: z.string().regex(new RegExp(`^${SEGMENT}(\\.${SEGMENT})+$`)),
   label: I18nTextSchema,
+  description: I18nTextSchema.optional(),
+  /** Modules or features that must be enabled too. A sub-feature implies its parent. */
   dependsOn: z.array(z.string()).default([]),
-  owns: z
-    .object({
-      permissions: z.array(PermissionGlobSchema).default([]),
-      /** Exact document type keys (numbered documents) this feature brings (P1-09). */
-      documentTypes: z.array(z.string()).default([]),
-      /** Message template keys (e-mail/SMS/in-app texts) this feature brings (P1-10). */
-      messageTemplates: z.array(z.string()).default([]),
-    })
-    .default({ permissions: [], documentTypes: [], messageTemplates: [] }),
+  /** Features that can't be enabled together with this one. */
+  conflictsWith: z.array(z.string()).default([]),
+  owns: FeatureOwnsSchema.default(FeatureOwnsSchema.parse({})),
+  /** Optional price for the subscription calculation in the control plane. */
+  pricing: z.object({ monthly: z.number().nonnegative() }).optional(),
 });
 export type FeatureManifest = z.infer<typeof FeatureManifestSchema>;
 
@@ -152,91 +190,6 @@ export const MessageTemplateDeclarationSchema = z.object({
 });
 export type MessageTemplateDeclaration = z.infer<typeof MessageTemplateDeclarationSchema>;
 
-export const ModuleManifestSchema = z.object({
-  /** `real_estate` */
-  key: z.string().regex(new RegExp(`^${SEGMENT}$`)),
-  /** `re` — every entity permission of the module starts with it (09 §2.1). */
-  permissionPrefix: z.string().regex(new RegExp(`^${SEGMENT}$`)),
-  label: I18nTextSchema,
-  /** core_admin and reports can't be deselected (04 §3.3). */
-  alwaysOn: z.boolean().default(false),
-  dependsOn: z.array(z.string()).default([]),
-  features: z.array(FeatureManifestSchema).default([]),
-  permissions: z.array(PermissionDefinitionSchema).default([]),
-  entities: z.array(EntityDeclarationSchema).default([]),
-  documentTypes: z.array(DocumentTypeSchema).default([]),
-  messageTemplates: z.array(MessageTemplateDeclarationSchema).default([]),
-});
-export type ModuleManifest = z.infer<typeof ModuleManifestSchema>;
-export type ModuleManifestInput = z.input<typeof ModuleManifestSchema>;
-
-/** Validates a manifest and its keys: prefixes, duplicates, `owns` globs that match nothing. */
-export function defineModule(input: ModuleManifestInput): ModuleManifest {
-  const manifest = ModuleManifestSchema.parse(input);
-  const keys = new Set<string>();
-  for (const p of manifest.permissions) {
-    const first = p.key.split('.')[0]!;
-    const resource = (RESOURCE_PERMISSION_KINDS as readonly string[]).includes(first);
-    if (!resource && first !== manifest.permissionPrefix && first !== VENDOR_LOCKED_PREFIX) {
-      throw new Error(
-        `${manifest.key}: permission "${p.key}" must start with "${manifest.permissionPrefix}." or a resource kind (${RESOURCE_PERMISSION_KINDS.join(', ')})`,
-      );
-    }
-    if (keys.has(p.key)) throw new Error(`${manifest.key}: duplicate permission "${p.key}"`);
-    keys.add(p.key);
-  }
-  const docTypes = new Set<string>();
-  for (const d of manifest.documentTypes) {
-    if (!d.key.startsWith(`${manifest.permissionPrefix}.`)) {
-      throw new Error(
-        `${manifest.key}: document type "${d.key}" must start with "${manifest.permissionPrefix}."`,
-      );
-    }
-    if (docTypes.has(d.key)) throw new Error(`${manifest.key}: duplicate document type "${d.key}"`);
-    docTypes.add(d.key);
-  }
-  const templateKeys = new Set<string>();
-  for (const m of manifest.messageTemplates) {
-    if (!m.key.startsWith(`${manifest.permissionPrefix}.`)) {
-      throw new Error(
-        `${manifest.key}: message template "${m.key}" must start with "${manifest.permissionPrefix}."`,
-      );
-    }
-    if (templateKeys.has(m.key))
-      throw new Error(`${manifest.key}: duplicate message template "${m.key}"`);
-    templateKeys.add(m.key);
-  }
-  for (const feature of manifest.features) {
-    if (!feature.key.startsWith(`${manifest.key}.`)) {
-      throw new Error(
-        `${manifest.key}: feature "${feature.key}" must start with "${manifest.key}."`,
-      );
-    }
-    for (const key of feature.owns.messageTemplates) {
-      if (!manifest.messageTemplates.some((m) => m.key === key)) {
-        throw new Error(
-          `${feature.key}: owns message template "${key}", which ${manifest.key} does not declare`,
-        );
-      }
-    }
-    for (const docType of feature.owns.documentTypes) {
-      if (!manifest.documentTypes.some((d) => d.key === docType)) {
-        throw new Error(
-          `${feature.key}: owns document type "${docType}", which ${manifest.key} does not declare`,
-        );
-      }
-    }
-    for (const glob of feature.owns.permissions) {
-      if (![...keys].some((k) => matchesGlob(glob, k))) {
-        throw new Error(
-          `${feature.key}: owns "${glob}", which matches no permission of ${manifest.key}`,
-        );
-      }
-    }
-  }
-  return manifest;
-}
-
 export function matchesGlob(glob: string, key: string): boolean {
   return glob.endsWith('.*') ? key.startsWith(glob.slice(0, -1)) : glob === key;
 }
@@ -247,6 +200,12 @@ export interface EnabledFeatures {
   features: readonly string[];
   /** Deselected-with-data mode per module or feature key; `active` when absent. */
   dataModes?: Readonly<Record<string, 'active' | 'readonly' | 'hidden'>>;
+  /**
+   * Single items trimmed off (04 §3.3 "Items"), as `<kind>:<key>` — e.g. `report:hr.pf_ledger`,
+   * `printTemplates:hr.payslip_bn`, `menus:re.leases`, `fieldGroups:real_estate.unit:rental`.
+   * Kinds are the `owns` keys.
+   */
+  disabledItems?: readonly string[];
 }
 
 export interface CatalogEntry extends PermissionDefinition {
@@ -285,81 +244,207 @@ export interface PermissionCatalog {
 const actionOf = (key: string) => key.slice(key.lastIndexOf('.') + 1);
 
 /**
+ * A permission derived from metadata rather than declared by hand (P2-03/P2-04): `report.<key>`,
+ * `dashboard.<key>`, `form.<key>`, `view.<key>`, `wf.<workflow>.<transition>`, and the CRUD keys
+ * of custom entities. Its owner decides when it disappears.
+ */
+export interface DerivedPermission {
+  permission: PermissionDefinitionInput;
+  module: string;
+  feature: string | null;
+}
+
+/** Does `feature` own permission `key`? Globs, plus the resources of what it owns. */
+export function featureOwnsPermission(
+  feature: FeatureManifest,
+  key: string,
+  entityPermissionKeys: ReadonlyMap<string, string> = new Map(),
+): boolean {
+  const o = feature.owns;
+  if (o.permissions.some((glob) => matchesGlob(glob, key))) return true;
+  const [kind, ...rest] = key.split('.');
+  const target = rest.join('.');
+  switch (kind) {
+    case 'menu':
+      return o.menus.includes(target);
+    case 'report':
+      return o.reports.includes(target);
+    case 'dashboard':
+      return o.dashboards.includes(target);
+    case 'form':
+      return o.forms.includes(target);
+    case 'view':
+      return o.views.includes(target);
+    case 'print':
+      return o.printTemplates.includes(target);
+    case 'wf':
+      return o.workflows.some((w) => target.startsWith(`${w}.`));
+    default:
+      // `re.lease.read` belongs to whoever owns the entity whose permissionsKey is `re.lease`.
+      return o.entities.some((entity) => {
+        const prefix = entityPermissionKeys.get(entity);
+        return prefix !== undefined && key.startsWith(`${prefix}.`);
+      });
+  }
+}
+
+/** The most specific feature (longest key) of `manifest` that owns `key`. */
+function ownerOf(
+  manifest: ModuleManifest,
+  key: string,
+  entityPermissionKeys: ReadonlyMap<string, string>,
+): FeatureManifest | undefined {
+  let best: FeatureManifest | undefined;
+  for (const f of manifest.features) {
+    if (featureOwnsPermission(f, key, entityPermissionKeys)) {
+      if (!best || f.key.length > best.key.length) best = f;
+    }
+  }
+  return best;
+}
+
+const MODE_RANK = { off: 0, hidden: 1, readonly: 2, active: 3 } as const;
+type ModeOrOff = keyof typeof MODE_RANK;
+const lower = (a: ModeOrOff, b: ModeOrOff): ModeOrOff => (MODE_RANK[a] <= MODE_RANK[b] ? a : b);
+
+/**
+ * Mode of a module / feature under `enabled` (04 §3.3): its data mode when it has one, else
+ * `active` when enabled and `off` when not; a feature never exceeds its module or its parent
+ * feature (`hr_payroll.payroll.pf` ≤ `hr_payroll.payroll`).
+ */
+export function selectionMode(
+  manifest: ModuleManifest,
+  featureKey: string | null,
+  enabled: EnabledFeatures,
+): ModeOrOff {
+  const own = (key: string, on: boolean): ModeOrOff =>
+    enabled.dataModes?.[key] ?? (on ? 'active' : 'off');
+  const moduleOn = manifest.alwaysOn || enabled.modules.includes(manifest.key);
+  let mode = own(manifest.key, moduleOn);
+  if (!featureKey) return mode;
+  // A whole module deselected with data: its features keep the module's mode (unless they
+  // have their own data mode) — their data existed under the module.
+  if (!moduleOn) {
+    const featureOwn = enabled.dataModes?.[featureKey];
+    return featureOwn ? lower(mode, featureOwn) : mode;
+  }
+  const parts = featureKey.split('.');
+  for (let i = 2; i <= parts.length; i++) {
+    const key = parts.slice(0, i).join('.');
+    if (!manifest.features.some((f) => f.key === key)) continue;
+    mode = lower(mode, own(key, enabled.features.includes(key)));
+  }
+  return mode;
+}
+
+/**
  * The catalog for this installation: permissions of enabled modules, minus those owned by
  * disabled features. A module or feature whose data mode is `readonly` keeps only
- * read/export/print; `hidden` keeps nothing.
+ * read/export/print; `hidden` (or deselected) keeps nothing. `derived` adds metadata-made keys.
  */
 export function buildPermissionCatalog(
   manifests: readonly ModuleManifest[],
   enabled: EnabledFeatures,
+  derived: readonly DerivedPermission[] = [],
 ): PermissionCatalog {
-  const modules = new Set(enabled.modules);
-  const features = new Set(enabled.features);
+  const disabled = new Set(enabled.disabledItems ?? []);
   const entries: CatalogEntry[] = [];
   const entities: CatalogEntity[] = [];
   const documentTypes: CatalogDocumentType[] = [];
   const messageTemplates: CatalogMessageTemplate[] = [];
   const byKey = new Map<string, CatalogEntry>();
 
-  for (const manifest of manifests) {
-    const moduleMode = enabled.dataModes?.[manifest.key];
-    const moduleOn = manifest.alwaysOn || modules.has(manifest.key);
-    if (!moduleOn && moduleMode !== 'readonly') continue;
-    entities.push(...manifest.entities.map((e) => ({ ...e, module: manifest.key })));
-    // New numbered documents only where the module/feature is fully on (not read-only).
-    if (moduleOn && (moduleMode ?? 'active') === 'active') {
-      for (const docType of manifest.documentTypes) {
-        const owner = manifest.features.find((f) => f.owns.documentTypes.includes(docType.key));
-        if (
-          owner &&
-          (!features.has(owner.key) || (enabled.dataModes?.[owner.key] ?? 'active') !== 'active')
-        ) {
-          continue;
-        }
-        documentTypes.push({ ...docType, module: manifest.key, feature: owner?.key ?? null });
-      }
-      for (const template of manifest.messageTemplates) {
-        const owner = manifest.features.find((f) => f.owns.messageTemplates.includes(template.key));
-        if (
-          owner &&
-          (!features.has(owner.key) || (enabled.dataModes?.[owner.key] ?? 'active') !== 'active')
-        ) {
-          continue;
-        }
-        messageTemplates.push({ ...template, module: manifest.key, feature: owner?.key ?? null });
-      }
+  const add = (
+    manifest: ModuleManifest,
+    permission: PermissionDefinition,
+    owner: FeatureManifest | undefined,
+    forcedFeature?: string | null,
+  ) => {
+    const featureKey = forcedFeature !== undefined ? forcedFeature : (owner?.key ?? null);
+    const mode = selectionMode(manifest, featureKey, enabled);
+    if (mode === 'off' || mode === 'hidden') return;
+    const [kind, ...rest] = permission.key.split('.');
+    // Read-only data stays reachable: read/export/print, and the menus, views, forms (view
+    // mode), reports, dashboards and prints that show it. Workflow transitions go.
+    if (
+      mode === 'readonly' &&
+      !(READONLY_ACTIONS as readonly string[]).includes(actionOf(permission.key)) &&
+      !READONLY_RESOURCE_KINDS.has(kind ?? '')
+    ) {
+      return;
     }
+    const itemKind = ITEM_KIND_BY_PERMISSION[kind ?? ''];
+    if (itemKind && disabled.has(`${itemKind}:${rest.join('.')}`)) return;
+    if (byKey.has(permission.key)) {
+      throw new Error(`Permission "${permission.key}" is declared by two modules`);
+    }
+    const entry: CatalogEntry = {
+      ...permission,
+      module: manifest.key,
+      feature: featureKey,
+      vendorLocked: permission.key.startsWith(`${VENDOR_LOCKED_PREFIX}.`),
+    };
+    entries.push(entry);
+    byKey.set(entry.key, entry);
+  };
 
-    for (const permission of manifest.permissions) {
-      const owner = manifest.features.find((f) =>
-        f.owns.permissions.some((glob) => matchesGlob(glob, permission.key)),
-      );
-      const featureMode = owner ? enabled.dataModes?.[owner.key] : undefined;
-      const featureOn = !owner || features.has(owner.key);
-      const mode = !moduleOn
-        ? moduleMode
-        : !featureOn
-          ? (featureMode ?? 'hidden')
-          : (featureMode ?? 'active');
-      if (mode === 'hidden') continue;
-      if (
-        mode === 'readonly' &&
-        !(READONLY_ACTIONS as readonly string[]).includes(actionOf(permission.key))
-      ) {
-        continue;
-      }
-      if (byKey.has(permission.key)) {
-        throw new Error(`Permission "${permission.key}" is declared by two modules`);
-      }
-      const entry: CatalogEntry = {
-        ...permission,
+  for (const manifest of manifests) {
+    const moduleMode = selectionMode(manifest, null, enabled);
+    if (moduleMode === 'off' || moduleMode === 'hidden') continue;
+    const entityPermissionKeys = new Map(
+      manifest.metadata.entities.map((e) => [e.key, e.permissionsKey]),
+    );
+    entities.push(...manifest.entities.map((e) => ({ ...e, module: manifest.key })));
+    for (const entity of manifest.metadata.entities) {
+      const owner = manifest.features.find((f) => f.owns.entities.includes(entity.key));
+      const mode = selectionMode(manifest, owner?.key ?? null, enabled);
+      if (mode === 'off' || mode === 'hidden') continue;
+      entities.push({
+        key: entity.permissionsKey,
+        label: entity.label,
         module: manifest.key,
-        feature: owner?.key ?? null,
-        vendorLocked: permission.key.startsWith(`${VENDOR_LOCKED_PREFIX}.`),
-      };
-      entries.push(entry);
-      byKey.set(entry.key, entry);
+        fields: entity.fields
+          .filter((f) => f.type !== 'table')
+          .map((f) => ({
+            name: f.storage === 'cf' ? `cf.${f.key}` : f.key,
+            label: f.label,
+            sensitive: f.sensitive ?? false,
+          })),
+      });
     }
+    // New numbered documents and messages only where the module/feature is fully on.
+    for (const docType of manifest.documentTypes) {
+      const owner = manifest.features.find((f) => f.owns.documentTypes.includes(docType.key));
+      if (selectionMode(manifest, owner?.key ?? null, enabled) !== 'active') continue;
+      if (disabled.has(`documentTypes:${docType.key}`)) continue;
+      documentTypes.push({ ...docType, module: manifest.key, feature: owner?.key ?? null });
+    }
+    for (const template of manifest.messageTemplates) {
+      const owner = manifest.features.find((f) => f.owns.messageTemplates.includes(template.key));
+      if (selectionMode(manifest, owner?.key ?? null, enabled) !== 'active') continue;
+      if (disabled.has(`messageTemplates:${template.key}`)) continue;
+      messageTemplates.push({ ...template, module: manifest.key, feature: owner?.key ?? null });
+    }
+    for (const permission of manifest.permissions) {
+      add(manifest, permission, ownerOf(manifest, permission.key, entityPermissionKeys));
+    }
+  }
+  for (const d of derived) {
+    const manifest = manifests.find((m) => m.key === d.module);
+    if (!manifest || byKey.has(d.permission.key)) continue;
+    // Not schema-parsed: metadata keys may have two segments (`report.collections`).
+    const p = d.permission;
+    const permission: PermissionDefinition = {
+      key: p.key,
+      label: p.label,
+      ...(p.description ? { description: p.description } : {}),
+      ...(p.entityLabel ? { entityLabel: p.entityLabel } : {}),
+      risk: p.risk ?? 'low',
+      supportsScope: p.supportsScope ?? false,
+      supportsLimit: p.supportsLimit ?? false,
+      portal: p.portal ?? false,
+    };
+    add(manifest, permission, undefined, d.feature);
   }
 
   return {
@@ -371,6 +456,18 @@ export function buildPermissionCatalog(
     get: (key) => byKey.get(key),
   };
 }
+
+const READONLY_RESOURCE_KINDS = new Set(['menu', 'view', 'form', 'report', 'dashboard', 'print']);
+
+/** Resource permission kind → `owns` kind, for `disabledItems`. */
+const ITEM_KIND_BY_PERMISSION: Record<string, string> = {
+  menu: 'menus',
+  report: 'reports',
+  dashboard: 'dashboards',
+  form: 'forms',
+  view: 'views',
+  print: 'printTemplates',
+};
 
 /** Everything on: the development stand-in until the signed license exists (P3-05). */
 export function allFeaturesEnabled(manifests: readonly ModuleManifest[]): EnabledFeatures {

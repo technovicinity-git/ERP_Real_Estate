@@ -27,7 +27,7 @@ cp .env.example .env  # optional — compose.yaml has the same defaults
 pnpm install
 pnpm dev:up           # start Postgres, Valkey, Mailpit, RustFS; waits until all are healthy
 pnpm build            # once: the db/seed commands run the built packages
-pnpm --filter @nexus/db db:migrate     # create/upgrade the schema (owner role)
+pnpm --filter @nexus/erp-api db:migrate # core + enabled modules' schema (owner role)
 pnpm --filter @nexus/erp-api db:seed   # first run: tenant, company, super admin (re-run is a no-op)
 pnpm dev:ps           # status
 pnpm dev:logs         # follow logs

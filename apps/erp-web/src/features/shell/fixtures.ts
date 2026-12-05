@@ -1,5 +1,6 @@
-// Static stand-in for server data the shell needs, until the real endpoints exist:
-//   menu      → GET /meta/bootstrap (P2-11)
+// Demo shell data for tests and the mocked E2E API. The real menu comes from GET /meta/bootstrap
+// (P2-11, module manifests' `metadata.menus`); this mirrors those groups:
+//   menu      → what /meta/bootstrap answers in tests
 //   branding  → tenant settings (P1-01): a demo client brand, so the AA-adjusting brand
 //               pipeline and the logo slot are exercised end to end (14 §2)
 // It must conform to the Menu schema (test/shell-fixtures.test.ts checks it, and that every
@@ -34,6 +35,12 @@ export const SHELL_FIXTURE: ShellData = {
             label: { en: 'Dashboard', bn: 'ড্যাশবোর্ড' },
             icon: 'dashboard',
             path: '/',
+          },
+          {
+            key: 'home.approvals',
+            label: { en: 'Approvals', bn: 'অনুমোদন' },
+            icon: 'approval',
+            path: '/approvals',
           },
         ],
       },
@@ -155,12 +162,24 @@ export const SHELL_FIXTURE: ShellData = {
             icon: 'history',
             path: '/admin/message-log',
           },
+          {
+            key: 'admin.settings',
+            label: { en: 'Settings', bn: 'সেটিংস' },
+            icon: 'settings',
+            path: '/admin/settings',
+          },
         ],
       },
       {
         key: 'rpt',
         label: { en: 'Reports', bn: 'রিপোর্ট' },
         items: [
+          {
+            key: 'rpt.all',
+            label: { en: 'All reports', bn: 'সব রিপোর্ট' },
+            icon: 'report',
+            path: '/reports',
+          },
           {
             key: 'rpt.collections',
             label: { en: 'Collection report', bn: 'আদায় রিপোর্ট' },

@@ -56,6 +56,7 @@ packages/
   core-files/         File storage driver (local; S3 per client), type checks, antivirus, signed URLs
   core-messaging/      Message templates, e-mail (SMTP) / SMS (HTTP gateway) adapters, failover, sealed provider secrets
   licensing/          License verify, fingerprint, heartbeat, guards
+  engine/             Runtime engines shared by erp-api and erp-worker: module registry, effective metadata store, entity models, messaging, automations
   plugin-sdk/         Plugin interface for client-specific code
   ui/                 Shared React components, form renderer, data grid
   icons/              Reusable SVG icon components (generated with SVGR)

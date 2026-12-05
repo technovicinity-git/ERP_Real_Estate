@@ -16,5 +16,12 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/core-metadata": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "exceljs": "4.4.0"
   }
 }

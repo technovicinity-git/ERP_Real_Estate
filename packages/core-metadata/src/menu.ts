@@ -34,6 +34,8 @@ export type MenuItem = z.infer<typeof MenuItemSchema>;
 export const MenuGroupSchema = z.object({
   key: MenuKeySchema,
   label: I18nTextSchema,
+  /** Position among groups (lower first); modules contribute groups in load order otherwise. */
+  order: z.number().int().min(0).max(1000).optional(),
   items: z.array(MenuItemSchema).min(1),
 });
 export type MenuGroup = z.infer<typeof MenuGroupSchema>;

@@ -193,4 +193,64 @@ export const manifest = defineModule({
       },
     },
   ],
+  // Menu groups (served by /meta/bootstrap, P2-11; visible per `menu.<item>`).
+  metadata: {
+    menus: [
+      {
+        key: 're',
+        label: {
+          en: 'Real estate',
+          bn: 'রিয়েল এস্টেট',
+        },
+        items: [
+          {
+            key: 're.projects',
+            label: {
+              en: 'Projects',
+              bn: 'প্রকল্প',
+            },
+            icon: 'project',
+            path: '/real-estate/projects',
+          },
+          {
+            key: 're.units',
+            label: {
+              en: 'Units',
+              bn: 'ইউনিট',
+            },
+            icon: 'unit',
+            path: '/real-estate/units',
+          },
+          {
+            key: 're.bookings',
+            label: {
+              en: 'Bookings',
+              bn: 'বুকিং',
+            },
+            icon: 'booking',
+            path: '/real-estate/bookings',
+          },
+          {
+            key: 're.sales',
+            label: {
+              en: 'Sales',
+              bn: 'বিক্রয়',
+            },
+            icon: 'contract',
+            path: '/real-estate/sales',
+          },
+          {
+            key: 're.collections',
+            label: {
+              en: 'Collections',
+              bn: 'আদায়',
+            },
+            icon: 'money-receipt',
+            path: '/real-estate/collections',
+          },
+        ],
+        order: 100,
+      },
+    ],
+  },
 });

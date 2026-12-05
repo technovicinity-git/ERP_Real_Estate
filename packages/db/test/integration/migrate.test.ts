@@ -14,8 +14,10 @@ const CORE_MIGRATIONS = readdirSync(
   fileURLToPath(new URL('../../migrations', import.meta.url)),
 ).filter((f) => f.endsWith('.sql')).length;
 const CORE_TABLES = [
+  'async_jobs',
   'attachments',
   'audit_log',
+  'automation_runs',
   'branches',
   'companies',
   'delegations',
@@ -24,16 +26,22 @@ const CORE_TABLES = [
   'job_runs',
   'message_log',
   'message_templates',
+  'meta_ddl_log',
+  'meta_packages',
   'notifications',
   'number_series',
   'number_series_counters',
   'outbox_events',
   'password_reset_codes',
+  'print_renders',
   'rbac_change_log',
+  'record_comments',
+  'report_schedules',
   'role_field_access',
   'role_permissions',
   'roles',
   'sessions',
+  'setting_values',
   'sod_rules',
   'tenants',
   'user_company_access',
@@ -41,8 +49,14 @@ const CORE_TABLES = [
   'user_permission_overrides',
   'user_recovery_codes',
   'user_roles',
+  'user_views',
   'users',
+  'workflow_history',
+  'workflow_requests',
 ];
+
+/** Instance-wide tables: RLS on, no policy, no grants — the app role can't touch them. */
+const INSTANCE_TABLES = ['meta_ddl_log'];
 
 let db: TestDatabase;
 let client: pg.Client;
@@ -111,7 +125,7 @@ describe('core migrations', () => {
         where schemaname = 'public' order by tablename`,
     );
     expect(policies).toEqual(
-      CORE_TABLES.map((tablename) => ({
+      CORE_TABLES.filter((t) => !INSTANCE_TABLES.includes(t)).map((tablename) => ({
         tablename,
         policyname: 'tenant_isolation',
         roles: '{nexus_app}',
@@ -135,9 +149,16 @@ describe('core migrations', () => {
       `select has_table_privilege('nexus_api', 'companies', 'SELECT') as sel,
               has_table_privilege('nexus_api', 'companies', 'INSERT') as ins,
               has_table_privilege('nexus_api', 'companies', 'TRUNCATE') as trunc,
-              has_schema_privilege('nexus_api', 'public', 'CREATE') as create_in_public`,
+              has_schema_privilege('nexus_api', 'public', 'CREATE') as create_in_public,
+              has_table_privilege('nexus_api', 'meta_ddl_log', 'SELECT') as ddl_log`,
     );
-    expect(privs).toEqual({ sel: true, ins: true, trunc: false, create_in_public: false });
+    expect(privs).toEqual({
+      sel: true,
+      ins: true,
+      trunc: false,
+      create_in_public: false,
+      ddl_log: false,
+    });
   });
 
   it('record each applied migration in the core journal', async () => {

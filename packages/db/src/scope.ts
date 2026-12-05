@@ -3,17 +3,20 @@
 // repository (P1-05) injects it into every query, together with tenant RLS and company scope.
 // A table that lacks the column a scope needs throws — a scope is never silently ignored.
 import type { ScopePredicate, ScopeTerm } from '@nexus/contracts';
-import { type AnyColumn, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
+import { type AnyColumn, or, type SQL, sql } from 'drizzle-orm';
 
 /** The columns of a table that scopes filter on. Omit those the table doesn't have. */
+/** A drizzle column, or a column reference of a dynamic (metadata) table. */
+export type ScopeColumn = AnyColumn | SQL;
+
 export interface ScopeColumns {
   /** Who owns the row: `created_by`, or an owner column (salesperson…). Used by own/team. */
-  owner?: AnyColumn;
-  branch?: AnyColumn;
-  project?: AnyColumn;
-  company?: AnyColumn;
+  owner?: ScopeColumn;
+  branch?: ScopeColumn;
+  project?: ScopeColumn;
+  company?: ScopeColumn;
   /** The member/customer party the row belongs to (portal scope `self`). */
-  party?: AnyColumn;
+  party?: ScopeColumn;
 }
 
 export class ScopeColumnError extends Error {
@@ -29,20 +32,23 @@ function need(columns: ScopeColumns, column: keyof ScopeColumns, scope: ScopeTer
   return found;
 }
 
+const isIn = (column: ScopeColumn, ids: readonly string[]) =>
+  ids.length ? sql`${column} = any(${sql.param([...ids])}::uuid[])` : sql`false`;
+
 function termToSql(term: ScopeTerm, columns: ScopeColumns): SQL {
   switch (term.kind) {
     case 'own':
-      return eq(need(columns, 'owner', term.kind), term.userId);
+      return sql`${need(columns, 'owner', term.kind)} = ${term.userId}::uuid`;
     case 'team':
-      return inArray(need(columns, 'owner', term.kind), term.userIds);
+      return isIn(need(columns, 'owner', term.kind), term.userIds);
     case 'branch':
-      return inArray(need(columns, 'branch', term.kind), term.branchIds);
+      return isIn(need(columns, 'branch', term.kind), term.branchIds);
     case 'project':
-      return inArray(need(columns, 'project', term.kind), term.projectIds);
+      return isIn(need(columns, 'project', term.kind), term.projectIds);
     case 'company':
-      return eq(need(columns, 'company', term.kind), term.companyId);
+      return sql`${need(columns, 'company', term.kind)} = ${term.companyId}::uuid`;
     case 'self':
-      return eq(need(columns, 'party', term.kind), term.partyId);
+      return sql`${need(columns, 'party', term.kind)} = ${term.partyId}::uuid`;
   }
 }
 

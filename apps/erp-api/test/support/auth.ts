@@ -3,7 +3,11 @@
 // X-CSRF-Token like @nexus/api-client does.
 import { CSRF_COOKIE, CSRF_HEADER } from '@nexus/contracts';
 import { hashPassword } from '@nexus/core-auth';
+import type { StorageDriver } from '@nexus/core-files';
 import type { AdapterDeps } from '@nexus/core-messaging';
+import type { EnabledFeatures } from '@nexus/core-metadata';
+import { metadataPermissions } from '@nexus/core-metadata';
+import { NumberingService } from '@nexus/core-numbering';
 import {
   createDb,
   type DbHandle,
@@ -12,6 +16,7 @@ import {
   userCompanyAccess,
   users,
 } from '@nexus/db';
+import { ActionRunner, effectiveMessageTemplates } from '@nexus/engine';
 import type { Express, Router } from 'express';
 import request, { type Response } from 'supertest';
 
@@ -27,17 +32,34 @@ import { createApp, type MessagingDeps } from '../../src/app.js';
 import { type CounterStore, MemoryCounterStore } from '../../src/auth/counters.js';
 import { AuthService } from '../../src/auth/service.js';
 import type { AuthConfig } from '../../src/config.js';
+import { DashboardService } from '../../src/dashboards/service.js';
+import { CommentService } from '../../src/entities/comments.js';
+import { EntityHookRegistry } from '../../src/entities/hooks.js';
+import { EntityService } from '../../src/entities/service.js';
 import type { FilesService } from '../../src/files/files-service.js';
 import { Readiness } from '../../src/health.js';
+import { ImportService } from '../../src/imports/service.js';
 import { createLogger } from '../../src/logger.js';
 import { type Mailer, MemoryMailer } from '../../src/mail/mailer.js';
 import { createMessaging } from '../../src/messaging/create.js';
+import { MetaService } from '../../src/meta/service.js';
+import { MetadataStore } from '../../src/metadata/store.js';
+import { loadModules, migrationModules } from '../../src/modules/registry.js';
 import { NumberSeriesAdmin } from '../../src/numbering/number-series-admin.js';
+import { PrintService } from '../../src/print/service.js';
 import { RbacAdminService } from '../../src/rbac/admin-service.js';
 import type { AssignmentTargetRegistry } from '../../src/rbac/assignment-targets.js';
 import { MemoryPermissionCache, type PermissionCache } from '../../src/rbac/cache.js';
-import { createCatalog, moduleLabels } from '../../src/rbac/catalog.js';
+import { moduleLabels } from '../../src/rbac/catalog.js';
+import { createCatalog } from '../../src/rbac/catalog.js';
 import { PermissionService } from '../../src/rbac/permission-service.js';
+import { ReportService } from '../../src/reports/service.js';
+import { SettingsService } from '../../src/settings/settings-service.js';
+import {
+  type EffectRunner,
+  WorkflowHookRegistry,
+  WorkflowService,
+} from '../../src/workflow/service.js';
 
 export const ADMIN = { username: 'admin', password: 'Temp-admin-pass-1' };
 export const SALES = { username: 'salma', email: 'salma@demo.test', password: 'Sales-pass-123' };
@@ -71,7 +93,11 @@ export interface AuthWorld {
 
 export async function startAuthWorld(): Promise<AuthWorld> {
   const pg = await startTestDatabase();
-  await runMigrations({ connectionString: pg.ownerUrl });
+  // Core + every shipped module's tables (P2-03), like a fully licensed instance.
+  await runMigrations({
+    connectionString: pg.ownerUrl,
+    modules: migrationModules(loadModules()),
+  });
   const owner = createDb({ connectionString: pg.ownerUrl });
   const app = createDb({ connectionString: pg.appUrl });
   const seeded = await seedInstance(
@@ -146,6 +172,15 @@ export async function buildAuthApp(
     fallbackMailer?: null;
     /** Provider test seams: a fetch for SMS gateways, SMTP transports. */
     adapters?: AdapterDeps;
+    /** The license (P2-03); default: everything on. */
+    license?: EnabledFeatures;
+    /** Entity hooks for generic CRUD (P2-07). */
+    hooks?: EntityHookRegistry;
+    /** Workflow service hooks and transition effects (P2-12/13). */
+    workflowHooks?: WorkflowHookRegistry;
+    effects?: EffectRunner;
+    /** File storage of imports (P2-17). */
+    storage?: StorageDriver;
   } = {},
 ): Promise<{
   app: Express;
@@ -154,12 +189,17 @@ export async function buildAuthApp(
   mailer: Mailer;
   permissions: PermissionService;
   messaging: MessagingDeps;
+  metadata: MetadataStore;
+  entities: EntityService;
+  settings: SettingsService;
+  workflow: WorkflowService;
 }> {
+  const modules = loadModules(options.license);
   const counters = options.counters ?? new MemoryCounterStore(() => world.clock.now);
   const mailer = options.mailer ?? new MemoryMailer();
   const permissions = new PermissionService({
     db: world.app.db,
-    catalog: createCatalog(),
+    catalog: createCatalog(options.license),
     cache: options.permissionCache ?? new MemoryPermissionCache(() => world.clock.now.getTime()),
     now: () => world.clock.now,
   });
@@ -169,7 +209,10 @@ export async function buildAuthApp(
     config: { ...AUTH_CONFIG, ...options.config },
     now: () => world.clock.now,
   });
-  const logger = createLogger({ logLevel: 'silent', nodeEnv: 'test' });
+  const logger = createLogger({
+    logLevel: (process.env['TEST_LOG_LEVEL'] as 'silent' | undefined) ?? 'silent',
+    nodeEnv: 'test',
+  });
   const messaging = createMessaging({
     db: world.app.db,
     templates: createCatalog().messageTemplates,
@@ -178,9 +221,70 @@ export async function buildAuthApp(
     ...(options.adapters ? { adapters: options.adapters } : {}),
     now: () => world.clock.now,
   });
+  const metadata = new MetadataStore({
+    db: world.app.db,
+    modules,
+    checkIntervalMs: 0,
+    onChange: (tenantId, loaded) => {
+      messaging.messaging.setTemplates(effectiveMessageTemplates(loaded));
+      return permissions.setCatalog(
+        tenantId,
+        modules.catalog(metadataPermissions(loaded.metadata)),
+      );
+    },
+  });
+  await metadata.get(world.tenantId);
+  const settings = new SettingsService(world.app.db, metadata);
+  const entities = new EntityService({
+    db: world.app.db,
+    metadata,
+    hooks: options.hooks ?? new EntityHookRegistry(),
+    settings: (tenantId) => settings.values(tenantId),
+    numbering: new NumberingService({
+      prefixOf: (key) => modules.catalog().documentTypes.find((d) => d.key === key)?.prefix,
+      now: () => world.clock.now,
+    }),
+  });
+  const actionRunner = new ActionRunner({
+    messaging: messaging.messaging,
+    notifications: messaging.notifications,
+  });
+  const workflow = new WorkflowService({
+    entities,
+    hooks: options.workflowHooks ?? new WorkflowHookRegistry(),
+    effects:
+      options.effects ??
+      (async ({ repo, model, recordId, record, actions, depth }) => {
+        await actionRunner.run(
+          {
+            repo,
+            models: await entities.models(repo.tenantId),
+            model,
+            recordId,
+            record,
+            depth,
+            today: '2026-12-02',
+          },
+          actions,
+        );
+      }),
+    now: () => world.clock.now,
+  });
+  const reportService = new ReportService(entities);
   const app = createApp({
     logger,
     readiness: new Readiness(),
+    modules,
+    workflow,
+    entities: { service: entities, comments: new CommentService(entities) },
+    print: new PrintService(entities),
+    ...(options.storage ? { imports: new ImportService(entities, options.storage) } : {}),
+    reports: reportService,
+    dashboards: new DashboardService(entities, reportService),
+    meta: {
+      service: new MetaService({ db: world.app.db, metadata, entities, settings }),
+      settings,
+    },
     auth: {
       service,
       counters,
@@ -224,7 +328,18 @@ export async function buildAuthApp(
       options.registerRoutes?.(router);
     },
   });
-  return { app, service, counters, mailer, permissions, messaging };
+  return {
+    app,
+    service,
+    counters,
+    mailer,
+    permissions,
+    messaging,
+    metadata,
+    entities,
+    settings,
+    workflow,
+  };
 }
 
 /** Browser-like client: keeps cookies, echoes the CSRF cookie in X-CSRF-Token. */

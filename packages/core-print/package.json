@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./pdf": {
+      "types": "./dist/pdf.d.ts",
+      "default": "./dist/pdf.js"
     }
   },
   "scripts": {
@@ -16,5 +20,15 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.3.0",
+    "@fontsource/noto-sans-bengali": "5.3.0",
+    "@nexus/contracts": "workspace:*",
+    "@nexus/core-metadata": "workspace:*",
+    "@nexus/i18n": "workspace:*",
+    "handlebars": "4.7.8",
+    "playwright-core": "1.65.1",
+    "uqr": "0.1.3"
   }
 }

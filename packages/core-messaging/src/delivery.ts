@@ -33,6 +33,8 @@ export interface DeliveryDeps {
   emailFallback?: ProviderAdapter | null;
   adapters?: AdapterDeps;
   now?: () => Date;
+  /** Reads an attachment's bytes (file storage); without it attachments can't be sent. */
+  loadFile?: (fileId: string) => Promise<Buffer>;
 }
 
 export const FALLBACK_PROVIDER_ID = 'server-smtp';
@@ -130,6 +132,17 @@ export async function deliverMessage(
     text: row.body,
     html: row.html,
     messageId: row.id,
+    ...(row.attachments.length && deps.loadFile
+      ? {
+          attachments: await Promise.all(
+            row.attachments.map(async (a) => ({
+              name: a.name,
+              mime: a.mime,
+              content: await deps.loadFile!(a.fileId),
+            })),
+          ),
+        }
+      : {}),
   };
   const result = providers.length
     ? await deliverWithFailover(providers, message)

@@ -108,3 +108,4 @@ export const OverlayPackageSchema = z.object({
   operations: z.array(OverlayOperationSchema).max(10_000),
 });
 export type OverlayPackage = z.infer<typeof OverlayPackageSchema>;
+export type OverlayPackageInput = z.input<typeof OverlayPackageSchema>;

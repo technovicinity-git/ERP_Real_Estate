@@ -67,6 +67,8 @@ export const CASES: Case[] = [
   ['strings compare as strings', { '<': ['apple', 'banana'] }, null, true],
   ['non-numeric vs number is false', { '<': ['abc', 1] }, null, false],
   ['dates compare as strings', { '<': ['2026-01-31', '2026-12-04'] }, null, true],
+  ['numeric strings compare as numbers (money)', { '>': ['900.00', '500000'] }, null, false],
+  ['numeric strings equal by value', { '==': ['1250.50', '1250.5'] }, null, true],
   ['max', { max: [1, 2, 3] }, null, '3'],
   ['min', { min: [1, 2, 3] }, null, '1'],
   ['max of none', { max: [] }, null, null],

@@ -44,13 +44,24 @@ function validUntil(input: RawPermissionInput, now: Date): number {
 
 export class PermissionService {
   private readonly now: () => Date;
+  private catalogValue: PermissionCatalog;
 
   constructor(private readonly deps: PermissionServiceDeps) {
     this.now = deps.now ?? (() => new Date());
+    this.catalogValue = deps.catalog;
   }
 
   get catalog(): PermissionCatalog {
-    return this.deps.catalog;
+    return this.catalogValue;
+  }
+
+  /**
+   * A new catalog after the effective metadata changed (a package added custom entities,
+   * reports, workflow transitions… P2-04): compiled permissions are dropped.
+   */
+  async setCatalog(tenantId: string, catalog: PermissionCatalog): Promise<void> {
+    this.catalogValue = catalog;
+    await this.invalidate(tenantId);
   }
 
   get evaluator(): ConditionEvaluator | undefined {
@@ -66,7 +77,7 @@ export class PermissionService {
     if (cached) return cached.value;
     const now = this.now();
     const input = await loadPermissionInput(this.deps.db, tenantId, userId, companyId, now);
-    const value = compileEffective({ ...input, catalog: this.deps.catalog, now });
+    const value = compileEffective({ ...input, catalog: this.catalogValue, now });
     await this.deps.cache.set(tenantId, userId, companyId, {
       value,
       validUntil: validUntil(input, now),

@@ -15,6 +15,7 @@ import {
 } from '../../src/primitives/card.js';
 import { Input } from '../../src/primitives/input.js';
 import { Skeleton } from '../../src/primitives/skeleton.js';
+import { Textarea } from '../../src/primitives/textarea.js';
 
 describe('Badge', () => {
   it('renders text with variant classes and merges className', () => {
@@ -84,6 +85,27 @@ describe('Input', () => {
   it('can be disabled', () => {
     render(<Input aria-label="x" disabled />);
     expect(screen.getByRole<HTMLInputElement>('textbox').disabled).toBe(true);
+  });
+});
+
+describe('Textarea', () => {
+  it('is labelled, takes several lines and reports invalid state', async () => {
+    render(
+      <>
+        <label htmlFor="m">Message</label>
+        <Textarea id="m" aria-invalid />
+      </>,
+    );
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await userEvent.setup().type(box, 'প্রিয় গ্রাহক,{enter}ধন্যবাদ');
+    expect(box.value).toBe(['প্রিয় গ্রাহক,', 'ধন্যবাদ'].join(String.fromCharCode(10)));
+    expect(box.getAttribute('aria-invalid')).toBe('true');
+    expect(box.rows).toBe(4);
+  });
+
+  it('can be disabled', () => {
+    render(<Textarea aria-label="x" disabled />);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').disabled).toBe(true);
   });
 });
 

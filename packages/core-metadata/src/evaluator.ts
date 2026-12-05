@@ -104,7 +104,11 @@ function looseEquals(a: ExprValue | undefined, b: ExprValue | undefined): boolea
   if (a === undefined) a = null;
   if (b === undefined) b = null;
   if (a === null || b === null) return a === b;
-  if (typeof a === 'string' && typeof b === 'string') return a === b;
+  if (typeof a === 'string' && typeof b === 'string') {
+    // "1250.50" == "1250.5": equal amounts written differently are equal.
+    if (NUMERIC_TEXT.test(a) && NUMERIC_TEXT.test(b)) return new Decimal(a).equals(new Decimal(b));
+    return a === b;
+  }
   const objA = typeof a === 'object' && !isDecimal(a);
   const objB = typeof b === 'object' && !isDecimal(b);
   if (objA && objB) return a === b;
@@ -129,8 +133,16 @@ function strictEquals(a: ExprValue | undefined, b: ExprValue | undefined): boole
 }
 
 /** `<` family: numbers when both sides are numeric, otherwise string order (like JS). */
+/** A plain decimal number written as text: how money and decimals travel ("125000.00"). */
+const NUMERIC_TEXT = /^-?\d+(\.\d+)?$/;
+
 function compare(a: ExprValue | undefined, b: ExprValue | undefined): number | null {
-  const bothStrings = typeof a === 'string' && typeof b === 'string';
+  // Two strings compare as text (dates "2026-12-04" order correctly) — except two numeric
+  // strings, which compare as numbers: money is a string, and "900.00" < "500000".
+  const bothStrings =
+    typeof a === 'string' &&
+    typeof b === 'string' &&
+    !(NUMERIC_TEXT.test(a) && NUMERIC_TEXT.test(b));
   if (!bothStrings) {
     const da = toDecimal(a);
     const db = toDecimal(b);

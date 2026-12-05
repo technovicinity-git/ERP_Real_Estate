@@ -8,6 +8,8 @@ export interface OutgoingMessage {
   subject?: string | null;
   text: string;
   html?: string | null;
+  /** E-mail attachments (scheduled reports). SMS ignores them. */
+  attachments?: { name: string; mime: string; content: Buffer }[];
   /** Our message id (the log row) — some gateways take it as a client reference. */
   messageId: string;
 }

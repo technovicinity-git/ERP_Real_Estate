@@ -124,6 +124,7 @@ describe('catalog from the module manifests', () => {
       'real_estate',
       'group_housing',
       'crm',
+      'hr_payroll',
     ]);
     for (const key of [
       'core.role.assign',

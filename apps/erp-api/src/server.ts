@@ -1,4 +1,5 @@
 // erp-api entry point: `pnpm --filter @nexus/erp-api dev` (watch) or `start` (built).
+import { todayIn } from '@nexus/contracts';
 import { createJobCatalog, QUEUES, SYSTEM_JOBS, type SystemJobData } from '@nexus/core-events';
 import {
   ClamdScanner,
@@ -7,7 +8,16 @@ import {
   LocalStorageDriver,
   NoScanner,
 } from '@nexus/core-files';
+import { metadataPermissions } from '@nexus/core-metadata';
+import { NumberingService } from '@nexus/core-numbering';
+import { workflowEscalationJob } from '@nexus/core-workflow';
 import { createDb } from '@nexus/db';
+import {
+  ActionRunner,
+  automationScheduleJob,
+  effectiveMessageTemplates,
+  scheduledReportsJob,
+} from '@nexus/engine';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 
@@ -21,17 +31,29 @@ import { ValkeyCounterStore } from './auth/counters.js';
 import { AuthService } from './auth/service.js';
 import { dbCheck, tenantCheck, valkeyCheck } from './checks.js';
 import { type Config, loadConfig } from './config.js';
+import { DashboardService } from './dashboards/service.js';
+import { CommentService } from './entities/comments.js';
+import { EntityHookRegistry } from './entities/hooks.js';
+import { EntityService } from './entities/service.js';
 import { FilesService } from './files/files-service.js';
 import { createRecordAccess } from './files/record-access.js';
 import { Readiness } from './health.js';
+import { ImportService } from './imports/service.js';
 import { createLogger } from './logger.js';
 import { SmtpMailer } from './mail/mailer.js';
 import { createMessaging } from './messaging/create.js';
+import { MetaService } from './meta/service.js';
+import { MetadataStore, ValkeyMetadataCache } from './metadata/store.js';
+import { loadModules } from './modules/registry.js';
 import { NumberSeriesAdmin } from './numbering/number-series-admin.js';
+import { PrintService } from './print/service.js';
 import { RbacAdminService } from './rbac/admin-service.js';
 import { ValkeyPermissionCache } from './rbac/cache.js';
 import { createCatalog, moduleLabels } from './rbac/catalog.js';
 import { PermissionService } from './rbac/permission-service.js';
+import { ReportService } from './reports/service.js';
+import { SettingsService } from './settings/settings-service.js';
+import { WorkflowHookRegistry, WorkflowService } from './workflow/service.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -59,9 +81,38 @@ valkey.on('error', (err) => logger.warn({ err }, 'Valkey connection error'));
 const counters = new ValkeyCounterStore(valkey);
 const auth = await AuthService.create({ db: database.db, counters, config: config.auth });
 const permissionCache = await ValkeyPermissionCache.create(valkey, logger);
-// Catalog from module manifests + the license (dev provider: all features until P3-05).
+// Modules + features the license selects (dev provider: all features until P3-05), resolved
+// once: dependency order, modes, the permission catalog (P2-03).
+const modules = loadModules();
+for (const warning of modules.warnings) logger.warn({ warning }, 'License/module warning');
 const catalog = createCatalog();
 const permissions = new PermissionService({ db: database.db, catalog, cache: permissionCache });
+// Effective metadata = licensed base + the installed config package (P2-04). When it changes
+// (a package install noticed within seconds), the permission catalog follows: custom
+// entities, reports, workflow transitions bring their own keys.
+const metadata = new MetadataStore({
+  db: database.db,
+  modules,
+  cache: new ValkeyMetadataCache(valkey),
+  onChange: (tenantId, loaded) => {
+    for (const e of loaded.errors) logger.error({ issue: e }, 'Installed package no longer merges');
+    // Templates a package added are sendable at once (P2-13).
+    messaging.messaging.setTemplates(effectiveMessageTemplates(loaded));
+    return permissions.setCatalog(tenantId, modules.catalog(metadataPermissions(loaded.metadata)));
+  },
+});
+// Module hooks for generic CRUD (P2-07): modules register theirs as they are built.
+const entityHooks = new EntityHookRegistry();
+const settingsService = new SettingsService(database.db, metadata);
+const entityService = new EntityService({
+  db: database.db,
+  metadata,
+  hooks: entityHooks,
+  settings: (tenantId) => settingsService.values(tenantId),
+  numbering: new NumberingService({
+    prefixOf: (key) => catalog.documentTypes.find((d) => d.key === key)?.prefix,
+  }),
+});
 const mailer = new SmtpMailer(config.mail);
 // Not a readiness check: an SMTP outage must not take sign-in down — only password-reset
 // e-mails fail (logged). Checked once at startup so a misconfiguration shows early.
@@ -80,6 +131,12 @@ const systemQueue = new Queue<SystemJobData>(QUEUES.system, {
 });
 // Files (P1-08): local disk for now; an S3-compatible driver per client at go-live.
 const fileStorage = new LocalStorageDriver(config.files.dir);
+// Coded transition actions (`serviceHook`), registered by modules as they are built (P2-12).
+const workflowHooks = new WorkflowHookRegistry();
+// Attachments on any metadata record: the entity's own read/update keys and row scope (P2-07).
+const recordAccess = createRecordAccess().setFallback((entity) =>
+  entityService.recordAccessRule(entity, (key) => permissions.catalog.has(key)),
+);
 const files = new FilesService({
   db: database.db,
   driver: fileStorage,
@@ -87,7 +144,7 @@ const files = new FilesService({
     ? new ClamdScanner(config.files.clamav.host, config.files.clamav.port)
     : new NoScanner(),
   signer: new FileLinkSigner(config.auth.secretKey),
-  records: createRecordAccess(),
+  records: recordAccess,
   counters,
   maxBytes: config.files.maxBytes,
   requireScan: config.files.requireScan,
@@ -100,6 +157,11 @@ const messaging = createMessaging({
   secretKey: config.auth.secretKey,
   fallbackMailer: mailer,
 });
+const actionRunner = new ActionRunner({
+  messaging: messaging.messaging,
+  notifications: messaging.notifications,
+});
+const reportService = new ReportService(entityService);
 const app = createApp({
   logger,
   readiness,
@@ -121,15 +183,70 @@ const app = createApp({
     audit: new AuditQueries(database.db),
     jobs: new JobsAdmin(
       database.db,
-      createJobCatalog([...SYSTEM_JOBS, filesPurgeJob(fileStorage)]),
+      createJobCatalog([
+        ...SYSTEM_JOBS,
+        filesPurgeJob(fileStorage),
+        workflowEscalationJob,
+        // Listed for Auto/Manual and Run now; the worker runs it.
+        automationScheduleJob(null),
+        scheduledReportsJob(null),
+      ]),
       systemQueue,
     ),
   },
   files,
   // Number series (P1-09): document types of enabled modules/features only.
   numberSeries: new NumberSeriesAdmin(database.db, catalog.documentTypes),
+  entities: { service: entityService, comments: new CommentService(entityService) },
+  print: new PrintService(entityService),
+  imports: new ImportService(entityService, fileStorage),
+  reports: reportService,
+  dashboards: new DashboardService(entityService, reportService),
+  workflow: new WorkflowService({
+    entities: entityService,
+    hooks: workflowHooks,
+    // Transition effects run the automation actions in the transition's transaction (P2-13).
+    effects: async ({ repo, model, recordId, record, actions, depth }) => {
+      await actionRunner.run(
+        {
+          repo,
+          models: await entityService.models(repo.tenantId),
+          model,
+          recordId,
+          record,
+          depth,
+          today: todayIn(),
+        },
+        actions,
+      );
+    },
+  }),
+  meta: {
+    service: new MetaService({
+      db: database.db,
+      metadata,
+      entities: entityService,
+      settings: settingsService,
+    }),
+    settings: settingsService,
+  },
+  modules,
   trustProxy: config.trustProxy,
 });
+
+// Load the effective metadata once before serving (sets the permission catalog).
+try {
+  const loaded = await metadata.get(await auth.tenant());
+  const missingHooks = entityHooks.missing(loaded.metadata.entities);
+  if (missingHooks.length)
+    logger.error({ missingHooks }, 'Entity hooks declared but not registered');
+  logger.info(
+    { hash: loaded.hash.slice(0, 12), packageVersion: loaded.packageVersion },
+    'Metadata loaded',
+  );
+} catch (err) {
+  logger.warn({ err }, 'Metadata not loaded at startup (no tenant yet?)');
+}
 
 // audit_log months ahead (P1-06): once at startup; the worker's daily job does the rest (P1-07).
 const partitionKeeper = startAuditPartitionKeeper(database.db, logger, { intervalMs: 0 });

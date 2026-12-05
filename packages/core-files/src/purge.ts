@@ -2,7 +2,7 @@
 // removed — its bytes deleted, its row kept (marked deleted) for the audit trail. Runs as the
 // daily scheduled job `files.purge_orphans` (Auto by default, P1-07).
 import { defineScheduledJob, type ScheduledJob } from '@nexus/core-events';
-import { attachments, type Database, files, withTenant } from '@nexus/db';
+import { attachments, type Database, files, printRenders, withTenant } from '@nexus/db';
 import { and, eq, isNull, lt, notExists, sql } from 'drizzle-orm';
 
 import type { StorageDriver } from './storage.js';
@@ -31,6 +31,13 @@ export async function purgeOrphanFiles(
               .select({ one: sql`1` })
               .from(attachments)
               .where(eq(attachments.fileId, files.id)),
+          ),
+          // Cached PDFs of print templates (P2-14) stay while the cache points at them.
+          notExists(
+            tx
+              .select({ one: sql`1` })
+              .from(printRenders)
+              .where(eq(printRenders.fileId, files.id)),
           ),
         ),
       )

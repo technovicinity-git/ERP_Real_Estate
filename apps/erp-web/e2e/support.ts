@@ -60,6 +60,8 @@ export const NOT_FOUND_LOAD = /^Failed to load resource: .*status of 404/;
 export const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 
 export async function expectNoA11yViolations(page: Page) {
+  // Check the resting state: a pointer left over the last clicked button shows its hover colour.
+  await page.mouse.move(0, 0);
   // Let open/close animations (dialog fade/zoom) finish: half-faded text fails colour contrast.
   await page.evaluate(() =>
     Promise.all(
@@ -73,7 +75,11 @@ export async function expectNoA11yViolations(page: Page) {
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
-  expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  expect(
+    results.violations.map(
+      (v) => `${v.id}: ${v.help} @ ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+    ),
+  ).toEqual([]);
 }
 
 /** EN/BN screenshots for the PR (docs/14 §13): test-results/screenshots/<viewport>-<name>.png */

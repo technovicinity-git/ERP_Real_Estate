@@ -8,6 +8,7 @@ import { meFixture } from '../test/fixtures/me';
 import { FakeNotifications } from '../test/fixtures/notifications';
 import { MockAdmin } from './mock-admin';
 import { MockMessaging } from './mock-messaging';
+import { MockMeta } from './mock-meta';
 import { MockNumbering } from './mock-numbering';
 
 export const E2E_PASSWORD = 'Right-password-1';
@@ -39,6 +40,8 @@ export class MockApi {
   readonly notifications = new FakeNotifications();
   /** Number series (P1-09). */
   readonly numbering = new MockNumbering();
+  /** Metadata API, generic records, client settings (P2-08/P2-11). */
+  readonly meta = new MockMeta();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
   useAdminModel = false;
 
@@ -99,7 +102,11 @@ export class MockApi {
     const key = `${request.method()} ${path}`;
     this.calls.push(key);
     if (request.method() === 'POST') {
-      (this.bodies[key] ??= []).push(request.postDataJSON() as unknown);
+      // File uploads (POST /files) send raw bytes, not JSON.
+      const json = (request.headers()['content-type'] ?? '').includes('application/json');
+      (this.bodies[key] ??= []).push(
+        json ? (request.postDataJSON() as unknown) : request.postData(),
+      );
     }
     const cookie = request.headers()['cookie'] ?? '';
     const hasSession = cookie.includes('nexus_session=');
@@ -291,6 +298,28 @@ export class MockApi {
             request.method(),
             path,
             request.postDataJSON() as unknown,
+          );
+        }
+        if (
+          path.startsWith('/meta/') ||
+          path.startsWith('/e/') ||
+          path.startsWith('/admin/settings') ||
+          path.startsWith('/approvals') ||
+          path.startsWith('/dashboards') ||
+          path.startsWith('/reports') ||
+          path.startsWith('/print') ||
+          path.startsWith('/jobs/') ||
+          /^\/files\/[0-9a-f-]{36}\/(link|content)$/.test(path) ||
+          (path === '/files' && request.method() === 'POST')
+        ) {
+          return this.meta.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'GET' || request.method() === 'DELETE' || path === '/files'
+              ? undefined
+              : (request.postDataJSON() as unknown),
+            url.searchParams,
           );
         }
         if (path.startsWith('/admin/number-series')) {

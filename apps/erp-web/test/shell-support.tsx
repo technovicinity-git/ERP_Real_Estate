@@ -1,6 +1,6 @@
 // Test wrapper: the same providers the app uses, with fresh stores and QueryClient, and an
 // API client whose fetch answers GET /auth/me with the signed-in user fixture.
-import { ApiClientProvider, authKeys, createHttpClient } from '@nexus/api-client';
+import { ApiClientProvider, authKeys, createHttpClient, metaKeys } from '@nexus/api-client';
 import type { MeResponse } from '@nexus/contracts';
 import { englishMessages, type Locale, type Messages } from '@nexus/i18n';
 import { I18nProvider } from '@nexus/i18n/react';
@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
 import type { ReactNode } from 'react';
 
+import { bootstrapFixture } from './fixtures/bootstrap';
 import { meFixture } from './fixtures/me';
 import { FakeNotifications } from './fixtures/notifications';
 
@@ -27,6 +28,7 @@ export function makeWrapper({
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // Already known, like after the shell's first /auth/me — components render at once.
   queryClient.setQueryData(authKeys.me(), me);
+  queryClient.setQueryData(metaKeys.bootstrap(locale), bootstrapFixture());
   const http = createHttpClient({
     baseUrl: 'http://api.test/api/v1',
     getContext: () => ({ locale, companyId: null }),
@@ -34,6 +36,8 @@ export function makeWrapper({
     fetch: async (input, init) => {
       const url = input instanceof Request ? input.url : input.toString();
       if (new URL(url).pathname.endsWith('/auth/me')) return Response.json(me);
+      if (new URL(url).pathname.endsWith('/meta/bootstrap'))
+        return Response.json(bootstrapFixture());
       const fake = await notifications.respond(url, input instanceof Request ? input : init);
       return (
         fake ??

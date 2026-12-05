@@ -140,6 +140,7 @@ export const manifest = defineModule({
     },
     ...menuPermissions([
       { key: 'home.dashboard', label: { en: 'Dashboard', bn: 'ড্যাশবোর্ড' } },
+      { key: 'home.approvals', label: { en: 'Approvals', bn: 'অনুমোদন' } },
       { key: 'admin.users', label: { en: 'Users', bn: 'ব্যবহারকারী' } },
       { key: 'admin.roles', label: { en: 'Roles & permissions', bn: 'রোল ও অনুমতি' } },
       { key: 'admin.sod', label: { en: 'Separation of duties', bn: 'দায়িত্ব পৃথকীকরণ' } },
@@ -148,6 +149,7 @@ export const manifest = defineModule({
       { key: 'admin.integrations', label: { en: 'Integrations', bn: 'ইন্টিগ্রেশন' } },
       { key: 'admin.message_templates', label: { en: 'Message templates', bn: 'বার্তার টেমপ্লেট' } },
       { key: 'admin.message_log', label: { en: 'Message log', bn: 'বার্তা লগ' } },
+      { key: 'admin.settings', label: { en: 'Settings', bn: 'সেটিংস' } },
     ]),
   ],
   entities: [
@@ -167,6 +169,50 @@ export const manifest = defineModule({
   ],
   // Messages this module sends (P1-10). The client may change the wording in platform settings.
   messageTemplates: [
+    {
+      key: 'core.scheduled_report',
+      label: { en: 'Scheduled report', bn: 'নির্ধারিত রিপোর্ট' },
+      variables: [
+        { name: 'report', label: { en: 'Report', bn: 'রিপোর্ট' }, example: 'Monthly collection' },
+        { name: 'schedule', label: { en: 'Schedule', bn: 'সূচি' }, example: 'Every Monday' },
+        { name: 'date', label: { en: 'Date', bn: 'তারিখ' }, example: '2026-12-07' },
+        { name: 'rows', label: { en: 'Rows', bn: 'সারি' }, example: '128' },
+      ],
+      defaults: {
+        email: {
+          en: {
+            subject: '{{report}} — {{date}}',
+            body: 'Attached: {{report}} ({{rows}} rows), sent by the schedule “{{schedule}}”.',
+          },
+          bn: {
+            subject: '{{report}} — {{date}}',
+            body: 'সংযুক্ত: {{report}} ({{rows}} সারি), সূচি “{{schedule}}” অনুযায়ী পাঠানো।',
+          },
+        },
+      },
+    },
+    {
+      key: 'core.automation_notice',
+      label: { en: 'Automation notice', bn: 'স্বয়ংক্রিয় বার্তা' },
+      variables: [
+        {
+          name: 'message_en',
+          label: { en: 'Message (English)', bn: 'বার্তা (ইংরেজি)' },
+          example: 'Installment due today',
+        },
+        {
+          name: 'message_bn',
+          label: { en: 'Message (Bangla)', bn: 'বার্তা (বাংলা)' },
+          example: 'আজ কিস্তি বকেয়া',
+        },
+      ],
+      defaults: {
+        in_app: {
+          en: { subject: 'Notice', body: '{{message_en}}' },
+          bn: { subject: 'বিজ্ঞপ্তি', body: '{{message_bn}}' },
+        },
+      },
+    },
     {
       key: 'core.password_reset',
       label: { en: 'Password reset code', bn: 'পাসওয়ার্ড রিসেট কোড' },
@@ -263,4 +309,125 @@ export const manifest = defineModule({
       },
     },
   ],
+  // Menu groups (served by /meta/bootstrap, P2-11; visible per `menu.<item>`).
+  metadata: {
+    menus: [
+      {
+        key: 'home',
+        label: {
+          en: 'Home',
+          bn: 'হোম',
+        },
+        items: [
+          {
+            key: 'home.dashboard',
+            label: {
+              en: 'Dashboard',
+              bn: 'ড্যাশবোর্ড',
+            },
+            icon: 'dashboard',
+            path: '/',
+          },
+          {
+            key: 'home.approvals',
+            label: { en: 'Approvals', bn: 'অনুমোদন' },
+            icon: 'approval',
+            path: '/approvals',
+          },
+        ],
+        order: 0,
+      },
+      {
+        key: 'admin',
+        label: {
+          en: 'Administration',
+          bn: 'প্রশাসন',
+        },
+        items: [
+          {
+            key: 'admin.users',
+            label: {
+              en: 'Users',
+              bn: 'ব্যবহারকারী',
+            },
+            icon: 'employee',
+            path: '/admin/users',
+          },
+          {
+            key: 'admin.roles',
+            label: {
+              en: 'Roles & permissions',
+              bn: 'রোল ও অনুমতি',
+            },
+            icon: 'key',
+            path: '/admin/roles',
+          },
+          {
+            key: 'admin.sod',
+            label: {
+              en: 'Separation of duties',
+              bn: 'দায়িত্ব পৃথকীকরণ',
+            },
+            icon: 'lock',
+            path: '/admin/sod',
+          },
+          {
+            key: 'admin.approvals',
+            label: {
+              en: 'Access approvals',
+              bn: 'অ্যাক্সেস অনুমোদন',
+            },
+            icon: 'approval',
+            path: '/admin/approvals',
+          },
+          {
+            key: 'admin.number_series',
+            label: {
+              en: 'Number series',
+              bn: 'নম্বর সিরিজ',
+            },
+            icon: 'settings',
+            path: '/admin/number-series',
+          },
+          {
+            key: 'admin.integrations',
+            label: {
+              en: 'Integrations',
+              bn: 'ইন্টিগ্রেশন',
+            },
+            icon: 'settings',
+            path: '/admin/integrations',
+          },
+          {
+            key: 'admin.message_templates',
+            label: {
+              en: 'Message templates',
+              bn: 'বার্তার টেমপ্লেট',
+            },
+            icon: 'edit',
+            path: '/admin/message-templates',
+          },
+          {
+            key: 'admin.message_log',
+            label: {
+              en: 'Message log',
+              bn: 'বার্তা লগ',
+            },
+            icon: 'history',
+            path: '/admin/message-log',
+          },
+          {
+            key: 'admin.settings',
+            label: {
+              en: 'Settings',
+              bn: 'সেটিংস',
+            },
+            icon: 'settings',
+            path: '/admin/settings',
+          },
+        ],
+        order: 900,
+      },
+    ],
+  },
 });

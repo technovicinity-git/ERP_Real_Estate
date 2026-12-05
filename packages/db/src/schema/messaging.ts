@@ -157,6 +157,11 @@ export const messageLog = pgTable(
     body: text('body').notNull(),
     /** E-mail HTML part (null for SMS). */
     html: text('html'),
+    /** Files sent with an e-mail (scheduled reports, P2-15): `[{fileId, name, mime}]`. */
+    attachments: jsonb('attachments')
+      .$type<{ fileId: string; name: string; mime: string }[]>()
+      .notNull()
+      .default([]),
     status: text('status').$type<MessageStatus>().notNull().default('queued'),
     providerId: uuid('provider_id'),
     providerRef: text('provider_ref'),

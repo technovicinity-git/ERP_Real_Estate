@@ -22,6 +22,8 @@
     "test:e2e": "storybook build -o storybook-static --quiet && playwright test"
   },
   "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/core-metadata": "workspace:*",
     "@nexus/i18n": "workspace:*",
     "@nexus/icons": "workspace:*",
     "class-variance-authority": "0.7.1",

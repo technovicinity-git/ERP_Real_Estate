@@ -27,7 +27,38 @@ export const manifest = defineModule({
       'delete',
     ]),
     ...menuPermissions([
+      { key: 'rpt.all', label: { en: 'All reports', bn: 'সব রিপোর্ট' } },
       { key: 'rpt.collections', label: { en: 'Collection report', bn: 'আদায় রিপোর্ট' } },
     ]),
   ],
+  // Menu groups (served by /meta/bootstrap, P2-11; visible per `menu.<item>`).
+  metadata: {
+    menus: [
+      {
+        key: 'rpt',
+        label: {
+          en: 'Reports',
+          bn: 'রিপোর্ট',
+        },
+        items: [
+          {
+            key: 'rpt.all',
+            label: { en: 'All reports', bn: 'সব রিপোর্ট' },
+            icon: 'report',
+            path: '/reports',
+          },
+          {
+            key: 'rpt.collections',
+            label: {
+              en: 'Collection report',
+              bn: 'আদায় রিপোর্ট',
+            },
+            icon: 'report',
+            path: '/reports/collections',
+          },
+        ],
+        order: 800,
+      },
+    ],
+  },
 });

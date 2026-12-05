@@ -8,17 +8,69 @@ import {
   type DeliveryDeps,
   messageQueued,
 } from '@nexus/core-messaging';
+import { workflowEscalationJob } from '@nexus/core-workflow';
 import type { Database } from '@nexus/db';
+import {
+  type AutomationEngine,
+  automationScheduleJob,
+  type ImportDeps,
+  importJobHandler,
+  importRequested,
+  printJobHandler,
+  printRequested,
+  recordChanged,
+  reportJobRequested,
+  reportPdfHandler,
+  type ScheduledReportDeps,
+  scheduledReportsJob,
+  webhookHandler,
+  webhookRequested,
+} from '@nexus/engine';
 
-/** Event handlers. Messages (P1-10): `core.deliver_message` sends each queued e-mail/SMS. */
-export function createRegistry(db: Database, delivery: DeliveryDeps): EventRegistry {
-  return new EventRegistry().subscribe(
+/**
+ * Event handlers. Messages (P1-10): `core.deliver_message` sends each queued e-mail/SMS.
+ * Automations (P2-13): record triggers on `core.record.changed`; webhooks delivered signed.
+ */
+export function createRegistry(
+  db: Database,
+  delivery: DeliveryDeps,
+  automations?: AutomationEngine,
+  print?: Parameters<typeof printJobHandler>[0],
+  imports?: ImportDeps,
+): EventRegistry {
+  const registry = new EventRegistry().subscribe(
     messageQueued,
     DELIVER_HANDLER_KEY,
     deliverMessageHandler(db, delivery),
   );
+  if (automations) {
+    registry
+      .subscribe(recordChanged, 'core.automations', async (payload, envelope) => {
+        await automations.onRecordChanged(payload, envelope);
+      })
+      .subscribe(webhookRequested, 'core.deliver_webhook', webhookHandler());
+  }
+  // PDFs of print templates (P2-14) and of reports (P2-15).
+  if (print) {
+    registry
+      .subscribe(printRequested, 'core.print', printJobHandler(print))
+      .subscribe(reportJobRequested, 'core.report_pdf', reportPdfHandler(print));
+  }
+  // File imports into any entity (P2-17).
+  if (imports) registry.subscribe(importRequested, 'core.import', importJobHandler(imports));
+  return registry;
 }
 
-export function createCatalog(storage: StorageDriver): JobCatalog {
-  return createJobCatalog([...SYSTEM_JOBS, filesPurgeJob(storage)]);
+export function createCatalog(
+  storage: StorageDriver,
+  automations?: AutomationEngine,
+  reports?: ScheduledReportDeps,
+): JobCatalog {
+  return createJobCatalog([
+    ...SYSTEM_JOBS,
+    filesPurgeJob(storage),
+    workflowEscalationJob,
+    automationScheduleJob(automations ?? null),
+    scheduledReportsJob(reports ?? null),
+  ]);
 }

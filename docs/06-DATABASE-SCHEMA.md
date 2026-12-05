@@ -22,7 +22,7 @@ PostgreSQL 16+. Drizzle ORM schema lives in `packages/db` (core) and `modules/*/
 - Schema in Drizzle (`packages/db/src/schema`, `modules/*/src/db/schema.ts`). `pnpm --filter <pkg> db:generate` writes SQL to `migrations/`; a human reviews it before commit. Things drizzle-kit can't express (roles, grants, functions) go in custom migrations (`drizzle-kit generate --custom`). `db:check` verifies schema and migrations are in sync.
 - `runMigrations({ connectionString, modules })` (`packages/db`) applies **core first, then each enabled module in dependency order**. Each folder has its own journal table `drizzle.__migrations_<key>`, so a disabled module's migrations never run and enabling it later just applies its folder (04 §3.3).
 - A session advisory lock serializes concurrent runners (e.g. two api replicas starting at once). Migrations always run as the owner, never as `nexus_api`.
-- Dev: `pnpm --filter @nexus/db db:migrate` (reads `MIGRATION_DATABASE_URL` from the root `.env`).
+- Dev: `pnpm --filter @nexus/erp-api db:migrate` (reads `MIGRATION_DATABASE_URL` from the root `.env`).
 - First run: `pnpm --filter @nexus/erp-api db:seed` → `seedInstance()` (`packages/db/src/seed.ts`), as the owner like migrations. In one transaction, under an advisory lock, it creates: tenant → company (BDT, fiscal year July) → branch `HO` → system role `super_admin` (`is_system`, `is_super_admin`) → admin user (`must_change_password`) → `user_roles` (all companies) → `user_company_access` (default company). It is **idempotent** by tenant code: a re-run changes nothing and never resets the admin's password. The password is hashed by `@nexus/core-auth` (injected, so `db` doesn't depend on auth). Env: `SEED_*` in `.env.example`.
 
 ### 1.2 Repository (P1-05)

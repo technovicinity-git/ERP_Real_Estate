@@ -260,9 +260,21 @@ importers:
       '@nexus/core-numbering':
         specifier: workspace:*
         version: link:../../packages/core-numbering
+      '@nexus/core-print':
+        specifier: workspace:*
+        version: link:../../packages/core-print
+      '@nexus/core-report':
+        specifier: workspace:*
+        version: link:../../packages/core-report
+      '@nexus/core-workflow':
+        specifier: workspace:*
+        version: link:../../packages/core-workflow
       '@nexus/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@nexus/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@nexus/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -278,6 +290,9 @@ importers:
       '@nexus/module-group-housing':
         specifier: workspace:*
         version: link:../../modules/group-housing
+      '@nexus/module-hr-payroll':
+        specifier: workspace:*
+        version: link:../../modules/hr-payroll
       '@nexus/module-real-estate':
         specifier: workspace:*
         version: link:../../modules/real-estate
@@ -421,9 +436,24 @@ importers:
       '@nexus/core-messaging':
         specifier: workspace:*
         version: link:../../packages/core-messaging
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
+      '@nexus/core-numbering':
+        specifier: workspace:*
+        version: link:../../packages/core-numbering
+      '@nexus/core-print':
+        specifier: workspace:*
+        version: link:../../packages/core-print
+      '@nexus/core-workflow':
+        specifier: workspace:*
+        version: link:../../packages/core-workflow
       '@nexus/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@nexus/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       bullmq:
         specifier: 6.7.6
         version: 6.7.6(ioredis@6.0.0)(pg@8.23.1)
@@ -478,7 +508,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core-metadata
 
-  modules/hr-payroll: {}
+  modules/hr-payroll:
+    dependencies:
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
 
   modules/inventory: {}
 
@@ -668,11 +702,65 @@ importers:
         specifier: 12.2.2
         version: 12.2.2(bare-buffer@3.7.4)
 
-  packages/core-print: {}
+  packages/core-print:
+    dependencies:
+      '@fontsource/inter':
+        specifier: 5.3.0
+        version: 5.3.0
+      '@fontsource/noto-sans-bengali':
+        specifier: 5.3.0
+        version: 5.3.0
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../core-metadata
+      '@nexus/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      handlebars:
+        specifier: 4.7.8
+        version: 4.7.8
+      playwright-core:
+        specifier: 1.65.1
+        version: 1.65.1
+      uqr:
+        specifier: 0.1.3
+        version: 0.1.3
 
-  packages/core-report: {}
+  packages/core-report:
+    dependencies:
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../core-metadata
+      '@nexus/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
 
-  packages/core-workflow: {}
+  packages/core-workflow:
+    dependencies:
+      '@nexus/core-events':
+        specifier: workspace:*
+        version: link:../core-events
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../core-metadata
+      '@nexus/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
 
   packages/db:
     dependencies:
@@ -701,6 +789,72 @@ importers:
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
+
+  packages/engine:
+    dependencies:
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@nexus/core-auth':
+        specifier: workspace:*
+        version: link:../core-auth
+      '@nexus/core-events':
+        specifier: workspace:*
+        version: link:../core-events
+      '@nexus/core-files':
+        specifier: workspace:*
+        version: link:../core-files
+      '@nexus/core-messaging':
+        specifier: workspace:*
+        version: link:../core-messaging
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../core-metadata
+      '@nexus/core-print':
+        specifier: workspace:*
+        version: link:../core-print
+      '@nexus/core-report':
+        specifier: workspace:*
+        version: link:../core-report
+      '@nexus/db':
+        specifier: workspace:*
+        version: link:../db
+      '@nexus/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      '@nexus/module-accounting':
+        specifier: workspace:*
+        version: link:../../modules/accounting
+      '@nexus/module-core-admin':
+        specifier: workspace:*
+        version: link:../../modules/core-admin
+      '@nexus/module-crm':
+        specifier: workspace:*
+        version: link:../../modules/crm
+      '@nexus/module-group-housing':
+        specifier: workspace:*
+        version: link:../../modules/group-housing
+      '@nexus/module-hr-payroll':
+        specifier: workspace:*
+        version: link:../../modules/hr-payroll
+      '@nexus/module-real-estate':
+        specifier: workspace:*
+        version: link:../../modules/real-estate
+      '@nexus/module-reports':
+        specifier: workspace:*
+        version: link:../../modules/reports
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
+      ioredis:
+        specifier: 6.0.0
+        version: 6.0.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/i18n:
     dependencies:
@@ -809,6 +963,12 @@ importers:
 
   packages/ui:
     dependencies:
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../core-metadata
       '@nexus/i18n':
         specifier: workspace:*
         version: link:../i18n
@@ -4898,6 +5058,11 @@ packages:
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
 
+  handlebars@4.7.8:
+    resolution: {integrity: sha512-vafaFqs8MZkRrSX7sFVUdo3ap/eNiLnb4IakshzvP56X5Nr1iGKAIqdX6tMlm6HcNRIkr6AxO5jFEoJzzpT8aQ==}
+    engines: {node: '>=0.4.7'}
+    hasBin: true
+
   has-bigints@1.1.0:
     resolution: {integrity: sha512-R3pbpkcIqv2Pm3dUwgjclDRVmWpTJW2DcMzcIhEXEx1oh/CEMObMm3KLmRJOdvhM7o4uQBnwr8pzRK2sJWIqfg==}
     engines: {node: '>= 0.4'}
@@ -5535,6 +5700,9 @@ packages:
   negotiator@1.1.0:
     resolution: {integrity: sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==}
     engines: {node: '>=18'}
+
+  neo-async@2.6.2:
+    resolution: {integrity: sha512-Yd3UES5mWCSqR+qNT93S3UoYUkqAZ9lLg8a7g9rimsWmYGK8cVToA4/sF3RrshdyV3sAGMXVUmpMYOw+dLpOuw==}
 
   next-themes@0.4.6:
     resolution: {integrity: sha512-pZvgD5L0IEvX5/9GWyHMf3m8BKiVQwsCMHfoFosXtXBMnaS0ZnIJ9ST4b4NqLVKDEm8QBxoNNGNaBv2JNF6XNA==}
@@ -6489,6 +6657,11 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  uglify-js@3.19.3:
+    resolution: {integrity: sha512-v3Xu+yuwBXisp6QYTcH4UbH+xYJXqnq2m/LtQVWKWzYc1iehYnLixoQDN9FH6/j9/oybfd6W9Ghwkl8+UMKTKQ==}
+    engines: {node: '>=0.8.0'}
+    hasBin: true
+
   unbox-primitive@1.1.0:
     resolution: {integrity: sha512-nWJ91DjeOkej/TA8pXQ3myruKpKEYgqvpw9lz4OPHj/NWFNluYrjbz9j01CJ8yKQd2g4jFoOkINCTW2I5LEEyw==}
     engines: {node: '>= 0.4'}
@@ -6702,6 +6875,9 @@ packages:
   word-wrap@1.2.5:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
     engines: {node: '>=0.10.0'}
+
+  wordwrap@1.0.0:
+    resolution: {integrity: sha512-gvVzJFlPycKc5dZN4yPkP8w7Dc37BtP1yczEneOb4uq34pXZcvrtRTmWV8W+Ume+XCxKgbjM+nevkyFPMybd4Q==}
 
   wrap-ansi@7.0.0:
     resolution: {integrity: sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q==}
@@ -10553,6 +10729,15 @@ snapshots:
 
   graceful-fs@4.2.12: {}
 
+  handlebars@4.7.8:
+    dependencies:
+      minimist: 1.2.8
+      neo-async: 2.6.2
+      source-map: 0.6.1
+      wordwrap: 1.0.0
+    optionalDependencies:
+      uglify-js: 3.19.3
+
   has-bigints@1.1.0: {}
 
   has-property-descriptors@1.0.2:
@@ -11129,6 +11314,8 @@ snapshots:
   negotiator@1.1.0:
     dependencies:
       content-type: 2.1.0
+
+  neo-async@2.6.2: {}
 
   next-themes@0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
@@ -12385,6 +12572,9 @@ snapshots:
 
   typescript@6.0.3: {}
 
+  uglify-js@3.19.3:
+    optional: true
+
   unbox-primitive@1.1.0:
     dependencies:
       call-bound: 1.0.4
@@ -12566,6 +12756,8 @@ snapshots:
   why-is-node-running@3.2.1: {}
 
   word-wrap@1.2.5: {}
+
+  wordwrap@1.0.0: {}
 
   wrap-ansi@7.0.0:
     dependencies:

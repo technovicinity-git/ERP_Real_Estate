@@ -100,4 +100,37 @@ export const manifest = defineModule({
       defaultReset: 'fiscal_yearly',
     },
   ],
+  // Menu groups (served by /meta/bootstrap, P2-11; visible per `menu.<item>`).
+  metadata: {
+    menus: [
+      {
+        key: 'acc',
+        label: {
+          en: 'Accounting',
+          bn: 'হিসাব',
+        },
+        items: [
+          {
+            key: 'acc.vouchers',
+            label: {
+              en: 'Vouchers',
+              bn: 'ভাউচার',
+            },
+            icon: 'cash',
+            path: '/accounting/vouchers',
+          },
+          {
+            key: 'acc.ledger',
+            label: {
+              en: 'General ledger',
+              bn: 'সাধারণ খতিয়ান',
+            },
+            icon: 'bank',
+            path: '/accounting/ledger',
+          },
+        ],
+        order: 200,
+      },
+    ],
+  },
 });

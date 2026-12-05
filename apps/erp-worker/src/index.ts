@@ -1,7 +1,20 @@
 // erp-worker entry point: `pnpm --filter @nexus/erp-worker dev` (watch) or `start` (built).
 import { LocalStorageDriver } from '@nexus/core-files';
 import { IntegrationSecretBox, SmtpAdapter } from '@nexus/core-messaging';
+import { NumberingService } from '@nexus/core-numbering';
+import { PdfRenderer } from '@nexus/core-print/pdf';
 import { createDb } from '@nexus/db';
+import {
+  ActionRunner,
+  AutomationEngine,
+  effectiveMessageTemplates,
+  fileLoader,
+  importFileLoader,
+  loadModules,
+  MessagingService,
+  MetadataStore,
+  NotificationService,
+} from '@nexus/engine';
 import { sql } from 'drizzle-orm';
 
 import { loadWorkerConfig, type WorkerConfig } from './config.js';
@@ -45,27 +58,83 @@ const connection = {
   maxRetriesPerRequest: null,
 };
 
+const secrets = new IntegrationSecretBox(config.secretKey);
+// The server's SMTP (env) while the client has no e-mail provider of their own.
+const emailFallback = new SmtpAdapter(
+  {
+    host: config.mail.host,
+    port: config.mail.port,
+    security: config.mail.secure ? 'tls' : 'none',
+    username: config.mail.user ?? '',
+    fromAddress: config.mail.from.address,
+    fromName: config.mail.from.name,
+  },
+  config.mail.pass ? { password: config.mail.pass } : {},
+);
+
+// Automations (P2-13): the effective metadata (licensed modules + the installed package), the
+// actions (messages through the client's providers, notifications), the engine.
+const modules = loadModules();
+const messaging = new MessagingService({
+  db: database.db,
+  templates: modules.catalog().messageTemplates,
+  secrets,
+  emailFallback,
+});
+const metadata = new MetadataStore({
+  db: database.db,
+  modules,
+  onChange: (_tenant, loaded) => messaging.setTemplates(effectiveMessageTemplates(loaded)),
+});
+const automations = new AutomationEngine({
+  db: database.db,
+  metadata,
+  runner: new ActionRunner({
+    messaging,
+    notifications: new NotificationService(database.db, messaging),
+  }),
+  log: logger,
+});
+
+// Same storage as erp-api (FILES_DIR); Chromium for PDFs (P2-14), started on the first print.
+const storage = new LocalStorageDriver(config.filesDir);
+const pdf = new PdfRenderer();
+// Document numbers of imported records (P2-17), same series as the API.
+const numbering = new NumberingService({
+  prefixOf: (key) => modules.catalog().documentTypes.find((d) => d.key === key)?.prefix,
+});
+
 const worker = await startWorker({
   db: database.db,
   tenantId,
   connection,
-  registry: createRegistry(database.db, {
-    secrets: new IntegrationSecretBox(config.secretKey),
-    // The server's SMTP (env) while the client has no e-mail provider of their own.
-    emailFallback: new SmtpAdapter(
-      {
-        host: config.mail.host,
-        port: config.mail.port,
-        security: config.mail.secure ? 'tls' : 'none',
-        username: config.mail.user ?? '',
-        fromAddress: config.mail.from.address,
-        fromName: config.mail.from.name,
-      },
-      config.mail.pass ? { password: config.mail.pass } : {},
-    ),
-  }),
+  registry: createRegistry(
+    database.db,
+    // Attachments of scheduled-report e-mails come from file storage (P2-15).
+    { secrets, emailFallback, loadFile: fileLoader(database.db, storage, tenantId) },
+    automations,
+    {
+      db: database.db,
+      metadata,
+      storage,
+      pdf,
+    },
+    {
+      db: database.db,
+      metadata,
+      storage,
+      loadFile: importFileLoader(database.db, storage),
+      issueNumber: (tx, input) => numbering.next(tx, input),
+    },
+  ),
   // Same storage as erp-api (FILES_DIR): the orphan purge deletes their bytes (P1-08).
-  catalog: createCatalog(new LocalStorageDriver(config.filesDir)),
+  catalog: createCatalog(storage, automations, {
+    db: database.db,
+    metadata,
+    storage,
+    messaging,
+    pdf,
+  }),
   logger,
   concurrency: config.concurrency,
   relayIntervalMs: config.relayIntervalMs,
@@ -79,6 +148,7 @@ function shutdown(signal: NodeJS.Signals): void {
   }, SHUTDOWN_TIMEOUT_MS).unref();
   worker
     .stop()
+    .then(() => pdf.close())
     .then(() => database.close())
     .then(() => {
       logger.info('erp-worker stopped');

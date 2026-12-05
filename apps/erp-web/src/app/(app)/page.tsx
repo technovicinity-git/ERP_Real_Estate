@@ -1,8 +1,8 @@
-// Home (dashboard placeholder) inside the app shell. Real dashboards come from metadata
-// (`Dashboard`, docs/03 §2) later.
+// Home inside the app shell: the user's dashboard (P2-16 — the first one their permissions allow).
 import { getTranslator, LOCALE_NAMES } from '@nexus/i18n';
 import { PageHeader } from '@nexus/ui';
 
+import { HomeDashboard } from '../../features/dashboards/DashboardView';
 import { CurrentCompany } from '../../features/shell/CurrentCompany';
 import { FavoriteToggle } from '../../features/shell/FavoriteToggle';
 import { getRequestLocale } from '../../lib/locale';
@@ -26,6 +26,7 @@ export default async function HomePage() {
           </>
         }
       />
+      <HomeDashboard />
     </div>
   );
 }

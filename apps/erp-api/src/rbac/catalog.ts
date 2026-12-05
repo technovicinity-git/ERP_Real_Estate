@@ -1,40 +1,28 @@
 // The permission catalog of this installation (docs/09 §2.1): built once at boot from the
-// module manifests and what the license enables. Until the signed license exists (P3-05) a
-// development provider enables every feature.
+// module set the license selects (P2-03 loader, `src/modules/registry.ts`).
 import {
-  allFeaturesEnabled,
-  buildPermissionCatalog,
   type EnabledFeatures,
-  type ModuleManifest,
+  mergeMetadata,
+  metadataPermissions,
   type PermissionCatalog,
 } from '@nexus/core-metadata';
-import { manifest as accounting } from '@nexus/module-accounting';
-import { manifest as coreAdmin } from '@nexus/module-core-admin';
-import { manifest as crm } from '@nexus/module-crm';
-import { manifest as groupHousing } from '@nexus/module-group-housing';
-import { manifest as realEstate } from '@nexus/module-real-estate';
-import { manifest as reports } from '@nexus/module-reports';
 
-/** Manifests of the modules this runtime ships (P2-03 replaces this list with the loader). */
-export const MODULE_MANIFESTS: readonly ModuleManifest[] = [
-  coreAdmin,
-  reports,
-  accounting,
-  realEstate,
-  groupHousing,
-  crm,
-];
+import { devLicense, loadModules, MODULE_MANIFESTS } from '../modules/registry.js';
 
-/** Development stand-in for `license.features` (P3-05): every module and feature on. */
-export function devLicense(): EnabledFeatures {
-  return allFeaturesEnabled(MODULE_MANIFESTS);
-}
+export { devLicense, MODULE_MANIFESTS };
 
 /** Module key → label, for the role editor's module sections. */
 export function moduleLabels(): ReadonlyMap<string, { en: string; bn?: string | undefined }> {
   return new Map(MODULE_MANIFESTS.map((m) => [m.key, m.label]));
 }
 
+/**
+ * The catalog of the base metadata (no config package): declared keys plus those the base
+ * metadata implies (`report.<key>`, `wf.<workflow>.<transition>`…). The runtime swaps in the
+ * catalog of the EFFECTIVE metadata once it is loaded (MetadataStore onChange).
+ */
 export function createCatalog(enabled: EnabledFeatures = devLicense()): PermissionCatalog {
-  return buildPermissionCatalog(MODULE_MANIFESTS, enabled);
+  const modules = loadModules(enabled);
+  const { metadata } = mergeMetadata(modules.baseMetadata(), null, { modules });
+  return modules.catalog(metadataPermissions(metadata));
 }

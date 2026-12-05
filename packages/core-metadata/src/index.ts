@@ -2,12 +2,16 @@
 export * from './action.js';
 export * from './automation.js';
 export * from './dashboard.js';
+export * from './defaults.js';
+export * from './effective.js';
 export * from './entity.js';
 export * from './evaluator.js';
 export * from './expr.js';
+export * from './field-values.js';
 export * from './form.js';
 export { type I18nText, I18nTextSchema, type MetadataLocale, resolveText } from './i18n-text.js';
 export * from './keys.js';
+export * from './loader.js';
 export {
   IconNameFormatSchema,
   type Menu,
@@ -21,6 +25,8 @@ export {
   MenuSchema,
   visibleMenu,
 } from './menu.js';
+export * from './merge.js';
+export * from './module-manifest.js';
 export * from './overlay.js';
 export {
   allFeaturesEnabled,
@@ -31,7 +37,7 @@ export {
   type CatalogMessageTemplate,
   CRUD_ACTIONS,
   type CustomAction,
-  defineModule,
+  type DerivedPermission,
   type DocumentType,
   DocumentTypeSchema,
   type EnabledFeatures,
@@ -42,15 +48,15 @@ export {
   entityPermissions,
   type FeatureManifest,
   FeatureManifestSchema,
+  type FeatureOwns,
+  featureOwnsPermission,
+  FeatureOwnsSchema,
   matchesGlob,
   menuPermissions,
   MESSAGE_TEMPLATE_CHANNELS,
   type MessageTemplateChannel,
   type MessageTemplateDeclaration,
   MessageTemplateDeclarationSchema,
-  type ModuleManifest,
-  type ModuleManifestInput,
-  ModuleManifestSchema,
   type PermissionCatalog,
   type PermissionDefinition,
   type PermissionDefinitionInput,
@@ -63,10 +69,12 @@ export {
   RESET_POLICY_VALUES,
   RESOURCE_PERMISSION_KINDS,
   type ResourcePermissionKind,
+  selectionMode,
   type StandardAction,
   VENDOR_LOCKED_PREFIX,
 } from './permissions.js';
 export * from './print-template.js';
+export * from './record-rules.js';
 export * from './report.js';
 export * from './role-template.js';
 export * from './settings.js';

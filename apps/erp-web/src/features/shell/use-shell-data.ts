@@ -1,26 +1,30 @@
 'use client';
-// Shell data. Menu and branding are fixtures served as server state (TanStack Query) until
-// /meta/bootstrap (P2-11) and tenant settings (P1-01+); the user's companies come from
-// GET /auth/me (P1-02).
-import { useMe } from '@nexus/api-client';
+// Shell data. The menu comes from GET /meta/bootstrap (P2-11: module manifests + the client's
+// package, cut to the user's `menu.<item>` permissions); branding is a fixture until tenant
+// settings carry it; the user's companies come from GET /auth/me (P1-02).
+import { useMe, useMetaBootstrap } from '@nexus/api-client';
 import type { MeCompany } from '@nexus/contracts';
+import type { Menu } from '@nexus/core-metadata';
+import { useI18n } from '@nexus/i18n/react';
 import { useSessionHydrated, useSessionStore } from '@nexus/stores';
-import { useQuery } from '@tanstack/react-query';
 
 import { SHELL_FIXTURE, type ShellData } from './fixtures';
 
-export const shellKeys = {
-  bootstrap: ['meta', 'bootstrap'] as const,
-};
+const EMPTY_MENU: Menu = { key: 'main', groups: [] };
 
 export function useShellData(): ShellData {
-  const { data } = useQuery({
-    queryKey: shellKeys.bootstrap,
-    queryFn: () => Promise.resolve(SHELL_FIXTURE),
-    initialData: SHELL_FIXTURE,
-    staleTime: Infinity,
-  });
-  return data;
+  const { locale } = useI18n();
+  const me = useMe();
+  // Only signed-in users have a menu (the auth pages use the branding only).
+  const bootstrap = useMetaBootstrapWhen(me.isSuccess, locale);
+  return {
+    menu: (bootstrap.data?.menu as Menu | undefined) ?? EMPTY_MENU,
+    branding: SHELL_FIXTURE.branding,
+  };
+}
+
+function useMetaBootstrapWhen(enabled: boolean, locale: string) {
+  return useMetaBootstrap(locale, { enabled });
 }
 
 export type ShellCompany = Pick<MeCompany, 'id' | 'code' | 'name'>;
