@@ -144,3 +144,15 @@ export const recordComments = pgTable(
     tenantIsolation(),
   ],
 ).enableRLS();
+
+/**
+ * Instance-wide trusted clock and database identity for licensing (docs/05 §3.2/§4, P3-05). One
+ * row. The app role can't touch the table; it calls `nexus_license_state()` (identity + max seen)
+ * and `nexus_license_seen(ts)` (only moves forward) — SECURITY DEFINER functions, migration 0019.
+ */
+export const licenseClock = pgTable('license_clock', {
+  id: integer('id').primaryKey().default(1),
+  /** Random identity of this database; used when pg_control_system() isn't readable. */
+  dbIdentity: text('db_identity').notNull(),
+  maxSeen: timestamp('max_seen', { withTimezone: true }),
+}).enableRLS();

@@ -4,6 +4,7 @@
 //   → 404 → errors
 import type { ModuleSet } from '@nexus/core-metadata';
 import { getTranslator } from '@nexus/i18n';
+import type { RuntimeLicense } from '@nexus/licensing';
 import express, { type Express, type Router } from 'express';
 import type { Logger } from 'pino';
 
@@ -39,6 +40,7 @@ import { errorHandler, notFound } from './middleware/errors.js';
 import { httpLogger } from './middleware/http-logger.js';
 import { requestId } from './middleware/request-id.js';
 import { moduleRouteGuard } from './modules/guard.js';
+import { licenseGuard } from './modules/license-guard.js';
 import type { NotificationService } from './notifications/notification-service.js';
 import { notificationRoutes } from './notifications/routes.js';
 import type { NumberSeriesAdmin } from './numbering/number-series-admin.js';
@@ -111,6 +113,8 @@ export interface AppDeps {
   meta?: { service: MetaService; settings: SettingsService };
   /** The licensed module set (P2-03): routes of deselected modules/features answer 402. */
   modules?: ModuleSet;
+  /** The installation's license (P3-05): read-only mode refuses writes (402 LICENSE_READONLY). */
+  license?: RuntimeLicense;
   /** Express `trust proxy`: which proxies' X-Forwarded-For to believe for req.ip. */
   trustProxy?: string;
 }
@@ -134,6 +138,7 @@ export function createApp(deps: AppDeps): Express {
     api.use(permissionContext(permissions));
     api.post(RATE_LIMITED_ROUTES, loginRateLimit(counters, service.config.loginRatePerMinute));
     api.use(csrfProtection());
+    if (deps.license) api.use(licenseGuard(deps.license));
     if (deps.modules) api.use(moduleRouteGuard(deps.modules));
     api.use(
       authRoutes({
@@ -142,6 +147,7 @@ export function createApp(deps: AppDeps): Express {
         mfa: new MfaService(service),
         passwordReset: new PasswordResetService(service),
         sendResetMail: resetMailSender(messaging.messaging),
+        ...(deps.license ? { license: deps.license } : {}),
       }),
     );
     api.use(notificationRoutes(messaging.notifications));

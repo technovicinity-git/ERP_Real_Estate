@@ -21,6 +21,7 @@ describe('loadWorkerConfig', () => {
       concurrency: 4,
       relayIntervalMs: 1000,
       filesDir: './data/files',
+      license: { stateDir: './data/license', domain: 'localhost' },
       secretKey: Buffer.alloc(32, 1),
       mail: {
         host: 'localhost',

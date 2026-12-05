@@ -35,6 +35,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | 400 | `VALIDATION_FAILED`, `BAD_REQUEST` |
 | 401 | `UNAUTHENTICATED`, `SESSION_EXPIRED`, `MFA_REQUIRED` (password accepted, second factor due — P1-03) |
 | 402 | `LICENSE_READONLY`, `MODULE_NOT_LICENSED`, `LIMIT_REACHED` |
+| 402 (license, P3-05) | `LICENSE_READONLY` — the license is read-only or invalid (details: the reasons); `LIMIT_REACHED` — e.g. named users at the licensed limit |
 | 403 | `FORBIDDEN`, `FIELD_FORBIDDEN`, `ACCOUNT_LOCKED` (with `Retry-After`), `PASSWORD_CHANGE_REQUIRED`, `MFA_SETUP_REQUIRED` (vendor console only: mandatory MFA not set up yet) |
 | 404 | `NOT_FOUND` |
 | 409 | `VERSION_CONFLICT`, `DUPLICATE`, `INVALID_STATE` (workflow), `UNIT_NOT_AVAILABLE` |
@@ -373,7 +374,14 @@ Separate app (`control-api`), base `/cp/v1`, vendor auth with MFA.
 | `POST /licenses/:id/revoke {reason}` | `cp.license.revoke` |
 | `GET /alerts`, `POST /alerts/:id/resolve` | `cp.monitoring.read` |
 
-Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1.
+**Built (P3-07 / P3-12)** — Studio:
+| Route | Key |
+|---|---|
+| `GET /studio/:instanceId` (→ instance, client, selection + source, base/effective entities, draft `{operations, version}`, issues, last package), `POST /studio/:instanceId/validate {operations?}`, `GET /studio/:instanceId/diff`, `GET /studio/:instanceId/packages`, `GET /studio/templates` | `cp.instance.read` |
+| `PUT /studio/:instanceId/draft {version, operations}` (409 when stale), `POST /studio/templates {key, name, description?, fromInstanceId}`, `POST /studio/:instanceId/apply-template {key, version}`, `POST /studio/:instanceId/copy-from {fromInstanceId, source: draft\|published, version}` | `studio.form.edit` |
+| `POST /studio/:instanceId/publish {notes?}` (400 with the errors when invalid), `POST /studio/:instanceId/packages/:version/rollback` | `studio.package.publish` |
+
+Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1; `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5.
 
 Gate: pending `mfa` → 401 `MFA_REQUIRED` except verify/logout; `enroll` → 403 `MFA_SETUP_REQUIRED` except me/setup/enable/logout; temporary password → 403 `PASSWORD_CHANGE_REQUIRED` except me/logout/password change. Unsafe methods need `X-CSRF-Token` = `cp_csrf` (and the session's token). Optional IP allowlist → 403 `FORBIDDEN`.
 ```

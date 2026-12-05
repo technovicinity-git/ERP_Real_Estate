@@ -118,9 +118,14 @@ const hrInput: ModuleManifestInput = {
                 {
                   key: 's',
                   columns: 2,
-                  items: [{ field: 'name' }, { field: 'gross' }, { field: 'pf_member' }],
+                  items: [{ field: 'name' }, { field: 'gross' }],
                 },
               ],
+            },
+            {
+              key: 'pf',
+              label: t('Provident fund'),
+              sections: [{ key: 'p', columns: 2, items: [{ field: 'pf_member' }] }],
             },
           ],
         },
@@ -279,6 +284,8 @@ describe('features', () => {
     const emp = md.entities.find((e) => e.key === 'hr_payroll.employee')!;
     expect(emp.fields.map((f) => f.key)).toEqual(['name']);
     expect(md.forms[0]!.layout.tabs[0]!.sections[0]!.items).toEqual([{ field: 'name' }]);
+    // The payroll-only tab had nothing left: it goes (an empty section would be invalid).
+    expect(md.forms[0]!.layout.tabs.map((tab) => tab.key)).toEqual(['main']);
     expect(md.views[0]!.columns).toEqual([{ field: 'name' }]);
     expect(md.reports.map((r) => r.key)).toEqual(['hr.employee_list']);
     expect(md.settings).toEqual([]);

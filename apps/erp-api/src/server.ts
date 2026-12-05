@@ -16,6 +16,9 @@ import {
   ActionRunner,
   automationScheduleJob,
   effectiveMessageTemplates,
+  installLicenseWriteGuard,
+  loadRuntimeLicense,
+  modulesForLicense,
   scheduledReportsJob,
 } from '@nexus/engine';
 import { Queue } from 'bullmq';
@@ -44,7 +47,6 @@ import { SmtpMailer } from './mail/mailer.js';
 import { createMessaging } from './messaging/create.js';
 import { MetaService } from './meta/service.js';
 import { MetadataStore, ValkeyMetadataCache } from './metadata/store.js';
-import { loadModules } from './modules/registry.js';
 import { NumberSeriesAdmin } from './numbering/number-series-admin.js';
 import { PrintService } from './print/service.js';
 import { RbacAdminService } from './rbac/admin-service.js';
@@ -81,9 +83,31 @@ valkey.on('error', (err) => logger.warn({ err }, 'Valkey connection error'));
 const counters = new ValkeyCounterStore(valkey);
 const auth = await AuthService.create({ db: database.db, counters, config: config.auth });
 const permissionCache = await ValkeyPermissionCache.create(valkey, logger);
-// Modules + features the license selects (dev provider: all features until P3-05), resolved
-// once: dependency order, modes, the permission catalog (P2-03).
-const modules = loadModules();
+// The license (P3-05): the agent's signed files in LICENSE_STATE_DIR. Invalid → refuse to start;
+// without a license outside production → dev mode (everything on).
+const license = await loadRuntimeLicense({
+  db: database.db,
+  stateDir: config.license.stateDir,
+  domain: config.license.domain,
+  production: config.nodeEnv === 'production',
+});
+const licenseStatus = license.status();
+if (licenseStatus.state === 'invalid') {
+  logger.fatal({ license: licenseStatus }, 'No valid license — refusing to start');
+  process.exit(1);
+}
+logger.info({ license: licenseStatus }, `License: ${licenseStatus.mode} / ${licenseStatus.state}`);
+installLicenseWriteGuard(license);
+// Re-read the agent's files every minute (renewals, heartbeats); state changes are logged.
+license.onChange((s) => logger.warn({ license: s }, `License state is now ${s.state}`));
+setInterval(
+  () =>
+    void license.refresh().catch((err: unknown) => logger.error({ err }, 'License refresh failed')),
+  60_000,
+).unref();
+// Modules + features the license selects, resolved once: dependency order, modes, the
+// permission catalog (P2-03). A new license with other modules takes effect on restart.
+const modules = modulesForLicense(license);
 for (const warning of modules.warnings) logger.warn({ warning }, 'License/module warning');
 const catalog = createCatalog();
 const permissions = new PermissionService({ db: database.db, catalog, cache: permissionCache });
@@ -165,6 +189,7 @@ const reportService = new ReportService(entityService);
 const app = createApp({
   logger,
   readiness,
+  license,
   auth: {
     service: auth,
     counters,
@@ -179,7 +204,9 @@ const app = createApp({
       undefined,
       messaging.notifications.changeDecisionNotifier(),
     ),
-    users: new UserAdminService(database.db, permissions),
+    users: new UserAdminService(database.db, permissions, undefined, () =>
+      license.limit('namedUsers'),
+    ),
     audit: new AuditQueries(database.db),
     jobs: new JobsAdmin(
       database.db,

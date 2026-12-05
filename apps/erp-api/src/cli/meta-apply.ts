@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createDb, tenants } from '@nexus/db';
 
 import { applyPackage } from '../metadata/apply.js';
-import { loadModules } from '../modules/registry.js';
+import { cliModules } from './license.js';
 
 const connectionString = process.env['MIGRATION_DATABASE_URL'];
 const file = process.argv[2];
@@ -20,7 +20,7 @@ try {
   const [tenant] = await owner.db.select({ id: tenants.id }).from(tenants).limit(1);
   if (!tenant) throw new Error('No tenant: run db:seed first');
   const result = await applyPackage(
-    { ownerDb: owner.db, modules: loadModules() },
+    { ownerDb: owner.db, modules: await cliModules() },
     { tenantId: tenant.id, overlay, installedBy: 'cli' },
   );
   process.stdout.write(

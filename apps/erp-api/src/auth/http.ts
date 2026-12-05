@@ -199,6 +199,16 @@ export interface AuthRouteDeps {
   passwordReset: PasswordResetService;
   /** Sends the reset code (through the client's e-mail provider, P1-10); rejects on failure. */
   sendResetMail: (mail: ResetMail) => Promise<void>;
+  /** The installation's license (P3-05): its state goes into /auth/me. */
+  license?: {
+    status(): {
+      mode: 'dev' | 'licensed';
+      state: 'active' | 'grace' | 'readonly' | 'invalid';
+      reasons: string[];
+      expiresAt: string | null;
+      graceUntil: string | null;
+    };
+  };
 }
 
 export function authRoutes({
@@ -207,6 +217,7 @@ export function authRoutes({
   mfa,
   passwordReset,
   sendResetMail,
+  license,
 }: AuthRouteDeps): Router {
   const router = Router();
   const secure = () => auth.config.cookieSecure;
@@ -253,7 +264,13 @@ export function authRoutes({
   router.get('/auth/me', async (req, res) => {
     const [me, access] = await Promise.all([auth.me(req.auth!), req.ctx.access()]);
     // Effective permission keys in the request's company (X-Company-Id or default), P1-04.
-    res.json(MeResponseSchema.parse({ ...me, permissions: access ? permissionKeys(access) : [] }));
+    res.json(
+      MeResponseSchema.parse({
+        ...me,
+        permissions: access ? permissionKeys(access) : [],
+        ...(license ? { license: license.status() } : {}),
+      }),
+    );
   });
 
   // ------------------------------------------------------- view as (P1-04c)

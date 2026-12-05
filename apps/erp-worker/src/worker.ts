@@ -50,6 +50,8 @@ export interface StartWorkerOptions {
   relayIntervalMs?: number;
   /** Override the event job options (tests: short backoff). */
   eventJobOptions?: JobsOptions;
+  /** License check before every job (P3-05): no valid license → the job fails and retries later. */
+  license?: { assertActive(mode: 'read' | 'write'): void };
 }
 
 export interface RunningWorker {
@@ -86,6 +88,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
   const eventsWorker = new Worker<EventJobData>(
     QUEUES.events,
     async (job) => {
+      options.license?.assertActive('read');
       const subscription = registry.handler(job.data.handlerKey);
       if (!subscription) {
         throw new UnrecoverableError(`No handler "${job.data.handlerKey}" in this worker`);
@@ -109,6 +112,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
   const systemWorker = new Worker<SystemJobData>(
     QUEUES.system,
     async (job) => {
+      options.license?.assertActive('read');
       const scheduled = catalog.get(job.data.jobKey);
       if (!scheduled) throw new UnrecoverableError(`Unknown job "${job.data.jobKey}"`);
       const run = await executeJob({ db, tenantId }, scheduled, job.data.trigger, {

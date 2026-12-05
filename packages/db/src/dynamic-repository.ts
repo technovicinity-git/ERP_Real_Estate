@@ -11,6 +11,7 @@ import { newId } from './ids.js';
 import { auditDiff, type CfValidator, checkCf, mergeCf, type RepoContext } from './repository.js';
 import { auditLog } from './schema/core.js';
 import { type ScopeColumns, scopeToSql } from './scope.js';
+import { assertWriteAllowed } from './write-guard.js';
 
 const IDENT = /^[a-z][a-z0-9_]{0,62}$/;
 
@@ -306,6 +307,7 @@ export function dynamicRepository(config: DynamicTableConfig): DynamicRepository
     },
 
     async insert(ctx, values, options = {}) {
+      assertWriteAllowed(config.entity, 'insert');
       checkColumns(values);
       if (config.companyScoped && !ctx.companyId) {
         throw new AppError('BAD_REQUEST', `Choose a company to create ${config.entity}`);
@@ -342,6 +344,7 @@ export function dynamicRepository(config: DynamicTableConfig): DynamicRepository
     },
 
     async update(ctx, id, expectedVersion, changes) {
+      assertWriteAllowed(config.entity, 'update');
       checkColumns(changes);
       const current = await lockRow(ctx, id, false);
       checkVersion(current, expectedVersion);
@@ -362,6 +365,7 @@ export function dynamicRepository(config: DynamicTableConfig): DynamicRepository
     },
 
     async softDelete(ctx, id, expectedVersion) {
+      assertWriteAllowed(config.entity, 'delete');
       const current = await lockRow(ctx, id, false);
       checkVersion(current, expectedVersion);
       const [updated] = await run(
@@ -373,6 +377,7 @@ export function dynamicRepository(config: DynamicTableConfig): DynamicRepository
     },
 
     async restore(ctx, id, expectedVersion) {
+      assertWriteAllowed(config.entity, 'restore');
       const current = await lockRow(ctx, id, true);
       if (current['deleted_at'] === null)
         throw new AppError('INVALID_STATE', 'This record is not deleted');

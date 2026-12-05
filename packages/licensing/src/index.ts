@@ -1,5 +1,7 @@
 // @nexus/licensing — License verify, fingerprint, heartbeat, guards (docs/05 §10).
-// P3-03/P3-04: compact JWS (EdDSA) and the license / activation / heartbeat contracts.
-// The runtime license service and guards follow in P3-05.
+export * from './fingerprint.js';
 export * from './jws.js';
 export * from './license.js';
+export * from './package.js';
+export * from './runtime.js';
+export * from './state.js';

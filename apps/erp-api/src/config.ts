@@ -63,6 +63,10 @@ const EnvSchema = z.object({
   AUTH_MFA_ISSUER: z.string().min(1).max(64).default('Nexus ERP'),
   /** Uploaded files (P1-08): the local storage folder (the `files` volume in production). */
   FILES_DIR: z.string().min(1).default('./data/files'),
+  /** The agent's state folder (P3-05): license.jws, heartbeat.jws, install-id. Shared with the agent. */
+  LICENSE_STATE_DIR: z.string().min(1).default('./data/license'),
+  /** Primary domain of this instance (license fingerprint factor, 05 §3.2). */
+  PRIMARY_DOMAIN: z.string().min(1).default('localhost'),
   /** Largest upload, in megabytes. */
   FILES_MAX_MB: z.coerce.number().int().min(1).max(1024).default(25),
   /** Refuse uploads when no antivirus scanner answers (default: store them as unscanned). */
@@ -121,6 +125,7 @@ export interface Config {
   auth: AuthConfig;
   mail: MailConfig;
   files: FilesConfig;
+  license: { stateDir: string; domain: string };
 }
 
 /**
@@ -162,6 +167,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       mfaIssuer: e.AUTH_MFA_ISSUER,
       viewAsMinutes: e.AUTH_VIEW_AS_MIN,
     },
+    license: { stateDir: e.LICENSE_STATE_DIR, domain: e.PRIMARY_DOMAIN },
     files: {
       dir: e.FILES_DIR,
       maxBytes: e.FILES_MAX_MB * 1024 * 1024,

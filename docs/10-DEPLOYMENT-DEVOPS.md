@@ -59,6 +59,9 @@ nexus uninstall (keeps data unless --purge with confirmation)
 ```
 Install steps: check OS/resources → install Docker if missing → activate license (online) → login to private registry with instance token → write compose + `.env` (generated secrets) → pull images (verify cosign signatures) → start postgres/redis → run migrations → create super admin (prints one-time password) → download & apply latest config package → start all → health check → print URL.
 
+## 4.1 License and agent (P3-05 / P3-06)
+erp-api, erp-worker and the agent share the license state folder `LICENSE_STATE_DIR` (a volume in production; locally use an absolute path if you run them from different folders) and `PRIMARY_DOMAIN`. Production verifies licenses only with the keys built into the release; development can use `LICENSE_PUBLIC_KEYS_FILE`. Without a license file outside production the runtime runs in dev mode. Agent (`apps/agent`, its own container): `CONTROL_PLANE_URL`, `DATABASE_URL` (usage counts), `MIGRATION_DATABASE_URL` (package installs), `ERP_TENANT_CODE`; commands `pnpm --filter @nexus/agent activate -- <KEY>`, `heartbeat`, `start` (= `run`). The installer bind-mounts the host's `/etc/machine-id` into api and agent (`MACHINE_ID_FILE`).
+
 ## 5. Updates
 Agent checks control plane daily (or on admin click / push):
 1. New release allowed for this instance's channel and license valid.

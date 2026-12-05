@@ -10,9 +10,11 @@ import {
   effectiveMessageTemplates,
   fileLoader,
   importFileLoader,
-  loadModules,
+  installLicenseWriteGuard,
+  loadRuntimeLicense,
   MessagingService,
   MetadataStore,
+  modulesForLicense,
   NotificationService,
 } from '@nexus/engine';
 import { sql } from 'drizzle-orm';
@@ -74,7 +76,25 @@ const emailFallback = new SmtpAdapter(
 
 // Automations (P2-13): the effective metadata (licensed modules + the installed package), the
 // actions (messages through the client's providers, notifications), the engine.
-const modules = loadModules();
+// The license (P3-05): invalid → don't start; read-only → business writes refused at the
+// repository; every job checks it first.
+const license = await loadRuntimeLicense({
+  db: database.db,
+  stateDir: config.license.stateDir,
+  domain: config.license.domain,
+  production: config.nodeEnv === 'production',
+});
+if (license.status().state === 'invalid') {
+  logger.fatal({ license: license.status() }, 'No valid license — refusing to start');
+  process.exit(1);
+}
+installLicenseWriteGuard(license);
+setInterval(
+  () =>
+    void license.refresh().catch((err: unknown) => logger.error({ err }, 'License refresh failed')),
+  60_000,
+).unref();
+const modules = modulesForLicense(license);
 const messaging = new MessagingService({
   db: database.db,
   templates: modules.catalog().messageTemplates,
@@ -105,6 +125,7 @@ const numbering = new NumberingService({
 });
 
 const worker = await startWorker({
+  license,
   db: database.db,
   tenantId,
   connection,

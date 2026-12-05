@@ -69,6 +69,11 @@ Opened per instance. Works on a **draft overlay**; nothing reaches the client un
 15. **Settings** — module settings values (late fee policy, fiscal year, base currency...).
 16. **Diff & Publish** — diff vs last published package; validation report (errors block, warnings allowed); publish notes; schedule publish time.
 
+**Built (P3-07 / P3-08)** — `apps/control-api/src/studio`, console `/instances/:id/studio`:
+- **Draft** per instance (`config_drafts`): the whole overlay (each publish replaces the previous package), saved with an optimistic lock. The **selection** is the instance's live license, else the client's active subscription (Studio can't customize what wasn't bought).
+- **Validation** with the runtime's own `mergeMetadata` against `resolveModules(release manifests, selection).baseMetadata()` (one release for now: `CATALOG_RUNTIME_VERSION`; P3-14's release registry will keep a snapshot per runtime version). Errors carry the operation index; the context returns base and effective entities.
+- **Studio UI**: Entities (base + custom, search) → field editor: base fields (rename EN/BN, required, hide/show — `patchField`/`hideField`, one operation per field), custom fields (`addField` with storage `cf`: text, long text, whole/decimal number, money, date, yes/no, choice list with options, link to a record, e-mail, phone; edit, remove), **New custom entity** wizard (`x.<name>` / `x_<name>`, labels EN/BN, title field, scope). Modules & features tab shows the selection; Templates & copy (see §3.4). Every change saves the draft and shows the issues; EN/BN, keyboard, responsive.
+
 ### 3.2 Validation (server-side, in control-api)
 Studio uses the **same `packages/core-metadata`** validator as the runtime, against the base metadata of the instance's **runtime version** (control-api stores base metadata snapshot for each release). Guarantees a package that publishes will load.
 
@@ -182,6 +187,8 @@ draft overlay ──validate──► build JSON {meta, overlay, requiresRuntime
 Runtime verifies: signature valid, `instanceId` matches its license, `version` > installed, runtime satisfies `requiresRuntime`. Applies in a transaction; on failure rolls back and reports status to control plane.
 
 Rollback = publish a previous package content as a new version.
+
+**Built (P3-12 / P3-13)**: `POST /cp/v1/studio/:instanceId/publish {notes}` validates, builds and signs the package (`config_packages`: version, overlay, hash, token, kid, status `published → applied | failed` from the agent's report), `GET …/diff` (operation-level: added/removed vs the last package), `GET …/packages`, `POST …/packages/:version/rollback` (publishes that version's overlay as a new version). Starter templates (`starter_templates`: save a draft as a template, add a template's operations to a draft) and copy from another instance (its draft or last published package) — §3.4. The runtime side: 05 §4.2/§5 (agent install, verification, status). A custom field published in Studio appears in the runtime's effective metadata after the agent's next poll (tested end to end).
 
 ## 5. Release management
 - CI builds Docker images per release, pushes to **private registry** (requires instance token issued with license).

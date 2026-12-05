@@ -427,6 +427,26 @@ export class LicenseService {
 
   // ---------------------------------------------------------------- agent side
 
+  /** The bound agent key of a live, activated license of this instance (agent request auth). */
+  async agentKeyFor(instanceId: string, lid: string): Promise<string | null> {
+    if (!lid) return null;
+    const [row] = await this.db
+      .select({
+        key: licenses.agentPublicKey,
+        status: licenses.status,
+        instanceId: licenses.instanceId,
+      })
+      .from(licenses)
+      .where(eq(licenses.lid, lid));
+    if (!row?.key || row.instanceId !== instanceId || row.status === 'revoked') return null;
+    return row.key;
+  }
+
+  /** The service's clock (agent request freshness). */
+  clock(): Date {
+    return this.now();
+  }
+
   /**
    * Activation (05 §4): the key finds a live license; a first activation (or one the vendor
    * allowed) binds installId, fingerprint and the agent key into a re-signed license. Another

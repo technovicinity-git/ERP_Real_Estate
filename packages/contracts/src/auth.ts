@@ -56,6 +56,16 @@ export const MeCompanySchema = z.object({
 });
 export type MeCompany = z.infer<typeof MeCompanySchema>;
 
+/** License state of the installation (05 §3.3), shown as a banner when not active. */
+export const LicenseStatusSchema = z.object({
+  mode: z.enum(['dev', 'licensed']),
+  state: z.enum(['active', 'grace', 'readonly', 'invalid']),
+  reasons: z.array(z.string()),
+  expiresAt: z.string().nullable(),
+  graceUntil: z.string().nullable(),
+});
+export type LicenseStatusView = z.infer<typeof LicenseStatusSchema>;
+
 export const MeResponseSchema = z.object({
   user: AuthUserSchema,
   isSuperAdmin: z.boolean(),
@@ -75,6 +85,8 @@ export const MeResponseSchema = z.object({
   }),
   /** Set while an administrator views as this user (read-only, 09 §2.6 #8). */
   viewAs: ViewAsStateSchema.nullable().optional(),
+  /** The installation's license state (P3-05); absent where no license service runs (tests). */
+  license: LicenseStatusSchema.optional(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 

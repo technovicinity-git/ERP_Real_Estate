@@ -11,9 +11,13 @@ import type {
 import {
   defineModule,
   featureTree,
+  mergeMetadata,
+  OverlayPackageSchema,
   removalImpact,
+  resolveModules,
   selectionFrom,
   selectionPrice,
+  selectionToEnabled,
 } from '@nexus/core-metadata';
 import type { Route } from '@playwright/test';
 
@@ -43,6 +47,31 @@ export const MANIFESTS = [
       { key: 'hr.employee.read', label: t('Employees', 'কর্মী') },
       { key: 'hr.pf.read', label: t('PF', 'পিএফ') },
     ],
+    metadata: {
+      entities: [
+        {
+          key: 'hr_payroll.employee',
+          module: 'hr_payroll',
+          table: 'hr_employees',
+          label: t('Employee', 'কর্মী'),
+          labelPlural: t('Employees', 'কর্মীবৃন্দ'),
+          scope: 'company',
+          kind: 'master',
+          titleField: 'full_name',
+          permissionsKey: 'hr.employee',
+          fields: [
+            {
+              key: 'full_name',
+              type: 'text',
+              storage: 'column',
+              required: true,
+              label: t('Name', 'নাম'),
+            },
+            { key: 'phone', type: 'phone', storage: 'column', label: t('Phone', 'ফোন') },
+          ],
+        },
+      ],
+    },
     features: [
       { key: 'hr_payroll.attendance', label: t('Attendance', 'হাজিরা') },
       { key: 'hr_payroll.payroll', label: t('Payroll', 'বেতন'), pricing: { monthly: 1500 } },
@@ -90,6 +119,17 @@ export class MockConsole {
   subscriptions: Subscription[] = [];
   licenses: LicenseRecord[] = [];
   readonly bodies: Record<string, unknown[]> = {};
+  /** Studio draft and published packages (P3-08/P3-12). */
+  draft: { operations: Record<string, unknown>[]; version: number } = {
+    operations: [],
+    version: 0,
+  };
+  packages: {
+    id: string;
+    version: number;
+    operations: Record<string, unknown>[];
+    notes: string | null;
+  }[] = [];
 
   catalog(): CatalogResponse {
     return {
@@ -169,6 +209,65 @@ export class MockConsole {
       version: 1,
       createdAt: NOW,
       updatedAt: NOW,
+    };
+  }
+
+  private packageView(p: {
+    id: string;
+    version: number;
+    operations: unknown[];
+    notes: string | null;
+  }) {
+    return {
+      id: p.id,
+      version: p.version,
+      hash: `sha256:${'0'.repeat(64)}`,
+      kid: 'package-20261205-a1b2c3',
+      requiresRuntime: '>=1.0.0 <2.0.0',
+      notes: p.notes,
+      status: 'published',
+      rollbackOf: null,
+      operations: p.operations.length,
+      report: null,
+      publishedAt: NOW,
+      appliedAt: null,
+    };
+  }
+
+  studioContext() {
+    const selection = this.subscriptions.find((s) => s.status === 'active')!.selection;
+    const modules = resolveModules(MANIFESTS, selectionToEnabled(selection));
+    const base = modules.baseMetadata();
+    // Like the server: parse the overlay (applies defaults), then merge.
+    const overlay = OverlayPackageSchema.parse({
+      packageVersion: this.packages.length + 1,
+      requiresRuntime: '>=1.0.0 <2.0.0',
+      operations: this.draft.operations,
+    });
+    const merged = mergeMetadata(base, overlay, { modules });
+    const last = this.packages.at(-1);
+    return {
+      instance: this.instances[0],
+      client: this.clients[0],
+      runtimeVersion: '1.0.0',
+      requiresRuntime: '>=1.0.0 <2.0.0',
+      selectionSource: 'subscription',
+      selection,
+      baseEntities: base.entities,
+      effectiveEntities: merged.metadata.entities,
+      draft: {
+        operations: this.draft.operations,
+        version: this.draft.version,
+        updatedAt: this.draft.version ? NOW : null,
+      },
+      issues: [...merged.errors, ...merged.warnings].map((i) => ({
+        level: i.level,
+        ...(i.op !== undefined ? { op: i.op } : {}),
+        path: i.path,
+        code: i.code,
+        message: i.message,
+      })),
+      published: last ? this.packageView(last) : null,
     };
   }
 
@@ -270,6 +369,50 @@ export class MockConsole {
       return this.json(route, 200, { license: this.licenses[0] });
     }
     if (key === 'GET /alerts') return this.json(route, 200, { data: [] });
+    if (key === 'GET /studio/templates') return this.json(route, 200, { data: [] });
+    if (key === `GET /studio/${INSTANCE_ID}`) return this.json(route, 200, this.studioContext());
+    if (key === `PUT /studio/${INSTANCE_ID}/draft`) {
+      if (body['version'] !== this.draft.version) {
+        return this.json(route, 409, {
+          error: { code: 'VERSION_CONFLICT', message: 'stale', requestId: 'req_e2e' },
+        });
+      }
+      this.draft = {
+        operations: body['operations'] as Record<string, unknown>[],
+        version: this.draft.version + 1,
+      };
+      return this.json(route, 200, this.studioContext());
+    }
+    if (key === `GET /studio/${INSTANCE_ID}/diff`) {
+      const before = (this.packages.at(-1)?.operations ?? []).map((o) => JSON.stringify(o));
+      const lines = this.draft.operations
+        .filter((o) => !before.includes(JSON.stringify(o)))
+        .map((o) => ({
+          kind: 'added',
+          op: String(o['op']),
+          target: `${String(o['entity'] && typeof o['entity'] === 'object' ? (o['entity'] as { key: string }).key : o['entity'])}${o['field'] && typeof o['field'] === 'object' ? `.${(o['field'] as { key: string }).key}` : ''}`,
+        }));
+      return this.json(route, 200, {
+        publishedVersion: this.packages.at(-1)?.version ?? null,
+        added: lines.length,
+        removed: 0,
+        lines,
+      });
+    }
+    if (key === `GET /studio/${INSTANCE_ID}/packages`)
+      return this.json(route, 200, {
+        data: [...this.packages].reverse().map((p) => this.packageView(p)),
+      });
+    if (key === `POST /studio/${INSTANCE_ID}/publish`) {
+      const pkg = {
+        id: `0190f5a2-0000-7000-8000-00000000099${this.packages.length + 1}`,
+        version: this.packages.length + 1,
+        operations: this.draft.operations,
+        notes: (body['notes'] as string | undefined) ?? null,
+      };
+      this.packages.push(pkg);
+      return this.json(route, 201, { package: this.packageView(pkg) });
+    }
     return null;
   }
 }

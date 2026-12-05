@@ -66,7 +66,8 @@ export function createApp(deps: ControlAppDeps): Express {
   deps.registerRoutes?.(api);
   app.use(API_BASE, api);
   // License server for installers and agents (05 §4): /v1/activate, /v1/heartbeat.
-  if (deps.services) app.use('/v1', agentRoutes(deps.services.licenses, deps.counters));
+  if (deps.services)
+    app.use('/v1', agentRoutes(deps.services.licenses, deps.counters, deps.services.studio));
 
   app.use(notFound());
   app.use(errorHandler());

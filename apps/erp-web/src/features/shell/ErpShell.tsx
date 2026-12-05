@@ -17,6 +17,7 @@ import { BrandLink } from './BrandLink';
 import { CommandPalette } from './CommandPalette';
 import { CompanySwitcher } from './CompanySwitcher';
 import { LanguageToggle } from './LanguageToggle';
+import { LicenseBanner } from './LicenseBanner';
 import { NavToggle } from './NavToggle';
 import { NotificationsBell } from './NotificationsBell';
 import { OfflineNotice } from './OfflineNotice';
@@ -116,6 +117,7 @@ export function ErpShell({ children }: { children: ReactNode }) {
       }
     >
       <ViewAsBanner />
+      <LicenseBanner />
       <OfflineNotice />
       <Fragment key={companyId ?? 'default'}>{children}</Fragment>
       <CommandPalette />

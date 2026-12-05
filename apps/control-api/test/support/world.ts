@@ -24,6 +24,7 @@ import { type ControlDbHandle, createControlDb, migrateControlDb } from '../../s
 import { vendorUsers } from '../../src/db/schema.js';
 import { LicenseService } from '../../src/licensing/service.js';
 import { generateSigningKey, LocalFileKeyProvider, Signer } from '../../src/signing/keyring.js';
+import { StudioService } from '../../src/studio/service.js';
 
 export const AUTH: ControlAuthConfig = {
   idleTimeoutMinutes: 30,
@@ -91,7 +92,8 @@ export async function buildApp(
   const clients = new ClientService(world.app.db, now);
   const catalog = new CatalogService(world.app.db, clients, undefined, now);
   const licenses = new LicenseService(world.app.db, signer, clients, catalog, now);
-  const services = { clients, catalog, licenses, signer };
+  const studio = new StudioService(world.app.db, clients, catalog, signer, now);
+  const services = { clients, catalog, licenses, signer, studio };
   const app = createApp({
     logger,
     readiness: new Readiness(),

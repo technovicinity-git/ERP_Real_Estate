@@ -30,6 +30,7 @@ import { newId } from './ids.js';
 import { auditLog } from './schema/core.js';
 import { type ScopeColumns, scopeToSql } from './scope.js';
 import type { Transaction } from './tenant.js';
+import { assertWriteAllowed } from './write-guard.js';
 
 // ------------------------------------------------------------------ types
 
@@ -434,6 +435,7 @@ export function defineRepository<T extends StandardTable>(
     },
 
     async insert(ctx, values, options = {}) {
+      assertWriteAllowed(entity, 'insert');
       const input = values as Record<string, unknown>;
       rejectSystemFields(input);
       if (companyColumn && !ctx.companyId) {
@@ -474,6 +476,7 @@ export function defineRepository<T extends StandardTable>(
     },
 
     async update(ctx, id, expectedVersion, changes) {
+      assertWriteAllowed(entity, 'update');
       const input = changes as Record<string, unknown>;
       rejectSystemFields(input);
       const current = await lockRow(ctx, id, false);
@@ -504,6 +507,7 @@ export function defineRepository<T extends StandardTable>(
     },
 
     async softDelete(ctx, id, expectedVersion) {
+      assertWriteAllowed(entity, 'delete');
       const current = await lockRow(ctx, id, false);
       checkVersion(current, expectedVersion);
       const updated = await writeRow(ctx, id, expectedVersion, { deletedAt: new Date() });
@@ -519,6 +523,7 @@ export function defineRepository<T extends StandardTable>(
     },
 
     async restore(ctx, id, expectedVersion) {
+      assertWriteAllowed(entity, 'restore');
       const current = await lockRow(ctx, id, true);
       if (current['deletedAt'] === null) {
         throw new AppError('INVALID_STATE', 'This record is not deleted');

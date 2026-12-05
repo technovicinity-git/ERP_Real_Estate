@@ -30,6 +30,7 @@
     "@nexus/db": "workspace:*",
     "@nexus/engine": "workspace:*",
     "@nexus/i18n": "workspace:*",
+    "@nexus/licensing": "workspace:*",
     "@nexus/module-accounting": "workspace:*",
     "@nexus/module-core-admin": "workspace:*",
     "@nexus/module-crm": "workspace:*",

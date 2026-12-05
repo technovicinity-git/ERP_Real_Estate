@@ -22,6 +22,13 @@
       "when": 1796444644074,
       "tag": "0002_clients_licensing",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796449014046,
+      "tag": "0003_studio_packages",
+      "breakpoints": true
     }
   ]
 }

@@ -18,3 +18,6 @@ export const CATALOG_MANIFESTS: readonly ModuleManifest[] = [
   crm,
   hrPayroll,
 ];
+
+/** The runtime version these manifests ship with (packages require `>=` it). Matches @nexus/engine RUNTIME_VERSION of the same release. */
+export const CATALOG_RUNTIME_VERSION = '1.0.0';

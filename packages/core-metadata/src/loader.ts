@@ -437,13 +437,15 @@ export function resolveModules(
         ...f,
         layout: {
           ...f.layout,
-          tabs: f.layout.tabs.map((tab) => ({
-            ...tab,
-            sections: tab.sections.map((s) => ({
-              ...s,
-              items: s.items.filter(pruneItem(f.entity)),
-            })),
-          })),
+          // Sections whose every item belonged to a deselected feature go, then empty tabs.
+          tabs: f.layout.tabs
+            .map((tab) => ({
+              ...tab,
+              sections: tab.sections
+                .map((s) => ({ ...s, items: s.items.filter(pruneItem(f.entity)) }))
+                .filter((s) => s.items.length > 0),
+            }))
+            .filter((tab) => tab.sections.length > 0),
         },
       }));
     const views = md

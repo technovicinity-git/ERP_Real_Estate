@@ -341,3 +341,63 @@ export const licenseAlerts = pgTable(
   },
   (t) => [index('license_alerts_open_idx').on(t.resolvedAt, t.createdAt)],
 );
+
+// ------------------------------------------------------------------ P3-07 / P3-12 Studio
+
+/** The working overlay of an instance (04 §3): nothing reaches the client until published. */
+export const configDrafts = pgTable('config_drafts', {
+  instanceId: uuid('instance_id')
+    .primaryKey()
+    .references(() => instances.id),
+  /** Overlay operations (03 §13), in order. */
+  operations: jsonb('operations').$type<unknown[]>().notNull().default([]),
+  updatedAt: tz('updated_at').notNull().defaultNow(),
+  updatedBy: uuid('updated_by'),
+  version: integer('version').notNull().default(1),
+});
+
+/** Published, signed packages (04 §4); rollback republishes an old one as a new version. */
+export const configPackages = pgTable(
+  'config_packages',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    instanceId: uuid('instance_id')
+      .notNull()
+      .references(() => instances.id),
+    version: integer('version').notNull(),
+    overlay: jsonb('overlay').$type<Record<string, unknown>>().notNull(),
+    hash: text('hash').notNull(),
+    /** The signed package (compact JWS, package key). */
+    token: text('token').notNull(),
+    kid: text('kid').notNull(),
+    requiresRuntime: text('requires_runtime').notNull(),
+    notes: text('notes'),
+    /** published | applied | failed */
+    status: text('status').notNull().default('published'),
+    /** Set when this version is a rollback to an older one. */
+    rollbackOf: integer('rollback_of'),
+    report: jsonb('report').$type<Record<string, unknown>>(),
+    publishedBy: uuid('published_by'),
+    publishedAt: tz('published_at').notNull(),
+    appliedAt: tz('applied_at'),
+  },
+  (t) => [uniqueIndex('config_packages_version_key').on(t.instanceId, t.version)],
+);
+
+/** Reusable starting configurations (04 §1, §3.4): overlay operations merged into a draft. */
+export const starterTemplates = pgTable(
+  'starter_templates',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    description: text('description'),
+    operations: jsonb('operations').$type<unknown[]>().notNull(),
+    ...audited(),
+  },
+  (t) => [
+    uniqueIndex('starter_templates_key')
+      .on(t.key)
+      .where(sql`${t.deletedAt} is null`),
+  ],
+);

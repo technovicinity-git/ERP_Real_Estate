@@ -86,10 +86,9 @@ export class MockApi {
     const path = new URL(request.url()).pathname.replace(/^\/cp\/v1/, '');
     const key = `${request.method()} ${path}`;
     this.calls.push(key);
-    const body =
-      request.method() === 'POST'
-        ? ((request.postDataJSON() as Record<string, unknown> | null) ?? {})
-        : {};
+    const body = ['POST', 'PUT', 'PATCH'].includes(request.method())
+      ? ((request.postDataJSON() as Record<string, unknown> | null) ?? {})
+      : {};
     if (request.method() === 'POST') (this.bodies[key] ??= []).push(body);
     const hasSession = (request.headers()['cookie'] ?? '').includes('cp_session=');
 

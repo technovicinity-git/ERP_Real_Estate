@@ -34,6 +34,7 @@ import {
   Textarea,
   toast,
 } from '@nexus/ui';
+import Link from 'next/link';
 import { useId, useState } from 'react';
 
 import { useVendorPermissions } from '../auth/hooks';
@@ -69,6 +70,11 @@ export function InstancePage({ id }: { id: string }) {
                 />
               }
               title={data.data.instance.name}
+              primaryAction={
+                <Button asChild>
+                  <Link href={`/instances/${id}/studio`}>{t('cp.studio.open')}</Link>
+                </Button>
+              }
               status={<StatusPill status={data.data.instance.status} />}
               meta={
                 <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">

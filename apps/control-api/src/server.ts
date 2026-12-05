@@ -11,6 +11,7 @@ import { loadConfig } from './config.js';
 import { createControlDb } from './db/client.js';
 import { LicenseService } from './licensing/service.js';
 import { LocalFileKeyProvider, Signer } from './signing/keyring.js';
+import { StudioService } from './studio/service.js';
 
 const config = loadConfig();
 const logger = createLogger({
@@ -33,6 +34,7 @@ const signer = new Signer(new LocalFileKeyProvider(config.signingDir));
 const clients = new ClientService(database.db);
 const catalog = new CatalogService(database.db, clients);
 const licenses = new LicenseService(database.db, signer, clients, catalog);
+const studio = new StudioService(database.db, clients, catalog, signer);
 const app = createApp({
   logger,
   readiness,
@@ -40,7 +42,7 @@ const app = createApp({
   counters,
   trustProxy: config.trustProxy,
   ipAllowlist: config.ipAllowlist,
-  services: { clients, catalog, licenses, signer },
+  services: { clients, catalog, licenses, signer, studio },
 });
 
 const server = app.listen(config.port, () => {

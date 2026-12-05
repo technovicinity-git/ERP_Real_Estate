@@ -13,3 +13,4 @@ export * from './schema/index.js';
 export * from './scope.js';
 export * from './seed.js';
 export * from './tenant.js';
+export * from './write-guard.js';

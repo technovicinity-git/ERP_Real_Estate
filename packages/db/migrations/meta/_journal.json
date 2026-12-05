@@ -134,6 +134,13 @@
       "when": 1796440440141,
       "tag": "0018_ddl_log_lockdown",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796448457686,
+      "tag": "0019_license_clock",
+      "breakpoints": true
     }
   ]
 }

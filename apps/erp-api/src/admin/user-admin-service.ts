@@ -54,7 +54,24 @@ export class UserAdminService {
     private readonly db: Database,
     private readonly permissions: PermissionService,
     private readonly now: () => Date = () => new Date(),
+    /** Licensed named users (05 §3.3); unlimited when absent (dev mode, tests). */
+    private readonly userLimit: () => number = () => Number.POSITIVE_INFINITY,
   ) {}
+
+  /** Blocks one more active user beyond the license (402 LIMIT_REACHED). */
+  private async assertUserLimit(tx: Transaction): Promise<void> {
+    const limit = this.userLimit();
+    if (!Number.isFinite(limit)) return;
+    const [row] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(users)
+      .where(and(eq(users.status, 'active'), isNull(users.deletedAt)));
+    if ((row?.n ?? 0) >= limit) {
+      throw new AppError('LIMIT_REACHED', `The license allows ${limit} active users`, {
+        details: [{ path: 'status', code: 'named_users', message: String(limit) }],
+      });
+    }
+  }
 
   private async write<T>(
     actor: AdminActor,
@@ -117,6 +134,7 @@ export class UserAdminService {
     assertPasswordPolicy(input.password, 'password');
     const passwordHash = await hashPassword(input.password);
     return this.write(actor, 'create', null, async (tx) => {
+      await this.assertUserLimit(tx);
       const known = await tx
         .select({ id: companies.id })
         .from(companies)
@@ -184,6 +202,7 @@ export class UserAdminService {
       if (patch.status === 'inactive' && before.status === 'active') {
         await this.assertNotLastSuperAdmin(tx, userId);
       }
+      if (patch.status === 'active' && before.status !== 'active') await this.assertUserLimit(tx);
       await tx
         .update(users)
         .set({

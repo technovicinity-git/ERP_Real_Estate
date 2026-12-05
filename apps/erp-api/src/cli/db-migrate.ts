@@ -2,7 +2,8 @@
 // module the license enables (or enabled before, so its tables stay current) (P2-03).
 import { runMigrations } from '@nexus/db';
 
-import { loadModules, migrationModules } from '../modules/registry.js';
+import { migrationModules } from '../modules/registry.js';
+import { cliModules } from './license.js';
 
 const connectionString = process.env['MIGRATION_DATABASE_URL'];
 if (!connectionString) {
@@ -13,7 +14,7 @@ if (!connectionString) {
 try {
   const applied = await runMigrations({
     connectionString,
-    modules: migrationModules(loadModules()),
+    modules: migrationModules(await cliModules()),
   });
   process.stdout.write(`Migrations up to date: ${applied.join(', ')}\n`);
 } catch (error) {

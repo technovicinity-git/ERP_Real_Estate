@@ -17,6 +17,7 @@ import {
   users,
 } from '@nexus/db';
 import { ActionRunner, effectiveMessageTemplates } from '@nexus/engine';
+import type { RuntimeLicense } from '@nexus/licensing';
 import type { Express, Router } from 'express';
 import request, { type Response } from 'supertest';
 
@@ -179,6 +180,8 @@ export async function buildAuthApp(
     /** Workflow service hooks and transition effects (P2-12/13). */
     workflowHooks?: WorkflowHookRegistry;
     effects?: EffectRunner;
+    /** The runtime license service (P3-05): API guard, user limit, /auth/me state. */
+    runtimeLicense?: RuntimeLicense;
     /** File storage of imports (P2-17). */
     storage?: StorageDriver;
   } = {},
@@ -272,6 +275,7 @@ export async function buildAuthApp(
   });
   const reportService = new ReportService(entities);
   const app = createApp({
+    ...(options.runtimeLicense ? { license: options.runtimeLicense } : {}),
     logger,
     readiness: new Readiness(),
     modules,
@@ -299,7 +303,12 @@ export async function buildAuthApp(
         () => world.clock.now,
         messaging.notifications.changeDecisionNotifier(),
       ),
-      users: new UserAdminService(world.app.db, permissions, () => world.clock.now),
+      users: new UserAdminService(
+        world.app.db,
+        permissions,
+        () => world.clock.now,
+        options.runtimeLicense ? () => options.runtimeLicense!.limit('namedUsers') : undefined,
+      ),
       audit: new AuditQueries(world.app.db, () => world.clock.now),
       ...(options.targets ? { targets: options.targets } : {}),
       ...(options.jobs ? { jobs: options.jobs } : {}),

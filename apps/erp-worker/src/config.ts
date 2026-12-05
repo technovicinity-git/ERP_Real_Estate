@@ -14,6 +14,9 @@ const EnvSchema = z.object({
   WORKER_RELAY_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(1000),
   /** Uploaded files, the same folder as erp-api's (P1-08). */
   FILES_DIR: z.string().min(1).default('./data/files'),
+  /** The agent's state folder (P3-05), shared with erp-api and the agent. */
+  LICENSE_STATE_DIR: z.string().min(1).default('./data/license'),
+  PRIMARY_DOMAIN: z.string().min(1).default('localhost'),
   /** Same key as erp-api: opens the client's sealed provider secrets (P1-10). */
   AUTH_SECRET_KEY: z
     .string()
@@ -48,6 +51,7 @@ export interface WorkerConfig {
   concurrency: number;
   relayIntervalMs: number;
   filesDir: string;
+  license: { stateDir: string; domain: string };
   secretKey: Buffer;
   mail: {
     host: string;
@@ -60,7 +64,10 @@ export interface WorkerConfig {
 }
 
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
-  const parsed = EnvSchema.safeParse(env);
+  // `NAME=` in .env means not set (defaults apply), as in erp-api.
+  const parsed = EnvSchema.safeParse(
+    Object.fromEntries(Object.entries(env).filter(([, v]) => v !== '')),
+  );
   if (!parsed.success) {
     const lines = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`);
     throw new Error(`Invalid environment configuration:\n${lines.join('\n')}`);
@@ -75,6 +82,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     concurrency: e.WORKER_CONCURRENCY,
     relayIntervalMs: e.WORKER_RELAY_INTERVAL_MS,
     filesDir: e.FILES_DIR,
+    license: { stateDir: e.LICENSE_STATE_DIR, domain: e.PRIMARY_DOMAIN },
     secretKey: Buffer.from(e.AUTH_SECRET_KEY, 'base64'),
     mail: {
       host: e.SMTP_HOST,

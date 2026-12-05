@@ -37,12 +37,15 @@ import type { ClientService } from '../clients/service.js';
 import type { LicenseService } from '../licensing/service.js';
 import { validated } from '../middleware/validate.js';
 import type { Signer } from '../signing/keyring.js';
+import type { StudioService } from '../studio/service.js';
+import { studioRoutes } from './studio.js';
 
 const Id = z.object({ id: z.uuid() });
 const Key = z.object({ key: z.string().regex(/^[a-z][a-z0-9_.]*$/) });
 const VersionQuery = z.object({ version: z.coerce.number().int().min(1) });
 
 export interface ConsoleServices {
+  studio: StudioService;
   clients: ClientService;
   catalog: CatalogService;
   licenses: LicenseService;
@@ -51,6 +54,7 @@ export interface ConsoleServices {
 
 export function consoleRoutes(s: ConsoleServices): Router {
   const r = Router();
+  r.use(studioRoutes(s.studio));
 
   // ------------------------------------------------------------------ clients
   r.get(
