@@ -36,8 +36,11 @@ import type { CatalogService } from '../catalog/service.js';
 import type { ClientService } from '../clients/service.js';
 import type { LicenseService } from '../licensing/service.js';
 import { validated } from '../middleware/validate.js';
+import type { MonitoringService } from '../monitoring/service.js';
+import type { ReleaseService } from '../releases/service.js';
 import type { Signer } from '../signing/keyring.js';
 import type { StudioService } from '../studio/service.js';
+import { monitoringRoutes } from './monitoring.js';
 import { studioRoutes } from './studio.js';
 
 const Id = z.object({ id: z.uuid() });
@@ -50,11 +53,15 @@ export interface ConsoleServices {
   catalog: CatalogService;
   licenses: LicenseService;
   signer: Signer;
+  /** Release registry and monitoring (P3-14). */
+  releases?: ReleaseService;
+  monitoring?: MonitoringService;
 }
 
 export function consoleRoutes(s: ConsoleServices): Router {
   const r = Router();
   r.use(studioRoutes(s.studio));
+  if (s.releases && s.monitoring) r.use(monitoringRoutes(s.releases, s.monitoring));
 
   // ------------------------------------------------------------------ clients
   r.get(

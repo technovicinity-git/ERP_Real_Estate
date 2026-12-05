@@ -191,6 +191,15 @@ export function requirePermission(key: string): RequestHandler {
   };
 }
 
+/** Any one of the keys (e.g. saving the Studio draft with any studio edit key). */
+export function requireAnyPermission(keys: readonly string[]): RequestHandler {
+  return (req, _res, next) => {
+    if (!keys.some((k) => req.vendor?.permissions.has(k)))
+      throw new AppError('FORBIDDEN', 'You don’t have permission to do this');
+    next();
+  };
+}
+
 // ------------------------------------------------------------------ routes
 
 export function authRoutes(auth: VendorAuthService): Router {

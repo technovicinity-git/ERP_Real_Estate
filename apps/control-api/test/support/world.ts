@@ -23,6 +23,8 @@ import type { ControlAuthConfig } from '../../src/config.js';
 import { type ControlDbHandle, createControlDb, migrateControlDb } from '../../src/db/client.js';
 import { vendorUsers } from '../../src/db/schema.js';
 import { LicenseService } from '../../src/licensing/service.js';
+import { MonitoringService } from '../../src/monitoring/service.js';
+import { ReleaseService } from '../../src/releases/service.js';
 import { generateSigningKey, LocalFileKeyProvider, Signer } from '../../src/signing/keyring.js';
 import { StudioService } from '../../src/studio/service.js';
 
@@ -92,8 +94,10 @@ export async function buildApp(
   const clients = new ClientService(world.app.db, now);
   const catalog = new CatalogService(world.app.db, clients, undefined, now);
   const licenses = new LicenseService(world.app.db, signer, clients, catalog, now);
-  const studio = new StudioService(world.app.db, clients, catalog, signer, now);
-  const services = { clients, catalog, licenses, signer, studio };
+  const releases = new ReleaseService(world.app.db, signer, now);
+  const studio = new StudioService(world.app.db, clients, catalog, signer, now, releases);
+  const monitoring = new MonitoringService(world.app.db, releases, now);
+  const services = { clients, catalog, licenses, signer, studio, releases, monitoring };
   const app = createApp({
     logger,
     readiness: new Readiness(),
@@ -111,6 +115,7 @@ export function testSigningDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'nexus-signing-'));
   generateSigningKey(dir, 'license');
   generateSigningKey(dir, 'package');
+  generateSigningKey(dir, 'release');
   return dir;
 }
 

@@ -360,12 +360,20 @@ export const ALERT_KINDS = [
   'bad_signature',
   'replay',
   'over_user_limit',
+  // Monitoring rules (04 §6, P3-14)
+  'heartbeat_missing',
+  'heartbeat_missing_long',
+  'version_drift',
+  'disk_low',
+  'backup_failed',
 ] as const;
+export const ALERT_SEVERITIES = ['info', 'warning', 'critical'] as const;
 export const AlertSchema = z.object({
   id: z.uuid(),
   instanceId: z.uuid().nullable(),
   licenseId: z.uuid().nullable(),
   kind: z.enum(ALERT_KINDS),
+  severity: z.enum(ALERT_SEVERITIES),
   details: z.record(z.string(), z.unknown()),
   createdAt: z.string(),
   resolvedAt: z.string().nullable(),

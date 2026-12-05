@@ -12,7 +12,7 @@ import type { Dashboard } from './dashboard.js';
 import type { EntityDefinition, FieldDefinition } from './entity.js';
 import type { FormDefinition, FormItem } from './form.js';
 import type { Menu, MenuGroup } from './menu.js';
-import type { ModuleManifest } from './module-manifest.js';
+import type { CodeRefDeclaration, ModuleManifest } from './module-manifest.js';
 import type { NotificationTemplate, NumberSeriesDefinition } from './overlay.js';
 import {
   buildPermissionCatalog,
@@ -107,6 +107,13 @@ export interface ModuleSet {
   readonly migrating: readonly ModuleManifest[];
   catalog(derived?: readonly DerivedPermission[]): PermissionCatalog;
   baseMetadata(): MetadataBundle;
+  /** Components and hooks declared by the active modules (Studio pickers and checks). */
+  codeRefs(): CodeRefs;
+}
+
+export interface CodeRefs {
+  components: (CodeRefDeclaration & { module: string })[];
+  hooks: (CodeRefDeclaration & { module: string })[];
 }
 
 const RANK: Record<Availability, number> = { off: 0, hidden: 1, readonly: 2, active: 3 };
@@ -543,5 +550,12 @@ export function resolveModules(
     migrating: order.filter((m) => moduleMode(m.key) !== 'off'),
     catalog: (derived = []) => buildPermissionCatalog(order, enabled, derived),
     baseMetadata,
+    codeRefs: () => {
+      const active = order.filter((m) => moduleMode(m.key) === 'active');
+      return {
+        components: active.flatMap((m) => m.components.map((c) => ({ ...c, module: m.key }))),
+        hooks: active.flatMap((m) => m.hooks.map((h) => ({ ...h, module: m.key }))),
+      };
+    },
   };
 }

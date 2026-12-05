@@ -3,31 +3,14 @@
 // mapping of API/rule error codes to messages (14 §7: every error says what to do).
 import { isApiError } from '@nexus/api-client';
 import type { ErrorDetail } from '@nexus/contracts';
-import type { MessageKey, Translate } from '@nexus/i18n';
+import { formRendererLabels, type MessageKey, type Translate } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import type { DataGridLabels, MetadataFormLabels } from '@nexus/ui';
 import { useMemo } from 'react';
 
 export function useFormLabels(): MetadataFormLabels {
   const { t } = useI18n();
-  return useMemo(
-    () => ({
-      required: t('form.requiredMark'),
-      yes: t('form.yes'),
-      no: t('form.no'),
-      selectPlaceholder: t('form.select'),
-      searchPlaceholder: t('form.search'),
-      searching: t('form.searching'),
-      noResults: t('form.noResults'),
-      clear: t('form.clear'),
-      addRow: t('form.addRow'),
-      removeRow: t('form.removeRow'),
-      noRows: t('form.noRows'),
-      computed: t('form.computed'),
-      unsupported: t('form.unsupported'),
-    }),
-    [t],
-  );
+  return useMemo(() => formRendererLabels(t), [t]);
 }
 
 export function useGridLabels(): DataGridLabels {

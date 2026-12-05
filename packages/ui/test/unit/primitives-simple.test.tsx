@@ -1,4 +1,4 @@
-// Primitives without interactive state: Badge, Card, Input, Skeleton.
+// Primitives without interactive state: Badge, Card, Input, NativeSelect, Skeleton.
 import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -14,6 +14,7 @@ import {
   CardTitle,
 } from '../../src/primitives/card.js';
 import { Input } from '../../src/primitives/input.js';
+import { NativeSelect } from '../../src/primitives/native-select.js';
 import { Skeleton } from '../../src/primitives/skeleton.js';
 import { Textarea } from '../../src/primitives/textarea.js';
 
@@ -64,6 +65,24 @@ describe('Card', () => {
       expect(container.querySelector(`[data-slot="${slot}"]`), slot).not.toBeNull();
     }
     expect(container.querySelector('[data-slot="card"]')?.className).toContain('rounded-card');
+  });
+});
+
+describe('NativeSelect', () => {
+  it('is a labelled native combobox and selects by keyboard', async () => {
+    render(
+      <>
+        <label htmlFor="s">Operator</label>
+        <NativeSelect id="s" defaultValue="eq">
+          <option value="eq">is</option>
+          <option value="ne">is not</option>
+        </NativeSelect>
+      </>,
+    );
+    const select = screen.getByRole('combobox', { name: 'Operator' });
+    await userEvent.setup().selectOptions(select, 'ne');
+    expect((select as HTMLSelectElement).value).toBe('ne');
+    expect(select.getAttribute('data-slot')).toBe('native-select');
   });
 });
 

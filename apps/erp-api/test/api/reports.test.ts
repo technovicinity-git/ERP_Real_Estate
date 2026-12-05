@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { LocalStorageDriver } from '@nexus/core-files';
 import { ReportDefinitionSchema } from '@nexus/core-metadata';
+import { previewReport } from '@nexus/core-report';
 import { messageLog } from '@nexus/db';
 import { runScheduledReports } from '@nexus/engine';
 import { eq, sql } from 'drizzle-orm';
@@ -211,6 +212,60 @@ describe('running', () => {
       403,
       'FORBIDDEN',
     );
+  });
+});
+
+describe('Studio sample preview (P3-11)', () => {
+  it('gives the same rows as the runtime SQL on the same fixture data', async () => {
+    const { metadata } = await built.metadata.get(world.tenantId);
+    const rowsOf = async (entity: string) =>
+      (
+        (await world.owner.db.execute(
+          sql.raw(
+            `select * from ${metadata.entities.find((e) => e.key === entity)!.table} where deleted_at is null`,
+          ),
+        )) as unknown as { rows: Record<string, unknown>[] }
+      ).rows.map((r) =>
+        Object.fromEntries(
+          Object.entries(r).map(([k, v]) => [
+            k,
+            v instanceof Date ? v.toISOString().slice(0, 10) : v,
+          ]),
+        ),
+      );
+    const rows = new Map([
+      [SITE_VISIT, await rowsOf(SITE_VISIT)],
+      [EMPLOYEE, await rowsOf(EMPLOYEE)],
+    ]);
+    for (const [key, params] of [
+      ['x.visits_by_mode', DEC],
+      ['x.visits_by_host', {}],
+    ] as const) {
+      const def = metadata.reports.find((r) => r.key === key)!;
+      const preview = previewReport(def, {
+        entity: (k) => metadata.entities.find((e) => e.key === k),
+        rows: (k) => rows.get(k) ?? [],
+        params,
+        limit: 200,
+      });
+      const runtime = await admin.post(`/reports/${key}/run`, { params });
+      const normal = (list: Record<string, unknown>[]) =>
+        list.map((r) =>
+          Object.fromEntries(
+            Object.entries(r).map(([k, v]) => [
+              k,
+              v === null || v === undefined
+                ? null
+                : typeof v === 'object'
+                  ? JSON.stringify(v)
+                  : String(v as string | number),
+            ]),
+          ),
+        );
+      expect(normal(preview.rows)).toEqual(
+        normal((runtime.body as { rows: Record<string, unknown>[] }).rows),
+      );
+    }
   });
 });
 

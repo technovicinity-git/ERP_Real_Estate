@@ -2,6 +2,8 @@
 
 **Status:** Approved · **Gates:** P3-11 · **Sources:** docs/04 §3.1 (9), docs/03 §11 (Print templates), docs/09 §2.1 (`print.<template_key>`)
 
+> **Build note (P3-11, 2026-12-05):** built with **CodeMirror 6** instead of Monaco (same keys: Ctrl+F, Ctrl+/, Ctrl+M toggles "Tab moves focus") — no web workers or CDN loader in the Next build. The preview is the runtime's HTML (same pipeline, fonts, CSP) in a sandboxed frame sized to the paper; the PDF is printed by the client's worker. See docs/12 decisions.
+
 ## 1. Purpose & context
 
 - **Job to be done:** adapt a document a client prints — money receipt, allotment letter,

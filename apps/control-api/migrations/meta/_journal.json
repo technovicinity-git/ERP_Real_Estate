@@ -29,6 +29,13 @@
       "when": 1796449014046,
       "tag": "0003_studio_packages",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796453755028,
+      "tag": "0004_releases_monitoring",
+      "breakpoints": true
     }
   ]
 }

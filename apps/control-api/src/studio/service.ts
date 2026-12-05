@@ -8,19 +8,28 @@ import { AppError } from '@nexus/contracts';
 import type {
   DiffResponse,
   PackageRecord,
+  PrintPreviewResponse,
+  ReportPreviewResponse,
   StarterTemplate,
   StudioContext,
   StudioIssue,
   ValidateResponse,
 } from '@nexus/control-contracts';
 import {
+  type EffectiveMetadata,
   type FeatureSelection,
+  type MergeIssue,
   mergeMetadata,
+  metadataPermissions,
+  type ModuleManifest,
   type ModuleSet,
   OverlayPackageSchema,
   resolveModules,
   selectionToEnabled,
+  studioChecks,
+  touchedObjects,
 } from '@nexus/core-metadata';
+import { lintTemplate } from '@nexus/core-print';
 import {
   type LicensePayload,
   overlayHash,
@@ -41,7 +50,9 @@ import {
   starterTemplates,
   subscriptions,
 } from '../db/schema.js';
+import type { ReleaseService } from '../releases/service.js';
 import type { Signer } from '../signing/keyring.js';
+import { printPreview, printRoots, reportPreview } from './preview.js';
 
 type PackageRow = typeof configPackages.$inferSelect;
 type Ops = Record<string, unknown>[];
@@ -96,7 +107,20 @@ export class StudioService {
     private readonly catalog: CatalogService,
     private readonly signer: Signer,
     private readonly now: () => Date = () => new Date(),
+    /** Per-release manifest snapshots (P3-14); without it, this build's manifests. */
+    private readonly releases?: ReleaseService,
   ) {}
+
+  /** The base an instance's draft is validated against: its release's manifests + selection. */
+  private async scope(instanceId: string) {
+    const { instance, client } = await this.clients.instance(instanceId);
+    const { source, selection } = await this.selection(instanceId, client.id);
+    const release = this.releases
+      ? await this.releases.manifestsFor(instance.runtimeVersion)
+      : { version: CATALOG_RUNTIME_VERSION, manifests: this.catalog.manifests };
+    const modules = this.modules(selection, release.manifests);
+    return { instance, client, source, selection, modules, runtimeVersion: release.version };
+  }
 
   /** The instance's selection: its live license, else the client's active subscription. */
   private async selection(
@@ -152,8 +176,11 @@ export class StudioService {
     };
   }
 
-  private modules(selection: FeatureSelection): ModuleSet {
-    return resolveModules(this.catalog.manifests, selectionToEnabled(selection));
+  private modules(
+    selection: FeatureSelection,
+    manifests: readonly ModuleManifest[] = this.catalog.manifests,
+  ): ModuleSet {
+    return resolveModules(manifests, selectionToEnabled(selection));
   }
 
   private async draftRow(instanceId: string) {
@@ -178,10 +205,15 @@ export class StudioService {
   }
 
   /** Merge issues of `operations` for the instance, plus the effective metadata. */
-  private check(modules: ModuleSet, operations: Ops, version: number) {
+  private check(
+    modules: ModuleSet,
+    operations: Ops,
+    version: number,
+    runtimeVersion: string = CATALOG_RUNTIME_VERSION,
+  ) {
     const overlay = {
       packageVersion: version,
-      requiresRuntime: requiresRuntimeFor(CATALOG_RUNTIME_VERSION),
+      requiresRuntime: requiresRuntimeFor(runtimeVersion),
       operations,
     };
     const shape = OverlayPackageSchema.safeParse(overlay);
@@ -200,7 +232,18 @@ export class StudioService {
       };
     }
     const merged = mergeMetadata(modules.baseMetadata(), shape.data, { modules });
-    const issues: StudioIssue[] = [...merged.errors, ...merged.warnings].map((i) => ({
+    // Studio-only checks (registered code, required fields on create forms, report columns,
+    // role names as approvers, missing Bangla) and print template linting (P3-09..P3-11).
+    const extra = merged.errors.length
+      ? []
+      : [
+          ...studioChecks(merged.metadata, {
+            codeRefs: modules.codeRefs(),
+            touched: touchedObjects(operations),
+          }),
+          ...printIssues(merged.metadata, touchedObjects(operations)),
+        ];
+    const issues: StudioIssue[] = [...merged.errors, ...merged.warnings, ...extra].map((i) => ({
       level: i.level,
       ...(i.op !== undefined ? { op: i.op } : {}),
       path: i.path,
@@ -211,23 +254,42 @@ export class StudioService {
   }
 
   async context(instanceId: string): Promise<StudioContext> {
-    const { instance, client } = await this.clients.instance(instanceId);
-    const { source, selection } = await this.selection(instanceId, client.id);
-    const modules = this.modules(selection);
+    const { instance, client, source, selection, modules, runtimeVersion } =
+      await this.scope(instanceId);
     const draft = await this.draftRow(instanceId);
     const operations = (draft?.operations ?? []) as Ops;
     const published = await this.latestPackage(this.db, instanceId);
-    const { issues, metadata } = this.check(modules, operations, (published?.version ?? 0) + 1);
+    const { issues, metadata } = this.check(
+      modules,
+      operations,
+      (published?.version ?? 0) + 1,
+      runtimeVersion,
+    );
+    const base = modules.baseMetadata();
+    const codeRefs = modules.codeRefs();
+    const catalog = modules.catalog(
+      metadataPermissions(metadata ?? mergeMetadata(base, null).metadata),
+    );
     return {
       instance,
       client,
-      runtimeVersion: CATALOG_RUNTIME_VERSION,
-      requiresRuntime: requiresRuntimeFor(CATALOG_RUNTIME_VERSION),
+      runtimeVersion,
+      requiresRuntime: requiresRuntimeFor(runtimeVersion),
       selectionSource: source,
       selection,
-      baseEntities: modules.baseMetadata().entities as unknown as Record<string, unknown>[],
-      effectiveEntities: (metadata?.entities ??
-        modules.baseMetadata().entities) as unknown as Record<string, unknown>[],
+      baseEntities: base.entities as unknown as Record<string, unknown>[],
+      effectiveEntities: (metadata?.entities ?? base.entities) as unknown as Record<
+        string,
+        unknown
+      >[],
+      base: { ...base, owners: {} } as unknown as Record<string, unknown>,
+      codeRefs: {
+        components: codeRefs.components.map(codeRefView),
+        hooks: codeRefs.hooks.map(codeRefView),
+      },
+      permissions: catalog.entries
+        .filter((e) => !e.vendorLocked)
+        .map((e) => ({ key: e.key, label: e.label, module: e.module })),
       draft: {
         operations,
         version: draft?.version ?? 0,
@@ -287,14 +349,14 @@ export class StudioService {
   }
 
   async validate(instanceId: string, operations?: Ops): Promise<ValidateResponse> {
-    const { client } = await this.clients.instance(instanceId);
-    const { selection } = await this.selection(instanceId, client.id);
+    const { modules, runtimeVersion } = await this.scope(instanceId);
     const ops = operations ?? (((await this.draftRow(instanceId))?.operations ?? []) as Ops);
     const published = await this.latestPackage(this.db, instanceId);
     const { overlay, issues } = this.check(
-      this.modules(selection),
+      modules,
       ops,
       (published?.version ?? 0) + 1,
+      runtimeVersion,
     );
     const errors = issues.filter((i) => i.level === 'error');
     return {
@@ -313,16 +375,15 @@ export class StudioService {
     actor: Actor,
     rollbackOf: number | null,
   ): Promise<PackageRecord> {
-    const { instance, client } = await this.clients.instance(instanceId);
+    const { instance, modules, runtimeVersion } = await this.scope(instanceId);
     if (instance.status === 'retired')
       throw new AppError('BUSINESS_RULE', 'This instance is retired', { rule: 'instance_retired' });
-    const { selection } = await this.selection(instanceId, client.id);
     try {
       return await this.db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`publish:${instanceId}`}))`);
         const latest = await this.latestPackage(tx, instanceId);
         const version = (latest?.version ?? 0) + 1;
-        const { overlay, issues } = this.check(this.modules(selection), operations, version);
+        const { overlay, issues } = this.check(modules, operations, version, runtimeVersion);
         const errors = issues.filter((i) => i.level === 'error');
         if (errors.length) {
           throw new AppError(
@@ -406,6 +467,34 @@ export class StudioService {
       actor,
       version,
     );
+  }
+
+  /** Effective metadata of the draft (or of `operations`), even when it has errors. */
+  private async effective(instanceId: string, operations?: Ops) {
+    const scope = await this.scope(instanceId);
+    const ops = operations ?? (((await this.draftRow(instanceId))?.operations ?? []) as Ops);
+    const { metadata } = this.check(scope.modules, ops, 1, scope.runtimeVersion);
+    return {
+      scope,
+      metadata: metadata ?? mergeMetadata(scope.modules.baseMetadata(), null).metadata,
+    };
+  }
+
+  async printPreview(
+    instanceId: string,
+    input: { template: unknown; locale: 'en' | 'bn'; sample: number; operations?: Ops | undefined },
+  ): Promise<PrintPreviewResponse> {
+    const { scope, metadata } = await this.effective(instanceId, input.operations);
+    return printPreview(metadata, input, { name: scope.client.name });
+  }
+
+  async reportPreview(
+    instanceId: string,
+    input: { report: unknown; params: Record<string, unknown>; operations?: Ops | undefined },
+    advanced: boolean,
+  ): Promise<ReportPreviewResponse> {
+    const { metadata } = await this.effective(instanceId, input.operations);
+    return reportPreview(metadata, input, advanced);
   }
 
   async packages(instanceId: string): Promise<PackageRecord[]> {
@@ -587,4 +676,30 @@ export class StudioService {
       );
     });
   }
+}
+
+const codeRefView = (c: {
+  key: string;
+  label: { en: string; bn?: string | undefined };
+  entity?: string | undefined;
+  module: string;
+}) => ({
+  key: c.key,
+  label: c.label.bn ? { en: c.label.en, bn: c.label.bn } : { en: c.label.en },
+  ...(c.entity ? { entity: c.entity } : {}),
+  module: c.module,
+});
+
+/** Template problems of the print templates the draft puts, as merge-style issues. */
+function printIssues(md: EffectiveMetadata, touched: ReadonlySet<string>): MergeIssue[] {
+  return md.printTemplates
+    .filter((p) => touched.has(`printTemplates:${p.key}`))
+    .flatMap((p) =>
+      lintTemplate(p, { roots: printRoots(md, p.entity) }).map((i) => ({
+        level: i.level,
+        path: `printTemplates.${p.key}.${i.part}`,
+        code: 'invalid' as const,
+        message: `Line ${i.line}: ${i.message}`,
+      })),
+    );
 }

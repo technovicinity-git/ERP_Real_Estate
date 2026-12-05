@@ -10,6 +10,8 @@ import { ClientService } from './clients/service.js';
 import { loadConfig } from './config.js';
 import { createControlDb } from './db/client.js';
 import { LicenseService } from './licensing/service.js';
+import { MonitoringService } from './monitoring/service.js';
+import { ReleaseService } from './releases/service.js';
 import { LocalFileKeyProvider, Signer } from './signing/keyring.js';
 import { StudioService } from './studio/service.js';
 
@@ -34,7 +36,10 @@ const signer = new Signer(new LocalFileKeyProvider(config.signingDir));
 const clients = new ClientService(database.db);
 const catalog = new CatalogService(database.db, clients);
 const licenses = new LicenseService(database.db, signer, clients, catalog);
-const studio = new StudioService(database.db, clients, catalog, signer);
+const releases = new ReleaseService(database.db, signer);
+await releases.ensureCurrent();
+const studio = new StudioService(database.db, clients, catalog, signer, undefined, releases);
+const monitoring = new MonitoringService(database.db, releases);
 const app = createApp({
   logger,
   readiness,
@@ -42,8 +47,20 @@ const app = createApp({
   counters,
   trustProxy: config.trustProxy,
   ipAllowlist: config.ipAllowlist,
-  services: { clients, catalog, licenses, signer, studio },
+  services: { clients, catalog, licenses, signer, studio, releases, monitoring },
 });
+
+// Monitoring rules (04 §6): every 10 minutes; one instance at a time is enough for a fleet.
+const MONITOR_EVERY_MS = 10 * 60_000;
+const monitor = setInterval(() => {
+  monitoring
+    .evaluate()
+    .then((r) => {
+      if (r.opened || r.resolved) logger.info(r, 'Monitoring rules evaluated');
+    })
+    .catch((err: unknown) => logger.warn({ err }, 'Monitoring rules failed'));
+}, MONITOR_EVERY_MS);
+monitor.unref();
 
 const server = app.listen(config.port, () => {
   logger.info(
@@ -55,6 +72,7 @@ const server = app.listen(config.port, () => {
 function shutdown(signal: NodeJS.Signals) {
   logger.info({ signal }, 'control-api shutting down');
   readiness.markShuttingDown();
+  clearInterval(monitor);
   server.close(() => {
     void Promise.allSettled([database.close(), valkey.quit()]).then(() => process.exit(0));
   });

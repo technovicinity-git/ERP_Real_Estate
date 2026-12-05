@@ -1,5 +1,7 @@
 // Usage figures for heartbeats (05 §4): active users (seen in 24 h), named (active) users,
 // companies. Read with the app role inside the instance tenant (RLS applies).
+import { statfs } from 'node:fs/promises';
+
 import { companies, type Database, sessions, users, withTenant } from '@nexus/db';
 import { and, count, countDistinct, eq, gt, isNull, sql } from 'drizzle-orm';
 
@@ -7,6 +9,20 @@ export interface Usage {
   activeUsers: number;
   namedUsers: number;
   companies: number;
+  /** Data disk (the license state directory's file system), for the disk rule (04 §6). */
+  diskFreeMb?: number;
+  diskTotalMb?: number;
+}
+
+/** Free and total space of the file system holding `dir`; {} when it can't be read. */
+export async function readDisk(dir: string): Promise<Pick<Usage, 'diskFreeMb' | 'diskTotalMb'>> {
+  try {
+    const s = await statfs(dir);
+    const mb = (blocks: number) => Math.floor((blocks * s.bsize) / 1_048_576);
+    return { diskFreeMb: mb(s.bavail), diskTotalMb: mb(s.blocks) };
+  } catch {
+    return {};
+  }
 }
 
 export async function readUsage(

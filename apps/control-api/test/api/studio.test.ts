@@ -283,3 +283,109 @@ describe('templates and copy (P3-12, 04 §3.4)', () => {
     expect((await support.post(`/studio/${instanceId}/publish`, {})).status).toBe(403);
   });
 });
+
+describe('designers (P3-09..P3-11)', () => {
+  const EMPLOYEE_FIELDS = async () =>
+    (await owner.get(`/studio/${instanceId}`)).body as {
+      base: { entities: { key: string; fields: { key: string; required?: unknown }[] }[] };
+      codeRefs: { components: unknown[]; hooks: unknown[] };
+      permissions: { key: string }[];
+    };
+
+  it('the context carries the whole base metadata, code registry and permission keys', async () => {
+    const ctx = await EMPLOYEE_FIELDS();
+    expect(ctx.base.entities.some((e) => e.key === 'hr_payroll.employee')).toBe(true);
+    expect(ctx.codeRefs).toEqual({ components: [], hooks: [] });
+    expect(ctx.permissions.map((p) => p.key)).toContain('hr.employee.read');
+  });
+
+  it('validation adds the Studio checks: required fields on create forms, registered code', async () => {
+    const form = (items: unknown[]) => ({
+      op: 'putForm',
+      form: {
+        key: 'employee.studio',
+        entity: 'hr_payroll.employee',
+        label: t('Employee'),
+        mode: ['create'],
+        layout: {
+          tabs: [{ key: 'main', label: t('Main'), sections: [{ key: 's', columns: 2, items }] }],
+        },
+      },
+    });
+    const missing = await owner.post(`/studio/${instanceId}/validate`, {
+      operations: [form([{ field: 'full_name' }])],
+    });
+    const body = missing.body as { ok: boolean; errors: { path: string; message: string }[] };
+    expect(body.ok).toBe(false);
+    expect(body.errors.some((e) => /Required field "code"/.test(e.message))).toBe(true);
+    const component = await owner.post(`/studio/${instanceId}/validate`, {
+      operations: [form([{ component: 'hr.SalaryWidget' }])],
+    });
+    expect(
+      (component.body as { errors: { message: string }[] }).errors.some((e) =>
+        /No registered component/.test(e.message),
+      ),
+    ).toBe(true);
+  });
+
+  it('print preview renders a sample record and refuses scripts', async () => {
+    const template = {
+      key: 'employee.card',
+      entity: 'hr_payroll.employee',
+      label: t('Employee card'),
+      paper: 'A5',
+      html: '<h1>{{t "employee.card"}}</h1><p>{{full_name}} {{date joining_date}}</p>',
+    };
+    const res = await owner.post(`/studio/${instanceId}/print-preview`, { template, locale: 'bn' });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const out = res.body as {
+      html: string;
+      issues: unknown[];
+      paper: { widthMm: number };
+      variables: { path: string }[];
+    };
+    expect(out.issues).toEqual([]);
+    expect(out.html).toContain('<html lang="bn">');
+    expect(out.html).toContain("script-src 'none'");
+    expect(out.paper.widthMm).toBe(148);
+    expect(out.variables.map((v) => v.path)).toContain('full_name');
+    const bad = await owner.post(`/studio/${instanceId}/print-preview`, {
+      template: { ...template, html: '<p>{{nope}}</p>\n<script>x()</script>' },
+      locale: 'en',
+    });
+    const badOut = bad.body as { html: string | null; issues: { code: string; line: number }[] };
+    expect(badOut.html).toBeNull();
+    // The schema refuses the script before the template is even parsed.
+    expect(badOut.issues.length).toBeGreaterThan(0);
+  });
+
+  it('report preview runs on sample data; compiled SQL only for studio.advanced.view', async () => {
+    const report = {
+      key: 'hr.by_department',
+      label: t('Employees by department'),
+      category: 'hr',
+      source: { entity: 'hr_payroll.employee' },
+      columns: [
+        { key: 'dept', expr: 'department_id.name', label: t('Department') },
+        { key: 'n', expr: 'count(*)', label: t('Employees'), format: 'number' },
+      ],
+      groupBy: ['department_id.name'],
+      orderBy: [{ expr: 'department_id.name', dir: 'asc' }],
+    };
+    const res = await owner.post(`/studio/${instanceId}/report-preview`, { report });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const out = res.body as {
+      rows: { n: number }[];
+      totals: Record<string, string>;
+      sql: string | null;
+      errors: unknown[];
+    };
+    expect(out.errors).toEqual([]);
+    expect(out.rows.length).toBeGreaterThan(0);
+    expect(out.rows.reduce((a, r) => a + Number(r.n), 0)).toBe(25);
+    expect(out.totals['n']).toBe('25');
+    expect(out.sql).toMatch(/^select /);
+    const asConsultant = await consultant.post(`/studio/${instanceId}/report-preview`, { report });
+    expect((asConsultant.body as { sql: string | null }).sql).toBeNull();
+  });
+});

@@ -14,7 +14,7 @@ import { ControlPlaneClient } from './control-plane.js';
 import { heartbeatOnce } from './heartbeat.js';
 import { pollPackagesOnce } from './packages.js';
 import { AgentState } from './state.js';
-import { readUsage } from './usage.js';
+import { readDisk, readUsage } from './usage.js';
 
 const RETRY_MINUTES = 15;
 
@@ -46,7 +46,10 @@ async function beat() {
     client,
     keys,
     fingerprint,
-    usage: () => readUsage(app.db, config.tenantCode),
+    usage: async () => ({
+      ...(await readUsage(app.db, config.tenantCode)),
+      ...(await readDisk(config.stateDir)),
+    }),
     runtimeVersion: RUNTIME_VERSION,
     packageVersion: () => state.packageVersion() || null,
   });

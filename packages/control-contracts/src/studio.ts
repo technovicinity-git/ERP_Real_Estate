@@ -33,6 +33,13 @@ export const PackageRecordSchema = z.object({
 });
 export type PackageRecord = z.infer<typeof PackageRecordSchema>;
 
+const CodeRefSchema = z.object({
+  key: z.string(),
+  label: z.object({ en: z.string(), bn: z.string().optional() }),
+  entity: z.string().optional(),
+  module: z.string(),
+});
+
 export const StudioContextSchema = z.object({
   instance: InstanceSchema,
   client: ClientSchema,
@@ -46,6 +53,25 @@ export const StudioContextSchema = z.object({
   baseEntities: z.array(Json),
   /** Entity definitions after the draft (what the client will get), even with errors. */
   effectiveEntities: z.array(Json),
+  /**
+   * The licensed base metadata (`MetadataBundle`: entities, forms, views, workflows, automations,
+   * reports, dashboards, menu, print templates, number series, role templates, settings,
+   * translations…). Designers merge the draft over it locally for instant feedback.
+   */
+  base: Json,
+  /** Components and hooks declared by the active modules (designer pickers). */
+  codeRefs: z.object({
+    components: z.array(CodeRefSchema),
+    hooks: z.array(CodeRefSchema),
+  }),
+  /** Permission keys of this installation (role template editor). */
+  permissions: z.array(
+    z.object({
+      key: z.string(),
+      label: z.object({ en: z.string(), bn: z.string().optional() }),
+      module: z.string(),
+    }),
+  ),
   draft: z.object({
     operations: z.array(Json),
     version: z.number().int(),
@@ -117,3 +143,56 @@ export const CopyConfigRequestSchema = z.object({
   source: z.enum(['draft', 'published']),
   version: z.number().int().min(0),
 });
+
+// ------------------------------------------------------------------ previews (P3-11)
+
+export const PrintPreviewRequestSchema = z.object({
+  /** The template being edited (validated as a PrintTemplate). */
+  template: Json,
+  locale: z.enum(['en', 'bn']),
+  /** Which sample record (0–4). */
+  sample: z.number().int().min(0).max(4).default(0),
+  /** The draft to resolve the entity against; default = the saved draft. */
+  operations: z.array(Json).max(10_000).optional(),
+});
+export const TemplateIssueSchema = z.object({
+  level: z.enum(['error', 'warning']),
+  part: z.enum(['html', 'header', 'footer']),
+  line: z.number().int(),
+  column: z.number().int(),
+  code: z.string(),
+  message: z.string(),
+});
+export type TemplateIssue = z.infer<typeof TemplateIssueSchema>;
+export const PrintPreviewResponseSchema = z.object({
+  /** Rendered document (scripts blocked by CSP; shown in a sandboxed frame). Null on errors. */
+  html: z.string().nullable(),
+  issues: z.array(TemplateIssueSchema),
+  /** Paper in mm after orientation. */
+  paper: z.object({ widthMm: z.number(), heightMm: z.number() }),
+  /** Names the template may use (variable explorer). */
+  variables: z.array(z.object({ path: z.string(), type: z.string(), sample: z.string() })),
+});
+export type PrintPreviewResponse = z.infer<typeof PrintPreviewResponseSchema>;
+
+export const ReportPreviewRequestSchema = z.object({
+  report: Json,
+  params: z.record(z.string(), z.unknown()).default({}),
+  operations: z.array(Json).max(10_000).optional(),
+});
+export const ReportPreviewResponseSchema = z.object({
+  columns: z.array(
+    z.object({
+      key: z.string(),
+      label: z.object({ en: z.string(), bn: z.string().optional() }),
+      format: z.string().nullable(),
+    }),
+  ),
+  rows: z.array(z.record(z.string(), z.unknown())),
+  totals: z.record(z.string(), z.string()),
+  truncated: z.boolean(),
+  /** Compiled parameterised SQL (read-only; only for `studio.advanced.view`). */
+  sql: z.string().nullable(),
+  errors: z.array(z.object({ path: z.string(), message: z.string() })),
+});
+export type ReportPreviewResponse = z.infer<typeof ReportPreviewResponseSchema>;

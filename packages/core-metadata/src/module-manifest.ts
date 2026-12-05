@@ -10,6 +10,7 @@ import { DashboardSchema } from './dashboard.js';
 import { EntityDefinitionSchema } from './entity.js';
 import { FormDefinitionSchema } from './form.js';
 import { I18nTextSchema } from './i18n-text.js';
+import { CodeRefSchema, EntityKeySchema } from './keys.js';
 import { MenuGroupSchema } from './menu.js';
 import {
   DocumentTypeSchema,
@@ -29,6 +30,15 @@ import { ViewDefinitionSchema } from './view.js';
 import { WorkflowDefinitionSchema } from './workflow.js';
 
 const SEGMENT = '[a-z][a-z0-9_]*';
+
+/** A coded component or hook a module registers, declared so Studio can list it. */
+export const CodeRefDeclarationSchema = z.object({
+  key: CodeRefSchema,
+  label: I18nTextSchema,
+  /** Only for this entity (a booking hook); absent = any. */
+  entity: EntityKeySchema.optional(),
+});
+export type CodeRefDeclaration = z.infer<typeof CodeRefDeclarationSchema>;
 
 /** The module's base metadata (03 §1): the vendor's defaults, merged with the client overlay. */
 export const ModuleMetadataSchema = z.object({
@@ -78,6 +88,13 @@ export const ModuleManifestSchema = z.object({
   documentTypes: z.array(DocumentTypeSchema).default([]),
   messageTemplates: z.array(MessageTemplateDeclarationSchema).default([]),
   metadata: ModuleMetadataSchema.default(ModuleMetadataSchema.parse({})),
+  /**
+   * Coded parts metadata may NAME (P3-09/P3-10): form components (`re.InstallmentScheduleGrid`)
+   * and service hooks (`real_estate.booking.confirm`). The code itself registers at runtime; these
+   * declarations let Studio offer pickers and reject unknown names before publishing.
+   */
+  components: z.array(CodeRefDeclarationSchema).default([]),
+  hooks: z.array(CodeRefDeclarationSchema).default([]),
 });
 export type ModuleManifest = z.infer<typeof ModuleManifestSchema>;
 export type ModuleManifestInput = z.input<typeof ModuleManifestSchema>;

@@ -2,6 +2,8 @@
 
 **Status:** Approved · **Gates:** P3-10 · **Sources:** docs/04 §3.1 (6), docs/03 §8 (WorkflowDefinition), docs/09 §2.1 (`wf.<workflow>.<transition>`)
 
+> **Build note (P3-10, 2026-12-05):** built as specified on React Flow (`@xyflow/react`); positions are layout only (auto layout, not saved). The "records in a removed state" mapping is deferred (needs runtime counts). See docs/12 decisions.
+
 ## 1. Purpose & context
 
 - **Job to be done:** define an entity's states, transitions, approval steps (who, rule,

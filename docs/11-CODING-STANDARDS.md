@@ -343,6 +343,8 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | sonner | 2.0.x | toasts, wrapped as `Toaster` + `toast` + `toastWithUndo` in `@nexus/ui` (apps never import it directly); the toast region is labelled "Messages" (the bell is "Notifications") |
 | cmdk | 1.1.x | `Command` / `CommandDialog` primitive in `@nexus/ui` (shadcn Command): filtered combobox + listbox for the command palette |
 | exceljs | 4.4.x | erp-api only: role export/import as Excel (P1-04c); MIT. Uploads ≤ 1 MB / 5,000 rows, cells read as text |
+| @xyflow/react | 13.0.x | control-web only: Studio workflow diagram (P3-10, wireframe); MIT; the table view is the keyboard path |
+| CodeMirror 6 (`@codemirror/view` 6.44.x, `state` 6.7.x, `commands` 6.11.x, `language` 6.13.x, `lang-html` 6.4.x, `autocomplete` 6.20.x, `lint` 6.9.x, `search` 6.7.x) | see left | control-web only: Studio print template editor (P3-11); MIT; replaces Monaco (no workers/CDN) |
 | react-hook-form / @hookform/resolvers | 7.92.x / 7.0.x | every hand-written form in erp-web via `useZodForm` (`src/lib/form.tsx`): Zod schema → resolver, errors translated through i18n keys |
 | radix-ui | 1.8.x | unified Radix package for all shadcn primitives (replaced `@radix-ui/react-slot`) |
 | culori | 4.0.x | token contrast test (dev) |

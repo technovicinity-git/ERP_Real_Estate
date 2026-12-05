@@ -1,7 +1,9 @@
 'use client';
-// Studio for one instance (docs/04 §3, P3-07/P3-08/P3-12): entities and fields, diff & publish,
-// the modules the license allows, starter templates and copying from another instance. Works on
-// the draft; nothing reaches the client until a package is published and installed by its agent.
+// Studio for one instance (docs/04 §3, P3-07..P3-13): entities and fields, forms, views,
+// workflows, automations, number series, print templates, reports, dashboards, menus, role
+// templates, translations, settings, diff & publish, the modules the license allows, starter
+// templates and copying from another instance. Sections are in the URL (`?section=&item=`).
+// Works on the draft; nothing reaches the client until a package is published and installed.
 import { resolveText } from '@nexus/core-metadata';
 import { useI18n } from '@nexus/i18n/react';
 import {
@@ -22,12 +24,16 @@ import {
   toast,
 } from '@nexus/ui';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useId, useState } from 'react';
 
 import { useVendorPermissions } from '../auth/hooks';
 import { ErrorAlert, QueryBlock } from '../console/common';
 import { useCatalog, useInstances } from '../console/hooks';
+import { AutomationBuilder } from './AutomationBuilder';
+import { DashboardEditor } from './DashboardEditor';
 import { EntitiesPanel } from './EntitiesPanel';
+import { FormDesigner } from './form/FormDesigner';
 import {
   useApplyTemplate,
   useCopyConfig,
@@ -36,8 +42,38 @@ import {
   useStudio,
   useTemplates,
 } from './hooks';
+import { MenuEditor } from './MenuEditor';
+import { NumberSeriesEditor } from './NumberSeriesEditor';
 import type { Op } from './ops';
+import { PrintEditor } from './print/PrintEditor';
 import { IssueList, PublishPanel } from './PublishPanel';
+import { ReportBuilder } from './ReportBuilder';
+import { RoleEditor } from './RoleEditor';
+import { SettingsEditor } from './SettingsEditor';
+import { TranslationsEditor } from './TranslationsEditor';
+import { ViewDesigner } from './ViewDesigner';
+import { WorkflowDesigner } from './workflow/WorkflowDesigner';
+
+/** Studio sections (04 §3.1) and the permission key that edits each. */
+export const STUDIO_SECTIONS = [
+  { id: 'entities', edit: 'studio.form.edit' },
+  { id: 'forms', edit: 'studio.form.edit' },
+  { id: 'views', edit: 'studio.form.edit' },
+  { id: 'workflows', edit: 'studio.workflow.edit' },
+  { id: 'automations', edit: 'studio.workflow.edit' },
+  { id: 'numbering', edit: 'studio.form.edit' },
+  { id: 'print', edit: 'studio.print.edit' },
+  { id: 'reports', edit: 'studio.report.edit' },
+  { id: 'dashboards', edit: 'studio.report.edit' },
+  { id: 'menus', edit: 'studio.form.edit' },
+  { id: 'roles', edit: 'studio.form.edit' },
+  { id: 'translations', edit: 'studio.form.edit' },
+  { id: 'settings', edit: 'studio.form.edit' },
+  { id: 'publish', edit: 'studio.package.publish' },
+  { id: 'modules', edit: null },
+  { id: 'reuse', edit: 'studio.form.edit' },
+] as const;
+export type StudioSection = (typeof STUDIO_SECTIONS)[number]['id'];
 
 export function StudioPage({ instanceId }: { instanceId: string }) {
   const { t } = useI18n();
@@ -45,7 +81,23 @@ export function StudioPage({ instanceId }: { instanceId: string }) {
   const save = useSaveDraft(instanceId);
   const can = useVendorPermissions();
   const canEdit = can.has('studio.form.edit');
+  const advanced = can.has('studio.advanced.view');
   const ctx = studio.data;
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const sectionParam = params.get('section');
+  const section: StudioSection = STUDIO_SECTIONS.some((x) => x.id === sectionParam)
+    ? (sectionParam as StudioSection)
+    : 'entities';
+  const item = params.get('item');
+  const go = (next: StudioSection, nextItem: string | null = null) => {
+    const q = new URLSearchParams();
+    if (next !== 'entities') q.set('section', next);
+    if (nextItem) q.set('item', nextItem);
+    const qs = q.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
   const persist = (operations: Op[]) => {
     if (!ctx) return;
     save.mutate(
@@ -53,8 +105,50 @@ export function StudioPage({ instanceId }: { instanceId: string }) {
       { onSuccess: () => toast.success(t('cp.studio.draftSaved')) },
     );
   };
+  const designer = (id: StudioSection) => {
+    if (!ctx) return null;
+    const def = STUDIO_SECTIONS.find((x) => x.id === id)!;
+    const props = {
+      ctx,
+      ops: ctx.draft.operations as Op[],
+      canEdit: def.edit ? can.has(def.edit) : false,
+      advanced,
+      saving: save.isPending,
+      onSave: persist,
+      item,
+      onItem: (key: string | null) => go(id, key),
+    };
+    switch (id) {
+      case 'forms':
+        return <FormDesigner {...props} />;
+      case 'views':
+        return <ViewDesigner {...props} />;
+      case 'workflows':
+        return <WorkflowDesigner {...props} />;
+      case 'automations':
+        return <AutomationBuilder {...props} />;
+      case 'numbering':
+        return <NumberSeriesEditor {...props} />;
+      case 'print':
+        return <PrintEditor {...props} instanceId={instanceId} />;
+      case 'reports':
+        return <ReportBuilder {...props} instanceId={instanceId} />;
+      case 'dashboards':
+        return <DashboardEditor {...props} />;
+      case 'menus':
+        return <MenuEditor {...props} />;
+      case 'roles':
+        return <RoleEditor {...props} />;
+      case 'translations':
+        return <TranslationsEditor {...props} />;
+      case 'settings':
+        return <SettingsEditor {...props} />;
+      default:
+        return null;
+    }
+  };
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4">
+    <div className="mx-auto flex max-w-[110rem] flex-col gap-4">
       <QueryBlock
         isPending={studio.isPending}
         error={studio.error}
@@ -94,14 +188,23 @@ export function StudioPage({ instanceId }: { instanceId: string }) {
               }
             />
             <ErrorAlert error={save.error} />
-            <Tabs defaultValue="entities">
-              <TabsList>
-                <TabsTrigger value="entities">{t('cp.studio.tabs.entities')}</TabsTrigger>
-                <TabsTrigger value="publish">{t('cp.studio.tabs.publish')}</TabsTrigger>
-                <TabsTrigger value="modules">{t('cp.studio.tabs.modules')}</TabsTrigger>
-                <TabsTrigger value="reuse">{t('cp.studio.tabs.reuse')}</TabsTrigger>
+            <Tabs
+              value={section}
+              onValueChange={(v) => go(v as StudioSection)}
+              orientation="vertical"
+              className="grid gap-4 lg:grid-cols-[12rem_minmax(0,1fr)]"
+            >
+              <TabsList
+                aria-label={t('cp.studio.sectionsLabel')}
+                className="flex h-auto flex-row flex-wrap items-stretch justify-start gap-1 lg:flex-col"
+              >
+                {STUDIO_SECTIONS.map((x) => (
+                  <TabsTrigger key={x.id} value={x.id} className="justify-start">
+                    {t(`cp.studio.tabs.${x.id}`)}
+                  </TabsTrigger>
+                ))}
               </TabsList>
-              <TabsContent value="entities" className="flex flex-col gap-4 pt-4">
+              <TabsContent value="entities" className="flex min-w-0 flex-col gap-4">
                 {ctx.issues.length ? <IssueList ctx={ctx} /> : null}
                 <EntitiesPanel
                   ctx={ctx}
@@ -110,21 +213,28 @@ export function StudioPage({ instanceId }: { instanceId: string }) {
                   saving={save.isPending}
                 />
               </TabsContent>
-              <TabsContent value="publish" className="pt-4">
+              {STUDIO_SECTIONS.filter(
+                (x) => !['entities', 'publish', 'modules', 'reuse'].includes(x.id),
+              ).map((x) => (
+                <TabsContent key={x.id} value={x.id} className="min-w-0">
+                  {section === x.id ? designer(x.id) : null}
+                </TabsContent>
+              ))}
+              <TabsContent value="publish" className="min-w-0">
                 <PublishPanel
                   ctx={ctx}
                   instanceId={instanceId}
                   canPublish={can.has('studio.package.publish')}
                 />
               </TabsContent>
-              <TabsContent value="modules" className="pt-4">
+              <TabsContent value="modules" className="min-w-0">
                 <ModulesPanel
                   selection={ctx.selection}
                   source={ctx.selectionSource}
                   clientId={ctx.client.id}
                 />
               </TabsContent>
-              <TabsContent value="reuse" className="pt-4">
+              <TabsContent value="reuse" className="min-w-0">
                 <ReusePanel
                   instanceId={instanceId}
                   clientId={ctx.client.id}

@@ -18,6 +18,8 @@ import {
   selectionFrom,
   selectionPrice,
   selectionToEnabled,
+  studioChecks,
+  touchedObjects,
 } from '@nexus/core-metadata';
 import type { Route } from '@playwright/test';
 
@@ -68,10 +70,79 @@ export const MANIFESTS = [
               label: t('Name', 'নাম'),
             },
             { key: 'phone', type: 'phone', storage: 'column', label: t('Phone', 'ফোন') },
+            {
+              key: 'status',
+              type: 'select',
+              storage: 'column',
+              label: t('Status', 'অবস্থা'),
+              options: [
+                { value: 'active', label: t('Active', 'সক্রিয়') },
+                { value: 'left', label: t('Left', 'চলে গেছেন') },
+              ],
+            },
           ],
         },
       ],
+      forms: [
+        {
+          key: 'employee.default',
+          entity: 'hr_payroll.employee',
+          label: t('Employee', 'কর্মী'),
+          mode: ['create', 'edit', 'view'],
+          layout: {
+            tabs: [
+              {
+                key: 'main',
+                label: t('Employee', 'কর্মী'),
+                sections: [
+                  {
+                    key: 'basic',
+                    label: t('Basic', 'মৌলিক'),
+                    columns: 2,
+                    items: [{ field: 'full_name' }],
+                  },
+                  {
+                    key: 'contact',
+                    label: t('Contact', 'যোগাযোগ'),
+                    columns: 2,
+                    items: [{ field: 'phone' }, { field: 'status' }],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      reports: [
+        {
+          key: 'hr.employee_list',
+          label: t('Employee list', 'কর্মী তালিকা'),
+          category: 'hr',
+          source: { entity: 'hr_payroll.employee' },
+          columns: [{ key: 'name', expr: 'full_name', label: t('Name', 'নাম') }],
+        },
+      ],
+      settings: [
+        {
+          key: 'hr_payroll.grace_days',
+          type: 'int',
+          label: t('Late grace (minutes)', 'দেরির ছাড় (মিনিট)'),
+          default: 10,
+          min: 0,
+          max: 120,
+        },
+      ],
     },
+    components: [
+      { key: 'hr.SalaryCard', label: t('Salary card', 'বেতন কার্ড'), entity: 'hr_payroll.employee' },
+    ],
+    hooks: [
+      {
+        key: 'hr_payroll.employee.onboard',
+        label: t('Onboard', 'অনবোর্ড'),
+        entity: 'hr_payroll.employee',
+      },
+    ],
     features: [
       { key: 'hr_payroll.attendance', label: t('Attendance', 'হাজিরা') },
       { key: 'hr_payroll.payroll', label: t('Payroll', 'বেতন'), pricing: { monthly: 1500 } },
@@ -234,17 +305,103 @@ export class MockConsole {
     };
   }
 
+  releases: Record<string, unknown>[] = [
+    {
+      id: '0190f5a2-0000-7000-8000-0000000007a1',
+      version: '1.0.0',
+      channel: 'stable',
+      changelog: 'First release',
+      imageDigests: {},
+      minDbVersion: null,
+      manifestHash: 'a'.repeat(64),
+      modules: [{ key: 'core_admin', version: '1.0.0' }],
+      kid: 'release-20261201-a1b2c3',
+      status: 'published',
+      releasedAt: NOW,
+      yankedReason: null,
+      instances: 1,
+      createdAt: NOW,
+    },
+  ];
+
+  monitoring() {
+    const alert = {
+      id: '0190f5a2-0000-7000-8000-0000000008a1',
+      instanceId: INSTANCE_ID,
+      licenseId: null,
+      kind: 'heartbeat_missing',
+      severity: 'warning',
+      details: { hours: 50 },
+      createdAt: NOW,
+      resolvedAt: null,
+    };
+    return {
+      latestStable: '1.0.0',
+      counts: {
+        instances: 1,
+        healthy: 0,
+        heartbeatMissing: 1,
+        outdated: 0,
+        openAlerts: 1,
+        critical: 0,
+      },
+      instances: [
+        {
+          id: INSTANCE_ID,
+          name: 'Production',
+          clientId: CLIENT_ID,
+          clientName: 'ABC Properties',
+          env: 'prod',
+          status: 'active',
+          channel: 'stable',
+          runtimeVersion: '1.0.0',
+          packageVersion: null,
+          lastHeartbeatAt: '2026-12-03T04:00:00.000Z',
+          heartbeat: 'missing',
+          namedUsers: 12,
+          userLimit: 50,
+          diskFreePct: 42.5,
+          dbSizeMb: 512,
+          errors24h: 0,
+          backupOk: true,
+          versionsBehind: 0,
+          openAlerts: 1,
+        },
+      ],
+      alerts: [alert],
+      evaluatedAt: NOW,
+    };
+  }
+
   studioContext() {
     const selection = this.subscriptions.find((s) => s.status === 'active')!.selection;
     const modules = resolveModules(MANIFESTS, selectionToEnabled(selection));
     const base = modules.baseMetadata();
-    // Like the server: parse the overlay (applies defaults), then merge.
-    const overlay = OverlayPackageSchema.parse({
+    // Like the server: parse the overlay (applies defaults), merge, then the Studio checks.
+    const shape = OverlayPackageSchema.safeParse({
       packageVersion: this.packages.length + 1,
       requiresRuntime: '>=1.0.0 <2.0.0',
       operations: this.draft.operations,
     });
-    const merged = mergeMetadata(base, overlay, { modules });
+    const merged = shape.success
+      ? mergeMetadata(base, shape.data, { modules })
+      : {
+          ...mergeMetadata(base, null, { modules }),
+          errors: shape.error.issues.map((i) => ({
+            level: 'error' as const,
+            op: typeof i.path[1] === 'number' ? i.path[1] : undefined,
+            path: i.path.join('.'),
+            code: 'invalid' as const,
+            message: i.message,
+          })),
+        };
+    const extra =
+      shape.success && !merged.errors.length
+        ? studioChecks(merged.metadata, {
+            codeRefs: modules.codeRefs(),
+            touched: touchedObjects(this.draft.operations),
+          })
+        : [];
     const last = this.packages.at(-1);
     return {
       instance: this.instances[0],
@@ -255,12 +412,17 @@ export class MockConsole {
       selection,
       baseEntities: base.entities,
       effectiveEntities: merged.metadata.entities,
+      base: { ...base, owners: {} },
+      codeRefs: modules.codeRefs(),
+      permissions: modules
+        .catalog()
+        .entries.map((e) => ({ key: e.key, label: e.label, module: e.module })),
       draft: {
         operations: this.draft.operations,
         version: this.draft.version,
         updatedAt: this.draft.version ? NOW : null,
       },
-      issues: [...merged.errors, ...merged.warnings].map((i) => ({
+      issues: [...merged.errors, ...merged.warnings, ...extra].map((i) => ({
         level: i.level,
         ...(i.op !== undefined ? { op: i.op } : {}),
         path: i.path,
@@ -403,6 +565,78 @@ export class MockConsole {
       return this.json(route, 200, {
         data: [...this.packages].reverse().map((p) => this.packageView(p)),
       });
+    if (key === `POST /studio/${INSTANCE_ID}/print-preview`) {
+      const tpl = body['template'] as { html: string };
+      const bad = /<\s*script/i.test(tpl.html);
+      return this.json(route, 200, {
+        html: bad
+          ? null
+          : `<!doctype html><html lang="${String(body['locale'])}"><body>${tpl.html}</body></html>`,
+        issues: bad
+          ? [
+              {
+                level: 'error',
+                part: 'html',
+                line: 1,
+                column: 1,
+                code: 'script',
+                message: "Templates can't run scripts or load external resources",
+              },
+            ]
+          : [],
+        paper: { widthMm: 210, heightMm: 297 },
+        variables: [
+          { path: 'full_name', type: 'text', sample: 'Rupa Akter' },
+          { path: 'phone', type: 'phone', sample: '01711000000' },
+        ],
+      });
+    }
+    if (key === `POST /studio/${INSTANCE_ID}/report-preview`) {
+      const report = body['report'] as {
+        columns: { key: string; label: unknown; format?: string }[];
+      };
+      return this.json(route, 200, {
+        columns: report.columns.map((c) => ({
+          key: c.key,
+          label: c.label,
+          format: c.format ?? null,
+        })),
+        rows: [
+          Object.fromEntries(report.columns.map((c, i) => [c.key, i === 0 ? 'Rupa Akter' : '1'])),
+        ],
+        totals: {},
+        truncated: false,
+        sql: 'select "t"."full_name" as "name" from "hr_employees" "t" where "t"."tenant_id" = $1',
+        errors: [],
+      });
+    }
+    if (key === 'GET /monitoring') return this.json(route, 200, this.monitoring());
+    if (key === 'POST /monitoring/evaluate')
+      return this.json(route, 200, { opened: 1, resolved: 0, evaluatedAt: NOW });
+    if (key === 'GET /releases') return this.json(route, 200, { data: this.releases });
+    if (key === 'POST /releases') {
+      const r = {
+        ...this.releases[0]!,
+        id: '0190f5a2-0000-7000-8000-0000000007a2',
+        version: body['version'] as string,
+        status: 'draft',
+        changelog: body['changelog'] as string,
+        releasedAt: null,
+        kid: null,
+        instances: 0,
+      };
+      this.releases.unshift(r);
+      return this.json(route, 201, { release: r });
+    }
+    const pub = /^POST \/releases\/([^/]+)\/publish$/.exec(key);
+    if (pub) {
+      this.releases = this.releases.map((r) =>
+        r.id === pub[1]
+          ? { ...r, status: 'published', releasedAt: NOW, kid: 'release-20261205-a1b2c3' }
+          : r,
+      );
+      return this.json(route, 200, { release: this.releases.find((r) => r.id === pub[1]) });
+    }
     if (key === `POST /studio/${INSTANCE_ID}/publish`) {
       const pkg = {
         id: `0190f5a2-0000-7000-8000-00000000099${this.packages.length + 1}`,

@@ -47,6 +47,8 @@ export const VENDOR_PERMISSIONS: readonly VendorPermission[] = [
   P('studio.report.edit', 'studio', 'medium'),
   P('studio.print.edit', 'studio', 'medium'),
   P('studio.package.publish', 'studio', 'high'),
+  /** JSON of rules and compiled SQL in the designers (admins). */
+  P('studio.advanced.view', 'studio', 'medium'),
 ];
 
 const ALL = VENDOR_PERMISSIONS.map((p) => p.key);
@@ -66,7 +68,7 @@ export const VENDOR_ROLE_PERMISSIONS: Readonly<Record<VendorRole, readonly strin
       'cp.release.read',
       'cp.monitoring.read',
     ],
-    ...ALL.filter((k) => k.startsWith('studio.')),
+    ...ALL.filter((k) => k.startsWith('studio.') && k !== 'studio.advanced.view'),
   ],
   support: [
     'cp.client.read',

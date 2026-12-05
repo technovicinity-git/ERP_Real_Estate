@@ -89,7 +89,9 @@ test('Studio: custom field, base field override, custom entity, publish (EN + BN
   // Publish: the diff lists the three changes; the package appears.
   await page.getByRole('tab', { name: 'Diff & publish' }).click();
   await expect(page.getByTestId('diff').getByRole('listitem')).toHaveCount(3);
-  await expect(page.getByText(/^No problems:/)).toBeVisible();
+  // English-only labels on the new custom field and entity: warnings, publishing still allowed.
+  await expect(page.getByText(/warnings \(publishing is allowed\)/)).toBeVisible();
+  await expect(page.getByText(/No Bangla label/).first()).toBeVisible();
   await page.getByLabel('Notes').fill('Blood donor, mobile, site visits');
   await page.getByRole('button', { name: 'Publish' }).click();
   await expect(page.getByRole('cell', { name: 'v1' })).toBeVisible();

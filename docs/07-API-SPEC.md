@@ -378,8 +378,19 @@ Separate app (`control-api`), base `/cp/v1`, vendor auth with MFA.
 | Route | Key |
 |---|---|
 | `GET /studio/:instanceId` (→ instance, client, selection + source, base/effective entities, draft `{operations, version}`, issues, last package), `POST /studio/:instanceId/validate {operations?}`, `GET /studio/:instanceId/diff`, `GET /studio/:instanceId/packages`, `GET /studio/templates` | `cp.instance.read` |
-| `PUT /studio/:instanceId/draft {version, operations}` (409 when stale), `POST /studio/templates {key, name, description?, fromInstanceId}`, `POST /studio/:instanceId/apply-template {key, version}`, `POST /studio/:instanceId/copy-from {fromInstanceId, source: draft\|published, version}` | `studio.form.edit` |
+| `PUT /studio/:instanceId/draft {version, operations}` (409 when stale), `POST /studio/templates {key, name, description?, fromInstanceId}`, `POST /studio/:instanceId/apply-template {key, version}`, `POST /studio/:instanceId/copy-from {fromInstanceId, source: draft\|published, version}` | any `studio.*.edit` |
 | `POST /studio/:instanceId/publish {notes?}` (400 with the errors when invalid), `POST /studio/:instanceId/packages/:version/rollback` | `studio.package.publish` |
+| `POST /studio/:instanceId/print-preview {template, locale, sample?, operations?}` (→ `{html \| null, issues[{part, line, column, level, message}], paper, variables}`) | `studio.print.edit` |
+| `POST /studio/:instanceId/report-preview {report, params?, operations?}` (→ `{columns, rows, totals, truncated, sql, errors}`; `sql` only with `studio.advanced.view`) | `studio.report.edit` |
+
+The context (`GET /studio/:instanceId`) also returns `base` (the licensed base metadata bundle), `codeRefs {components, hooks}` and `permissions` (keys of the installation). Saving the draft, templates and copy accept any `studio.*.edit` key.
+
+**Built (P3-14)** — releases and monitoring:
+| Route | Key |
+|---|---|
+| `GET /releases` | `cp.release.read` |
+| `POST /releases {version, channel, changelog, imageDigests, minDbVersion?, manifests?}`, `POST /releases/:id/publish`, `POST /releases/:id/yank {reason}` | `cp.release.write` |
+| `GET /monitoring` (→ latest stable, counts, instances, open alerts, last run), `POST /monitoring/evaluate` | `cp.monitoring.read` |
 
 Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1; `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5.
 

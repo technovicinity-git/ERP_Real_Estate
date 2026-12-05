@@ -3,4 +3,5 @@
 export * from './format.js';
 export * from './load.js';
 export * from './locales.js';
+export * from './renderer-labels.js';
 export * from './translate.js';

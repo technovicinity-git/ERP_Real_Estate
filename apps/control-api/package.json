@@ -23,6 +23,8 @@
     "@nexus/control-contracts": "workspace:*",
     "@nexus/core-auth": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
+    "@nexus/core-print": "workspace:*",
+    "@nexus/core-report": "workspace:*",
     "@nexus/db": "workspace:*",
     "@nexus/licensing": "workspace:*",
     "@nexus/module-accounting": "workspace:*",

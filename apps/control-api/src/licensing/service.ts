@@ -98,9 +98,18 @@ export class LicenseService {
     licenseId: string | null,
     details: Record<string, unknown>,
   ) {
+    // Rule-type alerts (over_user_limit) stay one open alert per instance (partial unique index).
     await tx
       .insert(licenseAlerts)
-      .values({ kind, instanceId, licenseId, details, createdAt: this.now() });
+      .values({
+        kind,
+        instanceId,
+        licenseId,
+        details,
+        severity: kind === 'over_user_limit' ? 'warning' : 'critical',
+        createdAt: this.now(),
+      })
+      .onConflictDoNothing();
   }
 
   // --------------------------------------------------------------- vendor side
@@ -668,7 +677,10 @@ export class LicenseService {
         companies: body.companies,
         dbSizeMb: body.dbSizeMb ?? null,
         diskFreeMb: body.diskFreeMb ?? null,
+        diskTotalMb: body.diskTotalMb ?? null,
         errors24h: body.errors24h ?? null,
+        backupOk: body.lastBackup?.ok ?? null,
+        backupAt: body.lastBackup ? new Date(body.lastBackup.at) : null,
         fingerprint: body.fingerprint,
         installId: body.installId,
         ip,
@@ -701,12 +713,13 @@ export class LicenseService {
   }
 }
 
-function alertView(row: typeof licenseAlerts.$inferSelect): Alert {
+export function alertView(row: typeof licenseAlerts.$inferSelect): Alert {
   return {
     id: row.id,
     instanceId: row.instanceId,
     licenseId: row.licenseId,
     kind: row.kind as Alert['kind'],
+    severity: row.severity as Alert['severity'],
     details: row.details,
     createdAt: row.createdAt.toISOString(),
     resolvedAt: row.resolvedAt?.toISOString() ?? null,

@@ -74,8 +74,12 @@ Opened per instance. Works on a **draft overlay**; nothing reaches the client un
 - **Validation** with the runtime's own `mergeMetadata` against `resolveModules(release manifests, selection).baseMetadata()` (one release for now: `CATALOG_RUNTIME_VERSION`; P3-14's release registry will keep a snapshot per runtime version). Errors carry the operation index; the context returns base and effective entities.
 - **Studio UI**: Entities (base + custom, search) → field editor: base fields (rename EN/BN, required, hide/show — `patchField`/`hideField`, one operation per field), custom fields (`addField` with storage `cf`: text, long text, whole/decimal number, money, date, yes/no, choice list with options, link to a record, e-mail, phone; edit, remove), **New custom entity** wizard (`x.<name>` / `x_<name>`, labels EN/BN, title field, scope). Modules & features tab shows the selection; Templates & copy (see §3.4). Every change saves the draft and shows the issues; EN/BN, keyboard, responsive.
 
+**Built (P3-09 / P3-10 / P3-11)** — the Studio page has a section per screen (`?section=&item=` in the URL): Forms, Lists & views, Workflows, Automations, Number series, Print templates, Reports, Dashboards, Menus, Role templates, Translations, Settings, next to Entities, Diff & publish, Modules, Templates & copy. Each designer edits one object as one `put*` operation (restore base = remove it; hide base = `hide*`), keeps an undo/redo history, saves with Ctrl+S, and validates **live** in the browser with the same `mergeMetadata` + `studioChecks` the server runs. Designers are desktop tools (≥ 1280 px; a notice below). Coded parts are declared in module manifests (`components`, `hooks`) so pickers list them and unknown names are rejected. Previews never touch client data: forms render a sample record with the runtime `MetadataForm`; print templates render through the runtime Handlebars pipeline (`POST /studio/:id/print-preview`, HTML in a sandboxed frame); reports run in memory over sample records (`POST /studio/:id/report-preview`, same semantics as the SQL compiler; compiled SQL shown to `studio.advanced.view`). Keys: forms/views/menus/numbering/roles/translations/settings `studio.form.edit`, workflows/automations `studio.workflow.edit`, reports/dashboards `studio.report.edit`, print `studio.print.edit`.
+
 ### 3.2 Validation (server-side, in control-api)
 Studio uses the **same `packages/core-metadata`** validator as the runtime, against the base metadata of the instance's **runtime version** (control-api stores base metadata snapshot for each release). Guarantees a package that publishes will load.
+
+**Built (P3-14)**: the base is the manifest snapshot of the release the instance reports in its heartbeat (`releases.manifests`); a new instance (no heartbeat yet) or an unknown/yanked version uses this build's manifests; `requiresRuntime` = `>=<that version> <next major>`. On top of the merge, `studioChecks` (registered components/hooks, required fields on create forms, report column paths and numeric aggregates, role keys used as approvers, missing Bangla on what the draft changes) and print template linting run before publish.
 
 ### 3.3 Feature selection (select / deselect before delivery)
 
@@ -196,12 +200,16 @@ Rollback = publish a previous package content as a new version.
 - Rollout: choose instances or channel; VPS agent downloads, runs DB backup, pulls images, runs migrations, health-checks, switches; automatic rollback on failed health check.
 - Clients may be allowed a maintenance window setting.
 
+**Built (P3-14)** — `releases` (version, channel, changelog, image digests, min DB version, **module manifests snapshot** + hash, status draft → published → yanked, release-key signed manifest `nexus-release+jws`, audit). The running build registers itself at start (draft); CI registers other builds with their manifests (`POST /releases {…, manifests}`). Console **Releases** lists versions with instance counts; publish/yank need `cp.release.write`. Rollout to instances (image pull, migrations, health checks) comes with the installer/agent update work.
+
 ## 6. Monitoring rules (alerts)
 - No heartbeat for 48h → warning; 7 days → contact client.
 - Same license fingerprint mismatch / two instances using one license → alert (possible copy).
 - Named users > licensed → alert + runtime enforces.
 - Version drift > 2 minor versions → reminder.
 - Disk free < 10% / backup failed → alert.
+
+**Built (P3-14)** — `MonitoringService` runs the rules every 10 minutes (and `POST /monitoring/evaluate`): `heartbeat_missing` (48 h since the last heartbeat, or since activation; warning), `heartbeat_missing_long` (7 days; critical — contact the client), `version_drift` (> 2 minor versions behind the latest published stable of the same major; info), `disk_low` (free < 10 % of the data disk the agent reports), `backup_failed` (the agent's last backup result), `over_user_limit` (opened by the license server, closed here once back under). One open alert per rule and instance (partial unique index); alerts close by themselves when the condition clears (`resolved_by` null = the system); license anomalies stay for staff to resolve. Console **Monitoring**: per instance heartbeat state (ok/late/missing/lost/never), version and drift, users vs limit, disk, backups, open alerts; counts and severities.
 
 ## 7. Security of the Control Plane
 - Only vendor staff; MFA mandatory; IP allowlist optional.

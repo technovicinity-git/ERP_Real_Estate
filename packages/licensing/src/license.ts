@@ -69,7 +69,11 @@ export const HeartbeatRequestSchema = z.object({
   companies: z.number().int().min(0),
   dbSizeMb: z.number().int().min(0).optional(),
   diskFreeMb: z.number().int().min(0).optional(),
+  /** Size of the data disk, for the "disk free < 10%" rule (04 §6). */
+  diskTotalMb: z.number().int().min(0).optional(),
   errors24h: z.number().int().min(0).optional(),
+  /** Result of the last backup run by the agent, when it runs backups. */
+  lastBackup: z.object({ at: z.iso.datetime(), ok: z.boolean() }).optional(),
   nonce: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
   ts: z.iso.datetime(),
 });

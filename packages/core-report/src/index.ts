@@ -2,3 +2,4 @@
 // exports (CSV/XLSX/HTML).
 export * from './compile.js';
 export * from './export.js';
+export * from './preview.js';

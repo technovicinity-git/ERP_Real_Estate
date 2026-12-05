@@ -2,6 +2,8 @@
 
 **Status:** Approved · **Gates:** P3-11 · **Sources:** docs/04 §3.1 (10), docs/03 §12 (ReportDefinition), docs/09 §2.1 (`report.<key>`)
 
+> **Build note (P3-11, 2026-12-05):** built as specified except conditional sums and calculated columns (Q2), deferred until the runtime report engine evaluates them. Preview runs in memory on sample records with the SQL compiler's semantics (parity-tested). See docs/12 decisions.
+
 ## 1. Purpose & context
 
 - **Job to be done:** build a client-specific report from metadata — source entity, joins via

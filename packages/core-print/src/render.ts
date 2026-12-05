@@ -56,6 +56,9 @@ const KNOWN_HELPERS = {
   title: true,
 } as const;
 
+/** The helpers a template may call (and nothing else). */
+export const PRINT_HELPERS = Object.keys(KNOWN_HELPERS) as (keyof typeof KNOWN_HELPERS)[];
+
 const require = createRequire(import.meta.url);
 
 let fontCss: string | null = null;

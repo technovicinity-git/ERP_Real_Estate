@@ -10,7 +10,7 @@ export type Op = Record<string, unknown>;
 
 export interface I18n {
   en: string;
-  bn?: string;
+  bn?: string | undefined;
 }
 
 /** What the field editor produces (03 §4, a subset of the field types). */
@@ -183,4 +183,160 @@ export function describeOp(op: Op | undefined): string {
   const entity = typeof op['entity'] === 'string' ? op['entity'] : (entityOf(op)?.key ?? '');
   const field = fieldKey(op);
   return `${String(op['op'])} ${entity}${field ? `.${field}` : ''}`;
+}
+
+// ------------------------------------------------------------------ designers (P3-09..P3-11)
+// Objects with a key (forms, views, workflows, automations, reports, dashboards, print templates,
+// number series, role templates) are edited as ONE `put*` operation per key; restoring the base
+// removes it. Hiding a base object is a `hide*` operation.
+
+export const PUT_KINDS = {
+  form: { op: 'putForm', prop: 'form', hide: 'hideForm', collection: 'forms' },
+  view: { op: 'putView', prop: 'view', hide: 'hideView', collection: 'views' },
+  workflow: { op: 'putWorkflow', prop: 'workflow', hide: 'hideWorkflow', collection: 'workflows' },
+  automation: {
+    op: 'putAutomation',
+    prop: 'automation',
+    hide: 'hideAutomation',
+    collection: 'automations',
+  },
+  report: { op: 'putReport', prop: 'report', hide: 'hideReport', collection: 'reports' },
+  dashboard: {
+    op: 'putDashboard',
+    prop: 'dashboard',
+    hide: 'hideDashboard',
+    collection: 'dashboards',
+  },
+  print: {
+    op: 'putPrintTemplate',
+    prop: 'template',
+    hide: 'hidePrintTemplate',
+    collection: 'printTemplates',
+  },
+  numbering: {
+    op: 'putNumberSeries',
+    prop: 'numberSeries',
+    hide: null,
+    collection: 'numberSeries',
+  },
+  role: {
+    op: 'putRoleTemplate',
+    prop: 'roleTemplate',
+    hide: 'hideRoleTemplate',
+    collection: 'roleTemplates',
+  },
+} as const;
+export type PutKind = keyof typeof PUT_KINDS;
+
+const putKey = (o: Op, kind: PutKind) =>
+  o['op'] === PUT_KINDS[kind].op
+    ? (o[PUT_KINDS[kind].prop] as { key?: string } | undefined)?.key
+    : undefined;
+
+/** The draft's version of an object, if the draft puts it. */
+export function findPut<T = Record<string, unknown>>(
+  ops: readonly Op[],
+  kind: PutKind,
+  key: string,
+): T | undefined {
+  const op = ops.find((o) => putKey(o, kind) === key);
+  return op ? (op[PUT_KINDS[kind].prop] as T) : undefined;
+}
+
+/** Puts (adds or replaces in place) an object; un-hides it if it was hidden. */
+export function putObject(ops: readonly Op[], kind: PutKind, obj: { key: string }): Op[] {
+  const { op, prop, hide } = PUT_KINDS[kind];
+  const next: Op = { op, [prop]: obj };
+  const rest = ops.filter((o) => !(hide && o['op'] === hide && o['key'] === obj.key));
+  const i = rest.findIndex((o) => putKey(o, kind) === obj.key);
+  if (i < 0) return [...rest, next];
+  return rest.map((o, j) => (j === i ? next : o));
+}
+
+/** Drops the draft's version of an object (the base one, if any, applies again). */
+export function removePut(ops: readonly Op[], kind: PutKind, key: string): Op[] {
+  return ops.filter((o) => putKey(o, kind) !== key);
+}
+
+export function isHiddenObject(ops: readonly Op[], kind: PutKind, key: string): boolean {
+  const hide = PUT_KINDS[kind].hide;
+  return !!hide && ops.some((o) => o['op'] === hide && o['key'] === key);
+}
+
+/** Hides a base object (and drops any draft version of it), or shows it again. */
+export function setObjectHidden(
+  ops: readonly Op[],
+  kind: PutKind,
+  key: string,
+  hidden: boolean,
+): Op[] {
+  const hide = PUT_KINDS[kind].hide;
+  if (!hide) return [...ops];
+  const rest = removePut(ops, kind, key).filter((o) => !(o['op'] === hide && o['key'] === key));
+  return hidden ? [...rest, { op: hide, key }] : rest;
+}
+
+/** Sets a module setting's value for this client (`setSetting`), or clears it (undefined). */
+export function setSettingValue(ops: readonly Op[], key: string, value: unknown): Op[] {
+  const rest = ops.filter((o) => !(o['op'] === 'setSetting' && o['key'] === key));
+  return value === undefined ? rest : [...rest, { op: 'setSetting', key, value }];
+}
+
+export function settingValue(ops: readonly Op[], key: string): unknown {
+  return ops.find((o) => o['op'] === 'setSetting' && o['key'] === key)?.['value'];
+}
+
+/** Sets a label override (`putTranslation`); empty text removes it. */
+export function setTranslation(
+  ops: readonly Op[],
+  locale: 'en' | 'bn',
+  key: string,
+  text: string,
+): Op[] {
+  const same = (o: Op) => {
+    const tr = o['translation'] as { locale?: string; key?: string } | undefined;
+    return o['op'] === 'putTranslation' && tr?.locale === locale && tr.key === key;
+  };
+  const rest = ops.filter((o) => !same(o));
+  const trimmed = text.trim();
+  if (!trimmed) return rest;
+  const op: Op = { op: 'putTranslation', translation: { locale, key, text: trimmed } };
+  const i = ops.findIndex(same);
+  if (i < 0) return [...rest, op];
+  const out = [...ops];
+  out[i] = op;
+  return out;
+}
+
+export function translationOf(
+  ops: readonly Op[],
+  locale: 'en' | 'bn',
+  key: string,
+): string | undefined {
+  const op = ops.find((o) => {
+    const tr = o['translation'] as { locale?: string; key?: string } | undefined;
+    return o['op'] === 'putTranslation' && tr?.locale === locale && tr.key === key;
+  });
+  return (op?.['translation'] as { text?: string } | undefined)?.text;
+}
+
+/** Replaces the whole menu (`putMenu`), or goes back to the base menu (null). */
+export function setMenu(ops: readonly Op[], menu: Record<string, unknown> | null): Op[] {
+  const rest = ops.filter((o) => o['op'] !== 'putMenu' && o['op'] !== 'hideMenuItem');
+  return menu ? [...rest, { op: 'putMenu', menu }] : rest;
+}
+
+/** A copy without some keys (instead of destructuring into unused variables). */
+export function omit<T extends object, K extends keyof T>(obj: T, ...keys: K[]): Omit<T, K> {
+  const out = { ...obj };
+  for (const k of keys) delete out[k];
+  return out;
+}
+
+/** Display text of an unknown value (objects as JSON, nothing as ''). */
+export function asText(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint') return String(v);
+  return JSON.stringify(v);
 }

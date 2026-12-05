@@ -5,6 +5,8 @@ import {
   DiffResponseSchema,
   PackageListResponseSchema,
   PackageResponseSchema,
+  PrintPreviewResponseSchema,
+  ReportPreviewResponseSchema,
   StarterTemplateListResponseSchema,
   StarterTemplateSchema,
   type StudioContext,
@@ -166,4 +168,41 @@ export function useCopyConfig(instanceId: string) {
     (body: { fromInstanceId: string; source: 'draft' | 'published'; version: number }) =>
       http.post(`/studio/${instanceId}/copy-from`, { body, schema: StudioContextSchema }),
   );
+}
+
+// ------------------------------------------------------------------ previews (P3-11)
+
+/** Renders a print template on a sample record (server: same Handlebars pipeline as the runtime). */
+export function usePrintPreview(instanceId: string) {
+  const http = useHttp();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: (body: {
+      template: Record<string, unknown>;
+      locale: 'en' | 'bn';
+      sample: number;
+      operations?: Op[];
+    }) =>
+      http.post(`/studio/${instanceId}/print-preview`, {
+        body,
+        schema: PrintPreviewResponseSchema,
+      }),
+  });
+}
+
+/** Runs a report definition on sample data (compiled SQL only for studio.advanced.view). */
+export function useReportPreview(instanceId: string) {
+  const http = useHttp();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: (body: {
+      report: Record<string, unknown>;
+      params: Record<string, unknown>;
+      operations?: Op[];
+    }) =>
+      http.post(`/studio/${instanceId}/report-preview`, {
+        body,
+        schema: ReportPreviewResponseSchema,
+      }),
+  });
 }

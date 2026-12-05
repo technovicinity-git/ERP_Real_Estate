@@ -138,7 +138,7 @@ describe('signing keys (P3-03)', () => {
       (res.body as { keys: { purpose: string; publicKey: string }[] }).keys
         .map((k) => k.purpose)
         .sort(),
-    ).toEqual(['license', 'package']);
+    ).toEqual(['license', 'package', 'release']);
   });
 });
 

@@ -31,9 +31,11 @@ describe('consoleNav', () => {
       'overview',
       'clients',
       'catalog',
+      'monitoring',
       'alerts',
       'security',
     ]);
+    expect(ids(['cp.release.read'])).toEqual(['overview', 'releases', 'security']);
   });
 
   it('shows the overview and account security to every signed-in vendor user', () => {

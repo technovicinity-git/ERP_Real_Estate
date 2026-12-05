@@ -2,7 +2,8 @@
 // vendor is the only tenant, so tables have no tenant_id / RLS; the app role (`nexus_app`) has
 // data privileges but no DDL, and can't change or delete audit rows (migration 0001).
 // P3-01: vendor users, sessions, recovery codes, the audit log. P3-02: clients, instances, catalog
-// prices, subscriptions. P3-04: licenses, activations, heartbeats, alerts.
+// prices, subscriptions. P3-04: licenses, activations, heartbeats, alerts. P3-14: releases,
+// monitoring runs.
 import { newId } from '@nexus/db';
 import { sql } from 'drizzle-orm';
 import {
@@ -311,7 +312,10 @@ export const heartbeats = pgTable(
     companies: integer('companies').notNull(),
     dbSizeMb: integer('db_size_mb'),
     diskFreeMb: integer('disk_free_mb'),
+    diskTotalMb: integer('disk_total_mb'),
     errors24h: integer('errors_24h'),
+    backupOk: boolean('backup_ok'),
+    backupAt: tz('backup_at'),
     fingerprint: text('fingerprint').notNull(),
     installId: text('install_id').notNull(),
     ip: inet('ip'),
@@ -332,14 +336,28 @@ export const licenseAlerts = pgTable(
     id: uuid('id').primaryKey().$defaultFn(newId),
     instanceId: uuid('instance_id').references(() => instances.id),
     licenseId: uuid('license_id').references(() => licenses.id),
-    /** duplicate_fingerprint | fingerprint_mismatch | revoked_license_used | bad_signature | replay | over_user_limit */
+    /**
+     * License: duplicate_fingerprint | fingerprint_mismatch | revoked_license_used | bad_signature |
+     * replay | over_user_limit. Monitoring rules (P3-14): heartbeat_missing |
+     * heartbeat_missing_long | version_drift | disk_low | backup_failed.
+     */
     kind: text('kind').notNull(),
+    /** info | warning | critical */
+    severity: text('severity').notNull().default('warning'),
     details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: tz('created_at').notNull(),
     resolvedAt: tz('resolved_at'),
     resolvedBy: uuid('resolved_by'),
   },
-  (t) => [index('license_alerts_open_idx').on(t.resolvedAt, t.createdAt)],
+  (t) => [
+    index('license_alerts_open_idx').on(t.resolvedAt, t.createdAt),
+    // One open alert per rule and instance: re-evaluating never stacks duplicates.
+    uniqueIndex('license_alerts_open_rule_key')
+      .on(t.instanceId, t.kind)
+      .where(
+        sql`${t.resolvedAt} is null and ${t.kind} in ('heartbeat_missing','heartbeat_missing_long','version_drift','disk_low','backup_failed','over_user_limit')`,
+      ),
+  ],
 );
 
 // ------------------------------------------------------------------ P3-07 / P3-12 Studio
@@ -401,3 +419,42 @@ export const starterTemplates = pgTable(
       .where(sql`${t.deletedAt} is null`),
   ],
 );
+
+// ------------------------------------------------------------------ P3-14 releases & monitoring
+
+/**
+ * Runtime releases (04 §5). Each keeps a SNAPSHOT of the module manifests it ships — the base
+ * metadata Studio validates drafts against for instances on that version (04 §3.2) — and, once
+ * published, a release manifest signed with the release key.
+ */
+export const releases = pgTable(
+  'releases',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    /** Semver of the runtime (`1.4.0`). */
+    releaseVersion: text('release_version').notNull(),
+    /** stable | beta */
+    channel: text('channel').notNull().default('stable'),
+    changelog: text('changelog').notNull(),
+    imageDigests: jsonb('image_digests').$type<Record<string, string>>().notNull().default({}),
+    minDbVersion: text('min_db_version'),
+    manifests: jsonb('manifests').$type<unknown[]>().notNull(),
+    manifestHash: text('manifest_hash').notNull(),
+    /** draft | published | yanked */
+    status: text('status').notNull().default('draft'),
+    token: text('token'),
+    kid: text('kid'),
+    releasedAt: tz('released_at'),
+    yankedReason: text('yanked_reason'),
+    ...audited(),
+  },
+  (t) => [uniqueIndex('releases_version_key').on(t.releaseVersion)],
+);
+
+/** Runs of the monitoring rules (04 §6): when they last ran and what changed. */
+export const monitoringRuns = pgTable('monitoring_runs', {
+  id: uuid('id').primaryKey().$defaultFn(newId),
+  at: tz('at').notNull(),
+  opened: integer('opened').notNull(),
+  resolved: integer('resolved').notNull(),
+});

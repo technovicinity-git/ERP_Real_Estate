@@ -2,6 +2,8 @@
 
 **Status:** Approved · **Gates:** P3-09 · **Sources:** docs/04 §3.1 (4), §3.2, docs/03 §4.1 (Expr), §6 (FormDefinition)
 
+> **Build note (P3-09, 2026-12-05):** built as specified; drag and drop is native HTML5 (mouse) plus the keyboard pick-up pattern — no drag library. The phone preview shows the width; columns collapse by viewport in the runtime renderer. See docs/12 decisions.
+
 ## 1. Purpose & context
 
 - **Job to be done:** a vendor consultant lays out a client's form — tabs, sections, columns,

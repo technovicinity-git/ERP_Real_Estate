@@ -1,12 +1,18 @@
-// Studio API (docs/04 §3–4, 07 §5; P3-07/P3-12). Editing the draft needs studio.form.edit;
-// publishing and rollback studio.package.publish; reading needs cp.instance.read.
+// Studio API (docs/04 §3–4, 07 §5; P3-07/P3-12). Editing the draft needs a studio.*.edit key;
+// publishing and rollback studio.package.publish; reading needs cp.instance.read. Previews on
+// sample data (P3-11): print needs studio.print.edit, reports studio.report.edit (compiled SQL
+// only with studio.advanced.view).
 import {
   ApplyTemplateRequestSchema,
   CopyConfigRequestSchema,
   DiffResponseSchema,
   PackageListResponseSchema,
   PackageResponseSchema,
+  PrintPreviewRequestSchema,
+  PrintPreviewResponseSchema,
   PublishRequestSchema,
+  ReportPreviewRequestSchema,
+  ReportPreviewResponseSchema,
   SaveDraftRequestSchema,
   SaveTemplateRequestSchema,
   StarterTemplateListResponseSchema,
@@ -19,16 +25,23 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { actorOf } from '../audit.js';
-import { requirePermission } from '../auth/http.js';
+import { requireAnyPermission, requirePermission } from '../auth/http.js';
 import { validated } from '../middleware/validate.js';
 import type { StudioService } from '../studio/service.js';
 
 const Instance = z.object({ instanceId: z.uuid() });
+/** Saving the draft (and templates, copy) needs any of the designer keys. */
+const STUDIO_EDIT_KEYS = [
+  'studio.form.edit',
+  'studio.workflow.edit',
+  'studio.report.edit',
+  'studio.print.edit',
+] as const;
 
 export function studioRoutes(studio: StudioService): Router {
   const r = Router();
   const read = requirePermission('cp.instance.read');
-  const edit = requirePermission('studio.form.edit');
+  const edit = requireAnyPermission(STUDIO_EDIT_KEYS);
   const publish = requirePermission('studio.package.publish');
 
   r.get('/studio/templates', read, async (_req, res) => {
@@ -72,6 +85,33 @@ export function studioRoutes(studio: StudioService): Router {
       async ({ params, body }, _req, res) => {
         res.json(
           ValidateResponseSchema.parse(await studio.validate(params.instanceId, body.operations)),
+        );
+      },
+    ),
+  );
+  r.post(
+    '/studio/:instanceId/print-preview',
+    requirePermission('studio.print.edit'),
+    validated(
+      { params: Instance, body: PrintPreviewRequestSchema },
+      async ({ params, body }, _req, res) => {
+        res.json(
+          PrintPreviewResponseSchema.parse(await studio.printPreview(params.instanceId, body)),
+        );
+      },
+    ),
+  );
+  r.post(
+    '/studio/:instanceId/report-preview',
+    requirePermission('studio.report.edit'),
+    validated(
+      { params: Instance, body: ReportPreviewRequestSchema },
+      async ({ params, body }, req, res) => {
+        const advanced = req.vendor?.permissions.has('studio.advanced.view') ?? false;
+        res.json(
+          ReportPreviewResponseSchema.parse(
+            await studio.reportPreview(params.instanceId, body, advanced),
+          ),
         );
       },
     ),

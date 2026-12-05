@@ -41,6 +41,7 @@ export {
   DialogTrigger,
 } from './primitives/dialog.js';
 export { Input } from './primitives/input.js';
+export { NativeSelect } from './primitives/native-select.js';
 export {
   Popover,
   PopoverAnchor,

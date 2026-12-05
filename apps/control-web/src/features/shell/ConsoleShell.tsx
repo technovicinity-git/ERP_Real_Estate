@@ -7,9 +7,11 @@ import {
   AlertIcon,
   BuildingIcon,
   DashboardIcon,
+  DownloadIcon,
   LockIcon,
   MenuIcon,
   ProjectIcon,
+  ReportIcon,
 } from '@nexus/icons';
 import {
   AppShell,
@@ -34,7 +36,9 @@ const ICONS = {
   overview: <DashboardIcon size={20} />,
   clients: <BuildingIcon size={20} />,
   catalog: <ProjectIcon size={20} />,
+  monitoring: <ReportIcon size={20} />,
   alerts: <AlertIcon size={20} />,
+  releases: <DownloadIcon size={20} />,
   security: <LockIcon size={20} />,
 } as const;
 
