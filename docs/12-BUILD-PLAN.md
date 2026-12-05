@@ -63,7 +63,7 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 ## Phase 3 — Control Plane, Licensing, Packages
 | ID | Task | Size | Read | AC |
 |---|---|---|---|---|
-| P3-01 | control-api + control-web scaffold, vendor auth with mandatory MFA | M | 04 §1, §7 | Login + MFA works |
+| P3-01 | control-api + control-web scaffold, vendor auth with mandatory MFA (built: own `nexus_control` schema/migrations as `nexus_api`, append-only audit; password → `mfa` or `enroll` stage, never a full session; vendor roles = key bundles in `@nexus/control-contracts`; optional IP allowlist; shared `@nexus/server-kit`; console sign-in/enrol/code/password/security, EN+BN) | M | 04 §1, §7 | Login + MFA works |
 | P3-02 | Clients, instances, module/feature catalog (tree from manifests), subscriptions CRUD | M | 04 §2 | Screens + API tests |
 | P3-02b | Feature selection UI: checkbox tree (module → feature → sub-feature → item), edition presets, dependency auto-select/block, "what will be removed" panel, price total; saved to subscription → license + package | M | 04 §3.3 | Deselecting a dependency prompts; resulting license lists exact features; runtime reflects it after publish |
 | P3-03 | Signing service abstraction (KMS-ready; local file key for dev) with `kid` | S | 05 §3, 04 §7 | Sign/verify tests; key rotation test |

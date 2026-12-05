@@ -31,6 +31,9 @@
 - Invited from the member record: an e-mail/SMS link sets the first password; counted against the license's member-user limit, not named staff users.
 - SSO (Google/Microsoft) — later, as plugin.
 
+### 1.2 Vendor users (Control Plane, P3-01)
+Separate accounts, database and keys (04 §7). MFA is mandatory — set up at the first sign-in and never turned off by the user; sessions idle 30 min / absolute 12 h; lockout counts wrong passwords and codes together; optional IP allowlist. Vendor roles are bundles of permission keys (`@nexus/control-contracts`), checked by key only.
+
 ## 2. Authorization model (fully admin-controllable RBAC)
 
 The **client Super Admin** controls access completely from the ERP admin panel: they create roles, tick permissions, set data scope, field access, amount limits and approval rights, and assign them to users. No code or vendor involvement is needed. The vendor only decides **which features exist** in that ERP (see `04-MASTER-CONTROL-PLANE.md §3.3`); RBAC then controls **who can do what** inside those features.

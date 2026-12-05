@@ -106,15 +106,23 @@ describe('.env.example connection URLs agree with the compose settings', () => {
     expect(url.pathname).toBe(`/${envValue('POSTGRES_DB')}`);
   });
 
-  it('CONTROL_DATABASE_URL points at the database created by the init script', () => {
+  it('CONTROL_DATABASE_URL points at the database created by the init script, as the app role', () => {
     const url = new URL(envValue('CONTROL_DATABASE_URL'));
     const dbName = url.pathname.slice(1);
-    expect(url.username).toBe(envValue('POSTGRES_USER'));
+    expect(url.username).toBe(new URL(envValue('DATABASE_URL')).username);
+    expect(url.username).not.toBe(envValue('POSTGRES_USER'));
+    expect(url.password).toBe(envValue('APP_DB_PASSWORD'));
     expect(url.port).toBe(envValue('POSTGRES_PORT'));
     expect(dbName).not.toBe(envValue('POSTGRES_DB'));
     expect(readText('infra/dev/postgres/init/10-create-databases.sql')).toContain(
       `CREATE DATABASE ${dbName};`,
     );
+  });
+
+  it('CONTROL_MIGRATION_DATABASE_URL uses the owner on the control database', () => {
+    const url = new URL(envValue('CONTROL_MIGRATION_DATABASE_URL'));
+    expect(url.username).toBe(envValue('POSTGRES_USER'));
+    expect(url.pathname).toBe(new URL(envValue('CONTROL_DATABASE_URL')).pathname);
   });
 
   it('VALKEY_URL uses the Valkey password and port', () => {

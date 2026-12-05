@@ -233,9 +233,139 @@ importers:
 
   apps/agent: {}
 
-  apps/control-api: {}
+  apps/control-api:
+    dependencies:
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@nexus/control-contracts':
+        specifier: workspace:*
+        version: link:../../packages/control-contracts
+      '@nexus/core-auth':
+        specifier: workspace:*
+        version: link:../../packages/core-auth
+      '@nexus/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@nexus/server-kit':
+        specifier: workspace:*
+        version: link:../../packages/server-kit
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      express:
+        specifier: 5.3.0
+        version: 5.3.0
+      ioredis:
+        specifier: 6.0.0
+        version: 6.0.0
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      pino:
+        specifier: 10.4.0
+        version: 10.4.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@testcontainers/postgresql':
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
+      '@types/express':
+        specifier: 5.0.6
+        version: 5.0.6
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      '@types/supertest':
+        specifier: 7.2.1
+        version: 7.2.1
+      drizzle-kit:
+        specifier: 0.31.11
+        version: 0.31.11
+      supertest:
+        specifier: 7.3.2
+        version: 7.3.2
+      testcontainers:
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
 
-  apps/control-web: {}
+  apps/control-web:
+    dependencies:
+      '@hookform/resolvers':
+        specifier: 7.0.7
+        version: 7.0.7(react-hook-form@7.92.0(@types/react@19.3.3)(react@19.3.1))(zod@4.6.7)
+      '@nexus/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@nexus/control-contracts':
+        specifier: workspace:*
+        version: link:../../packages/control-contracts
+      '@nexus/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@nexus/icons':
+        specifier: workspace:*
+        version: link:../../packages/icons
+      '@nexus/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tanstack/react-query':
+        specifier: 5.108.4
+        version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      next:
+        specifier: 16.4.6
+        version: 16.4.6(@babel/core@7.29.16)(@playwright/test@1.65.1)(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      next-themes:
+        specifier: 0.4.6
+        version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      react-hook-form:
+        specifier: 7.92.0
+        version: 7.92.0(@types/react@19.3.3)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@axe-core/playwright':
+        specifier: 4.14.1
+        version: 4.14.1(playwright-core@1.65.1)
+      '@playwright/test':
+        specifier: 1.65.1
+        version: 1.65.1
+      '@tailwindcss/postcss':
+        specifier: 4.3.5
+        version: 4.3.5
+      '@testing-library/react':
+        specifier: 16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@testing-library/user-event':
+        specifier: 14.6.13
+        version: 14.6.13(@testing-library/dom@10.4.2)
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.3)
+      jsdom:
+        specifier: 31.0.1
+        version: 31.0.1(@noble/hashes@1.8.0)
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
 
   apps/erp-api:
     dependencies:
@@ -299,6 +429,9 @@ importers:
       '@nexus/module-reports':
         specifier: workspace:*
         version: link:../../modules/reports
+      '@nexus/server-kit':
+        specifier: workspace:*
+        version: link:../../packages/server-kit
       bullmq:
         specifier: 6.7.6
         version: 6.7.6(ioredis@6.0.0)(pg@8.23.1)
@@ -579,6 +712,15 @@ importers:
       decimal.js:
         specifier: 10.6.0
         version: 10.6.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/control-contracts:
+    dependencies:
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -929,6 +1071,34 @@ importers:
   packages/licensing: {}
 
   packages/plugin-sdk: {}
+
+  packages/server-kit:
+    dependencies:
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@nexus/db':
+        specifier: workspace:*
+        version: link:../db
+      express:
+        specifier: 5.3.0
+        version: 5.3.0
+      ioredis:
+        specifier: 6.0.0
+        version: 6.0.0
+      pino:
+        specifier: 10.4.0
+        version: 10.4.0
+      pino-http:
+        specifier: 11.0.0
+        version: 11.0.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/express':
+        specifier: 5.0.6
+        version: 5.0.6
 
   packages/stores:
     dependencies:

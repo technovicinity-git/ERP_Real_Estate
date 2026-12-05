@@ -45,6 +45,7 @@ apps/
   installer/          CLI for VPS install/upgrade (Node SEA binary)
 packages/
   contracts/          Zod schemas + TS types shared by api/web
+  control-contracts/  Zod schemas + vendor permission keys of the Control Plane API (control-api/control-web only)
   db/                 Drizzle schema, migrations, repository base
   core-metadata/      Entity/field/form/view definitions, validator, merger
   core-auth/          Auth, sessions, RBAC evaluator
@@ -60,6 +61,7 @@ packages/
   plugin-sdk/         Plugin interface for client-specific code
   ui/                 Shared React components, form renderer, data grid
   icons/              Reusable SVG icon components (generated with SVGR)
+  server-kit/         Express plumbing shared by erp-api and control-api: logger, request id, errors, health, rate-limit counters
   api-client/         Typed fetch wrapper, query-key factories, TanStack Query custom hooks
   stores/             Shared Zustand stores (UI, session, preferences)
   i18n/               Translation loader + en/bn base dictionaries

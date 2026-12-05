@@ -17,6 +17,8 @@ export const ERROR_HTTP_STATUS = {
   FIELD_FORBIDDEN: 403,
   /** Too many failed logins; `Retry-After` says when to try again (09 §1). */
   ACCOUNT_LOCKED: 403,
+  /** Vendor console (04 §7): MFA is mandatory and not set up yet — only enrolment is allowed. */
+  MFA_SETUP_REQUIRED: 403,
   /** Signed in with a temporary password: only me/logout/password change are allowed. */
   PASSWORD_CHANGE_REQUIRED: 403,
   /** "View as user" is a read-only simulation: writes, exports and prints are refused (09 §2.6). */

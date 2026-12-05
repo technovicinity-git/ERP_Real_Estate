@@ -22,6 +22,7 @@ describe('error codes (07 §2)', () => {
         'FORBIDDEN',
         'FIELD_FORBIDDEN',
         'ACCOUNT_LOCKED',
+        'MFA_SETUP_REQUIRED',
         'PASSWORD_CHANGE_REQUIRED',
         'VIEW_AS_READ_ONLY',
         'VIEW_AS_ENDED',
@@ -40,7 +41,7 @@ describe('error codes (07 §2)', () => {
   });
 
   it('lists exactly the 07 §2 codes', () => {
-    expect(ERROR_CODES).toHaveLength(22);
+    expect(ERROR_CODES).toHaveLength(23);
   });
 });
 

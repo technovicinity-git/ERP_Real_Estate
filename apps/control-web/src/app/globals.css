@@ -1,0 +1,5 @@
+/* Tailwind CSS 4 + the design system. Tokens, theme, dark mode, density and base styles all
+   come from @nexus/ui (docs/14 §2) — do not define colours here. Fonts: next/font provides
+   --font-inter and --font-bengali (src/app/layout.tsx). */
+@import 'tailwindcss';
+@import '@nexus/ui/styles.css';

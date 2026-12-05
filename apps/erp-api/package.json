@@ -37,6 +37,7 @@
     "@nexus/module-hr-payroll": "workspace:*",
     "@nexus/module-real-estate": "workspace:*",
     "@nexus/module-reports": "workspace:*",
+    "@nexus/server-kit": "workspace:*",
     "bullmq": "6.7.6",
     "drizzle-orm": "0.45.4",
     "exceljs": "4.4.0",

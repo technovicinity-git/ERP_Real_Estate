@@ -28,6 +28,8 @@ export interface RunMigrationsOptions {
   connectionString: string;
   /** Enabled modules, in dependency order. Core always runs first. */
   modules?: MigrationModule[];
+  /** false: only `modules` (another database, e.g. the control plane's). Default true. */
+  core?: boolean;
 }
 
 export function journalTable(key: string): string {
@@ -37,7 +39,7 @@ export function journalTable(key: string): string {
 /** Applies all pending migrations. Returns the keys of the folders it processed. */
 export async function runMigrations(options: RunMigrationsOptions): Promise<string[]> {
   const folders: MigrationModule[] = [
-    { key: 'core', folder: CORE_MIGRATIONS_FOLDER },
+    ...(options.core === false ? [] : [{ key: 'core', folder: CORE_MIGRATIONS_FOLDER }]),
     ...(options.modules ?? []),
   ];
   for (const { key } of folders) {

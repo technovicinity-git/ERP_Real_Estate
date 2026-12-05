@@ -69,6 +69,7 @@ export function isSessionError(error: unknown): boolean {
     isApiError(error) &&
     (error.code === 'SESSION_EXPIRED' ||
       error.code === 'UNAUTHENTICATED' ||
-      error.code === 'MFA_REQUIRED')
+      error.code === 'MFA_REQUIRED' ||
+      error.code === 'MFA_SETUP_REQUIRED')
   );
 }

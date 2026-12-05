@@ -1,0 +1,52 @@
+// control-api process: config, database, Valkey, the app, graceful shutdown.
+import { createLogger, Readiness, ValkeyCounterStore } from '@nexus/server-kit';
+import { sql } from 'drizzle-orm';
+import { Redis } from 'ioredis';
+
+import { createApp } from './app.js';
+import { VendorAuthService } from './auth/service.js';
+import { loadConfig } from './config.js';
+import { createControlDb } from './db/client.js';
+
+const config = loadConfig();
+const logger = createLogger({
+  logLevel: config.logLevel,
+  nodeEnv: config.nodeEnv,
+  service: 'control-api',
+});
+const database = createControlDb(config.databaseUrl);
+const valkey = new Redis(config.valkeyUrl, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
+valkey.on('error', (err) => logger.warn({ err }, 'Valkey connection error'));
+const counters = new ValkeyCounterStore(valkey);
+
+const readiness = new Readiness()
+  .register('database', () => database.db.execute(sql`select 1`))
+  .register('valkey', () => counters.ping());
+
+const auth = await VendorAuthService.create({ db: database.db, counters, config: config.auth });
+const app = createApp({
+  logger,
+  readiness,
+  auth,
+  counters,
+  trustProxy: config.trustProxy,
+  ipAllowlist: config.ipAllowlist,
+});
+
+const server = app.listen(config.port, () => {
+  logger.info(
+    { port: config.port, ipAllowlist: config.ipAllowlist.length },
+    'control-api listening',
+  );
+});
+
+function shutdown(signal: NodeJS.Signals) {
+  logger.info({ signal }, 'control-api shutting down');
+  readiness.markShuttingDown();
+  server.close(() => {
+    void Promise.allSettled([database.close(), valkey.quit()]).then(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(1), 10_000).unref();
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

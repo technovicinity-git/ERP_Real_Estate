@@ -1,25 +1,8 @@
 // Session and CSRF cookies (07 §1, 09 §1).
 import { CSRF_COOKIE, SESSION_COOKIE } from '@nexus/contracts';
-import type { CookieOptions, Request, Response } from 'express';
+import type { CookieOptions, Response } from 'express';
 
-/** Reads one cookie from the request header (no cookie-parser dependency needed). */
-export function readCookie(req: Request, name: string): string | undefined {
-  const header = req.headers.cookie;
-  if (!header) return undefined;
-  for (const part of header.split(';')) {
-    const index = part.indexOf('=');
-    if (index < 0) continue;
-    if (part.slice(0, index).trim() === name) {
-      const raw = part.slice(index + 1).trim();
-      try {
-        return decodeURIComponent(raw);
-      } catch {
-        return raw;
-      }
-    }
-  }
-  return undefined;
-}
+export { readCookie } from '@nexus/server-kit';
 
 const base = (secure: boolean): CookieOptions => ({ path: '/', sameSite: 'lax', secure });
 

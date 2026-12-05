@@ -6,6 +6,8 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     exclude: ['test/fixtures/**', '**/node_modules/**'],
-    testTimeout: 30_000,
+    // ESLint config resolution loads the whole workspace's lint setup; under a full parallel
+    // `pnpm test` that alone can take tens of seconds.
+    testTimeout: 90_000,
   },
 });

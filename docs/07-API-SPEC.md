@@ -35,7 +35,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | 400 | `VALIDATION_FAILED`, `BAD_REQUEST` |
 | 401 | `UNAUTHENTICATED`, `SESSION_EXPIRED`, `MFA_REQUIRED` (password accepted, second factor due — P1-03) |
 | 402 | `LICENSE_READONLY`, `MODULE_NOT_LICENSED`, `LIMIT_REACHED` |
-| 403 | `FORBIDDEN`, `FIELD_FORBIDDEN`, `ACCOUNT_LOCKED` (with `Retry-After`), `PASSWORD_CHANGE_REQUIRED` |
+| 403 | `FORBIDDEN`, `FIELD_FORBIDDEN`, `ACCOUNT_LOCKED` (with `Retry-After`), `PASSWORD_CHANGE_REQUIRED`, `MFA_SETUP_REQUIRED` (vendor console only: mandatory MFA not set up yet) |
 | 404 | `NOT_FOUND` |
 | 409 | `VERSION_CONFLICT`, `DUPLICATE`, `INVALID_STATE` (workflow), `UNIT_NOT_AVAILABLE` |
 | 422 | `BUSINESS_RULE` (with `rule` key, e.g. `period_locked`) |
@@ -343,6 +343,21 @@ POST /internal/license/refresh     (agent → api, local only)
 
 ## 5. Control Plane API (vendor)
 Separate app (`control-api`), base `/cp/v1`, vendor auth with MFA.
+
+**Built (P3-01)** — vendor auth (contracts `@nexus/control-contracts`):
+| Route | Notes |
+|---|---|
+| `GET /auth/csrf` | pre-login `cp_csrf` cookie (204) |
+| `POST /auth/login {email, password}` | → `{stage: 'mfa' \| 'enroll'}` + pending session cookies (mfa 5 min, enroll 15 min). Wrong/unknown → 401 `UNAUTHENTICATED` (same message, equal timing); locked → 403 `ACCOUNT_LOCKED` + `Retry-After`; disabled → 403 `FORBIDDEN` |
+| `POST /auth/mfa/verify {code}\|{recoveryCode}` | `mfa` session only → `{user}` + full session; a TOTP step and a recovery code each work once; wrong → 400 on `code`/`recoveryCode`, counted toward the lockout |
+| `POST /auth/mfa/setup` | `enroll` session → `{secret, otpauthUri}` (new sealed secret each call) |
+| `POST /auth/mfa/enable {code}` | `enroll` session → `{user, recoveryCodes}` (10, shown once) + full session |
+| `POST /auth/mfa/recovery-codes {code}` | new codes (old ones stop working); wrong answers throttled |
+| `POST /auth/password/change {currentPassword, newPassword}` | 204, new cookies; other sessions end |
+| `GET /auth/me` | `{user, stage: 'full'\|'enroll', permissions[]}` |
+| `POST /auth/logout` | 204 |
+
+Gate: pending `mfa` → 401 `MFA_REQUIRED` except verify/logout; `enroll` → 403 `MFA_SETUP_REQUIRED` except me/setup/enable/logout; temporary password → 403 `PASSWORD_CHANGE_REQUIRED` except me/logout/password change. Unsafe methods need `X-CSRF-Token` = `cp_csrf` (and the session's token). Optional IP allowlist → 403 `FORBIDDEN`.
 ```
 /clients, /instances, /modules, /subscriptions, /licenses (issue/revoke/renew),
 /studio/:instanceId/draft (GET/PUT), /studio/:instanceId/validate, /studio/:instanceId/publish,
