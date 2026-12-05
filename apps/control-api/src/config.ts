@@ -83,12 +83,17 @@ export interface ControlConfig {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ControlConfig {
-  const parsed = EnvSchema.safeParse(env);
+  // `NAME=` in .env means "not set" (as in erp-api): the default applies.
+  const cleaned = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
+  const parsed = EnvSchema.safeParse(cleaned);
   if (!parsed.success) {
     const problems = parsed.error.issues
       .map((i) => `  ${i.path.join('.')}: ${i.message}`)
       .join('\n');
-    throw new Error(`Invalid control-api configuration:\n${problems}`);
+    throw new Error(
+      `Invalid control-api configuration:\n${problems}\n` +
+        'Copy the control-plane block (CONTROL_* and CP_* lines) from .env.example into your .env.',
+    );
   }
   const e = parsed.data;
   if (e.NODE_ENV === 'production' && e.CP_AUTH_SECRET_KEY === DEV_EXAMPLE_CP_SECRET_KEY) {
