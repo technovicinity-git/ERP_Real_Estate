@@ -20,6 +20,8 @@ import {
   signInRateLimit,
 } from './auth/http.js';
 import type { VendorAuthService } from './auth/service.js';
+import { agentRoutes } from './routes/agent.js';
+import { consoleRoutes, type ConsoleServices } from './routes/console.js';
 
 export const API_BASE = '/cp/v1';
 
@@ -32,7 +34,9 @@ export interface ControlAppDeps {
   trustProxy?: string;
   /** Optional client-IP allowlist (04 §7). */
   ipAllowlist?: readonly string[];
-  /** More `/cp/v1` routes (P3-02 onwards), behind the session gate. */
+  /** Clients, catalog, subscriptions, licenses (P3-02/P3-04) and the agent endpoints. */
+  services?: ConsoleServices;
+  /** More `/cp/v1` routes, behind the session gate (tests). */
   registerRoutes?: (router: Router) => void;
 }
 
@@ -58,8 +62,11 @@ export function createApp(deps: ControlAppDeps): Express {
   api.use(authenticate(deps.auth));
   api.use(csrfProtection());
   api.use(authRoutes(deps.auth));
+  if (deps.services) api.use(consoleRoutes(deps.services));
   deps.registerRoutes?.(api);
   app.use(API_BASE, api);
+  // License server for installers and agents (05 §4): /v1/activate, /v1/heartbeat.
+  if (deps.services) app.use('/v1', agentRoutes(deps.services.licenses, deps.counters));
 
   app.use(notFound());
   app.use(errorHandler());

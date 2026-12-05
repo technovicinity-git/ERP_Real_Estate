@@ -1,17 +1,19 @@
 // Control Plane schema (docs/04 §2), its own database (`nexus_control`) and migrations. The
 // vendor is the only tenant, so tables have no tenant_id / RLS; the app role (`nexus_app`) has
 // data privileges but no DDL, and can't change or delete audit rows (migration 0001).
-// P3-01: vendor users, their sessions and recovery codes, the audit log. The client, instance,
-// catalog, subscription and license tables come with P3-02 onwards.
+// P3-01: vendor users, sessions, recovery codes, the audit log. P3-02: clients, instances, catalog
+// prices, subscriptions. P3-04: licenses, activations, heartbeats, alerts.
 import { newId } from '@nexus/db';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  date,
   index,
   inet,
   integer,
   jsonb,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -118,4 +120,224 @@ export const auditLog = pgTable(
     index('audit_log_actor_idx').on(t.actorId, t.at),
     index('audit_log_entity_idx').on(t.entity, t.entityId),
   ],
+);
+
+// ------------------------------------------------------------------ P3-02 / P3-02b
+
+const audited = () => ({
+  createdAt: tz('created_at').notNull().defaultNow(),
+  createdBy: uuid('created_by'),
+  updatedAt: tz('updated_at').notNull().defaultNow(),
+  updatedBy: uuid('updated_by'),
+  version: integer('version').notNull().default(1),
+  deletedAt: tz('deleted_at'),
+});
+
+export const clients = pgTable(
+  'clients',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    legalName: text('legal_name'),
+    country: text('country').notNull().default('BD'),
+    bin: text('bin'),
+    tin: text('tin'),
+    tradeLicense: text('trade_license'),
+    address: text('address'),
+    contacts: jsonb('contacts')
+      .$type<{ name: string; role?: string; email?: string; phone?: string }[]>()
+      .notNull()
+      .default([]),
+    salesOwner: text('sales_owner'),
+    notes: text('notes'),
+    contractStart: date('contract_start'),
+    contractEnd: date('contract_end'),
+    /** active | suspended | churned */
+    status: text('status').notNull().default('active'),
+    ...audited(),
+  },
+  (t) => [
+    uniqueIndex('clients_code_key')
+      .on(t.code)
+      .where(sql`${t.deletedAt} is null`),
+    index('clients_name_idx').on(t.name),
+  ],
+);
+
+export const instances = pgTable(
+  'instances',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clients.id),
+    name: text('name').notNull(),
+    /** vps | saas */
+    kind: text('kind').notNull(),
+    /** prod | staging | training */
+    env: text('env').notNull().default('prod'),
+    domain: text('domain'),
+    runtimeVersion: text('runtime_version'),
+    packageVersion: integer('package_version'),
+    channel: text('channel').notNull().default('stable'),
+    /** pending | active | suspended | retired */
+    status: text('status').notNull().default('pending'),
+    /** Bound at activation (05 §3.2/§4). */
+    installId: text('install_id'),
+    fingerprintHash: text('fingerprint_hash'),
+    agentPublicKey: text('agent_public_key'),
+    lastHeartbeatAt: tz('last_heartbeat_at'),
+    ...audited(),
+  },
+  (t) => [index('instances_client_idx').on(t.clientId)],
+);
+
+/** Vendor prices and availability per module/feature key (the tree itself comes from manifests). */
+export const catalogPrices = pgTable('catalog_prices', {
+  key: text('key').primaryKey(),
+  priceMonthly: numeric('price_monthly', { precision: 18, scale: 2 }),
+  active: boolean('active').notNull().default(true),
+  updatedAt: tz('updated_at').notNull().defaultNow(),
+  updatedBy: uuid('updated_by'),
+});
+
+export const subscriptions = pgTable(
+  'subscriptions',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clients.id),
+    /** starter | standard | enterprise | custom */
+    plan: text('plan').notNull(),
+    startsOn: date('starts_on').notNull(),
+    endsOn: date('ends_on').notNull(),
+    maxUsers: integer('max_users').notNull(),
+    maxCompanies: integer('max_companies').notNull(),
+    maxBranches: integer('max_branches').notNull(),
+    /** Modules, features, trimmed items, deselected-with-data modes (04 §3.3) → the license. */
+    selection: jsonb('selection')
+      .$type<{
+        modules: string[];
+        features: string[];
+        disabledItems: string[];
+        disabledFeatureData: Record<string, 'readonly' | 'hidden'>;
+      }>()
+      .notNull(),
+    amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+    catalogTotal: numeric('catalog_total', { precision: 18, scale: 2 }).notNull(),
+    currency: text('currency').notNull().default('BDT'),
+    /** draft | active | expired | cancelled */
+    status: text('status').notNull().default('draft'),
+    notes: text('notes'),
+    ...audited(),
+  },
+  (t) => [index('subscriptions_client_idx').on(t.clientId)],
+);
+
+// ------------------------------------------------------------------ P3-04 licensing
+
+export const licenses = pgTable(
+  'licenses',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    lid: text('lid').notNull(),
+    instanceId: uuid('instance_id')
+      .notNull()
+      .references(() => instances.id),
+    subscriptionId: uuid('subscription_id')
+      .notNull()
+      .references(() => subscriptions.id),
+    kid: text('kid').notNull(),
+    /** issued (not activated) | active | superseded | revoked */
+    status: text('status').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    /** The signed license (compact JWS). */
+    token: text('token').notNull(),
+    /** SHA-256 of the activation key (shown once at issue). */
+    activationKeyHash: text('activation_key_hash').notNull(),
+    issuedAt: tz('issued_at').notNull(),
+    expiresAt: tz('expires_at').notNull(),
+    activatedAt: tz('activated_at'),
+    installId: text('install_id'),
+    fingerprint: text('fingerprint'),
+    agentPublicKey: text('agent_public_key'),
+    /** Vendor approved a re-activation from a new fingerprint (05 §3.2 tolerance). */
+    reactivationAllowed: boolean('reactivation_allowed').notNull().default(false),
+    revokedAt: tz('revoked_at'),
+    revokeReason: text('revoke_reason'),
+    supersededBy: uuid('superseded_by'),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [
+    uniqueIndex('licenses_lid_key').on(t.lid),
+    uniqueIndex('licenses_activation_key').on(t.activationKeyHash),
+    index('licenses_instance_idx').on(t.instanceId, t.issuedAt),
+  ],
+);
+
+export const licenseActivations = pgTable(
+  'license_activations',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    licenseId: uuid('license_id').references(() => licenses.id),
+    fingerprint: text('fingerprint').notNull(),
+    installId: text('install_id').notNull(),
+    domain: text('domain'),
+    ip: inet('ip'),
+    /** activated | reactivated | refused_mismatch | refused_revoked | refused_key */
+    result: text('result').notNull(),
+    at: tz('at').notNull(),
+  },
+  (t) => [index('license_activations_license_idx').on(t.licenseId, t.at)],
+);
+
+export const heartbeats = pgTable(
+  'heartbeats',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    instanceId: uuid('instance_id')
+      .notNull()
+      .references(() => instances.id),
+    licenseId: uuid('license_id')
+      .notNull()
+      .references(() => licenses.id),
+    at: tz('at').notNull(),
+    version: text('version').notNull(),
+    packageVersion: integer('package_version'),
+    activeUsers: integer('active_users').notNull(),
+    namedUsers: integer('named_users').notNull(),
+    companies: integer('companies').notNull(),
+    dbSizeMb: integer('db_size_mb'),
+    diskFreeMb: integer('disk_free_mb'),
+    errors24h: integer('errors_24h'),
+    fingerprint: text('fingerprint').notNull(),
+    installId: text('install_id').notNull(),
+    ip: inet('ip'),
+    signatureOk: boolean('signature_ok').notNull(),
+    /** The answer: ok | renewed | revoked | reactivate */
+    status: text('status').notNull(),
+    nonce: text('nonce').notNull(),
+  },
+  (t) => [
+    uniqueIndex('heartbeats_nonce_key').on(t.licenseId, t.nonce),
+    index('heartbeats_instance_idx').on(t.instanceId, t.at),
+  ],
+);
+
+export const licenseAlerts = pgTable(
+  'license_alerts',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    instanceId: uuid('instance_id').references(() => instances.id),
+    licenseId: uuid('license_id').references(() => licenses.id),
+    /** duplicate_fingerprint | fingerprint_mismatch | revoked_license_used | bad_signature | replay | over_user_limit */
+    kind: text('kind').notNull(),
+    details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: tz('created_at').notNull(),
+    resolvedAt: tz('resolved_at'),
+    resolvedBy: uuid('resolved_by'),
+  },
+  (t) => [index('license_alerts_open_idx').on(t.resolvedAt, t.createdAt)],
 );

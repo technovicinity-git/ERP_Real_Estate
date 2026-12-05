@@ -19,6 +19,7 @@
     "@nexus/api-client": "workspace:*",
     "@nexus/contracts": "workspace:*",
     "@nexus/control-contracts": "workspace:*",
+    "@nexus/core-metadata": "workspace:*",
     "@nexus/i18n": "workspace:*",
     "@nexus/icons": "workspace:*",
     "@nexus/ui": "workspace:*",

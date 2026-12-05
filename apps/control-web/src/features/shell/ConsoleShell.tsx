@@ -3,7 +3,14 @@
 // topbar (product, theme, language, account menu), the page in <main>. Sessions that still owe
 // the second factor, its enrolment or a password change are sent to that step first.
 import { useI18n } from '@nexus/i18n/react';
-import { DashboardIcon, LockIcon, MenuIcon } from '@nexus/icons';
+import {
+  AlertIcon,
+  BuildingIcon,
+  DashboardIcon,
+  LockIcon,
+  MenuIcon,
+  ProjectIcon,
+} from '@nexus/icons';
 import {
   AppShell,
   Button,
@@ -23,7 +30,13 @@ import { ThemeToggle } from './ThemeToggle';
 import { UserMenu } from './UserMenu';
 
 const NavLink: LinkComponent = (props) => <Link prefetch={false} {...props} />;
-const ICONS = { overview: <DashboardIcon size={20} />, security: <LockIcon size={20} /> } as const;
+const ICONS = {
+  overview: <DashboardIcon size={20} />,
+  clients: <BuildingIcon size={20} />,
+  catalog: <ProjectIcon size={20} />,
+  alerts: <AlertIcon size={20} />,
+  security: <LockIcon size={20} />,
+} as const;
 
 export function ConsoleShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();

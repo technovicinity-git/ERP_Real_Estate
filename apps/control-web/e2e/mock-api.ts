@@ -3,6 +3,8 @@
 import type { VendorMeResponse, VendorUser } from '@nexus/control-contracts';
 import type { BrowserContext, Route } from '@playwright/test';
 
+import { MockConsole } from './mock-console';
+
 export const E2E_PASSWORD = 'Right-password-1';
 export const E2E_TOTP = '123456';
 export const E2E_RECOVERY = 'abcde-fghjk';
@@ -18,7 +20,7 @@ export const E2E_CODES = Array.from(
 
 type Stage = 'mfa' | 'enroll' | 'full';
 
-const PERMISSIONS = [
+const SUPPORT_PERMISSIONS = [
   'cp.client.read',
   'cp.instance.read',
   'cp.support.read',
@@ -39,6 +41,9 @@ export class MockApi {
     mustChangePassword: false,
   };
   stage: Stage = 'full';
+  permissions: string[] = SUPPORT_PERMISSIONS;
+  /** Clients, instances, subscriptions, licenses (P3-02/P3-04). */
+  readonly console = new MockConsole();
 
   async install(context: BrowserContext) {
     await context.route('**/cp/v1/**', (route) => this.handle(route));
@@ -72,7 +77,7 @@ export class MockApi {
     return {
       user: this.user,
       stage: this.stage === 'enroll' ? 'enroll' : 'full',
-      permissions: this.stage === 'full' ? PERMISSIONS : [],
+      permissions: this.stage === 'full' ? this.permissions : [],
     };
   }
 
@@ -174,8 +179,17 @@ export class MockApi {
         return this.json(route, 200, {
           recoveryCodes: E2E_CODES.map((c) => c.replace('k7', 'n4')),
         });
-      default:
+      default: {
+        const handled = await this.console.handle(
+          route,
+          request.method(),
+          path,
+          body,
+          new URL(request.url()).searchParams,
+        );
+        if (handled) return handled;
         return this.error(route, 404, 'NOT_FOUND', 'Route not found');
+      }
     }
   }
 }

@@ -244,9 +244,36 @@ importers:
       '@nexus/core-auth':
         specifier: workspace:*
         version: link:../../packages/core-auth
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
       '@nexus/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@nexus/licensing':
+        specifier: workspace:*
+        version: link:../../packages/licensing
+      '@nexus/module-accounting':
+        specifier: workspace:*
+        version: link:../../modules/accounting
+      '@nexus/module-core-admin':
+        specifier: workspace:*
+        version: link:../../modules/core-admin
+      '@nexus/module-crm':
+        specifier: workspace:*
+        version: link:../../modules/crm
+      '@nexus/module-group-housing':
+        specifier: workspace:*
+        version: link:../../modules/group-housing
+      '@nexus/module-hr-payroll':
+        specifier: workspace:*
+        version: link:../../modules/hr-payroll
+      '@nexus/module-real-estate':
+        specifier: workspace:*
+        version: link:../../modules/real-estate
+      '@nexus/module-reports':
+        specifier: workspace:*
+        version: link:../../modules/reports
       '@nexus/server-kit':
         specifier: workspace:*
         version: link:../../packages/server-kit
@@ -308,6 +335,9 @@ importers:
       '@nexus/control-contracts':
         specifier: workspace:*
         version: link:../../packages/control-contracts
+      '@nexus/core-metadata':
+        specifier: workspace:*
+        version: link:../../packages/core-metadata
       '@nexus/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -1068,7 +1098,11 @@ importers:
         specifier: 4.1.0
         version: 4.1.0
 
-  packages/licensing: {}
+  packages/licensing:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/plugin-sdk: {}
 

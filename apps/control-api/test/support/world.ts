@@ -1,8 +1,12 @@
 // Control-api test world: a throwaway PostgreSQL (same roles as dev) with the control
 // migrations, the app connected as `nexus_api`, a movable clock, in-memory counters, and a
 // cookie-keeping browser that sends the CSRF header like control-web does.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { CP_CSRF_COOKIE, CSRF_HEADER } from '@nexus/control-contracts';
-import { base32Decode, hotp, totpStep } from '@nexus/core-auth';
+import { base32Decode, hashPassword, hotp, totpStep } from '@nexus/core-auth';
 import { createLogger, MemoryCounterStore, Readiness } from '@nexus/server-kit';
 import type { Express, Router } from 'express';
 import request, { type Response } from 'supertest';
@@ -13,8 +17,13 @@ import {
 } from '../../../../packages/db/test/support/postgres.js';
 import { createApp } from '../../src/app.js';
 import { VendorAuthService } from '../../src/auth/service.js';
+import { CatalogService } from '../../src/catalog/service.js';
+import { ClientService } from '../../src/clients/service.js';
 import type { ControlAuthConfig } from '../../src/config.js';
 import { type ControlDbHandle, createControlDb, migrateControlDb } from '../../src/db/client.js';
+import { vendorUsers } from '../../src/db/schema.js';
+import { LicenseService } from '../../src/licensing/service.js';
+import { generateSigningKey, LocalFileKeyProvider, Signer } from '../../src/signing/keyring.js';
 
 export const AUTH: ControlAuthConfig = {
   idleTimeoutMinutes: 30,
@@ -62,7 +71,12 @@ export async function startWorld(): Promise<World> {
 
 export async function buildApp(
   world: World,
-  options: { config?: Partial<ControlAuthConfig>; ipAllowlist?: string[]; routes?: Router } = {},
+  options: {
+    config?: Partial<ControlAuthConfig>;
+    ipAllowlist?: string[];
+    routes?: Router;
+    signingDir?: string;
+  } = {},
 ) {
   const auth = await VendorAuthService.create({
     db: world.app.db,
@@ -71,15 +85,54 @@ export async function buildApp(
     now: () => world.clock.now,
   });
   const logger = createLogger({ logLevel: 'silent', nodeEnv: 'test', service: 'control-api' });
+  const signingDir = options.signingDir ?? testSigningDir();
+  const signer = new Signer(new LocalFileKeyProvider(signingDir));
+  const now = () => world.clock.now;
+  const clients = new ClientService(world.app.db, now);
+  const catalog = new CatalogService(world.app.db, clients, undefined, now);
+  const licenses = new LicenseService(world.app.db, signer, clients, catalog, now);
+  const services = { clients, catalog, licenses, signer };
   const app = createApp({
     logger,
     readiness: new Readiness(),
     auth,
     counters: world.counters,
+    services,
     ...(options.ipAllowlist ? { ipAllowlist: options.ipAllowlist } : {}),
     ...(options.routes ? { registerRoutes: (api: Router) => api.use(options.routes!) } : {}),
   });
-  return { app, auth };
+  return { app, auth, services, signingDir };
+}
+
+/** A fresh folder with one license key (and one package key). */
+export function testSigningDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'nexus-signing-'));
+  generateSigningKey(dir, 'license');
+  generateSigningKey(dir, 'package');
+  return dir;
+}
+
+/** A signed-in browser with the given role (MFA done, password changed). */
+export async function signedIn(
+  world: World,
+  built: Awaited<ReturnType<typeof buildApp>>,
+  role: string,
+  email: string,
+): Promise<Browser> {
+  await world.owner.db.insert(vendorUsers).values({
+    name: email,
+    email,
+    passwordHash: await hashPassword('Vendor-pass-2026'),
+    role,
+    mustChangePassword: false,
+  });
+  const b = new Browser(built.app);
+  await b.login(email, 'Vendor-pass-2026');
+  const setup = await b.post('/auth/mfa/setup');
+  await b.post('/auth/mfa/enable', {
+    code: totp((setup.body as { secret: string }).secret, world.clock.now),
+  });
+  return b;
 }
 
 /** The current TOTP code of a secret at the world's clock (`offsetSteps` for the next one). */
@@ -116,6 +169,18 @@ export class Browser {
         .get(`/cp/v1${path}`)
         .set({ Cookie: this.cookieHeader(), 'X-Forwarded-For': this.ip }),
     );
+  }
+
+  async send(method: 'put' | 'patch' | 'delete', path: string, body?: object): Promise<Response> {
+    const csrf = this.cookies.get(CP_CSRF_COOKIE);
+    const req = request(this.app)
+      [method](`/cp/v1${path}`)
+      .set({
+        Cookie: this.cookieHeader(),
+        'X-Forwarded-For': this.ip,
+        ...(csrf ? { [CSRF_HEADER]: csrf } : {}),
+      });
+    return this.remember(await (body === undefined ? req : req.send(body)));
   }
 
   async post(

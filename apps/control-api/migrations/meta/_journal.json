@@ -15,6 +15,13 @@
       "when": 1796442639856,
       "tag": "0001_vendor_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796444644074,
+      "tag": "0002_clients_licensing",
+      "breakpoints": true
     }
   ]
 }

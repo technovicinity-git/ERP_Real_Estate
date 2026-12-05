@@ -5,8 +5,12 @@ import { Redis } from 'ioredis';
 
 import { createApp } from './app.js';
 import { VendorAuthService } from './auth/service.js';
+import { CatalogService } from './catalog/service.js';
+import { ClientService } from './clients/service.js';
 import { loadConfig } from './config.js';
 import { createControlDb } from './db/client.js';
+import { LicenseService } from './licensing/service.js';
+import { LocalFileKeyProvider, Signer } from './signing/keyring.js';
 
 const config = loadConfig();
 const logger = createLogger({
@@ -24,6 +28,11 @@ const readiness = new Readiness()
   .register('valkey', () => counters.ping());
 
 const auth = await VendorAuthService.create({ db: database.db, counters, config: config.auth });
+// Signing keys from files (dev / vault volume); a KMS-backed provider plugs in here (P3-03).
+const signer = new Signer(new LocalFileKeyProvider(config.signingDir));
+const clients = new ClientService(database.db);
+const catalog = new CatalogService(database.db, clients);
+const licenses = new LicenseService(database.db, signer, clients, catalog);
 const app = createApp({
   logger,
   readiness,
@@ -31,6 +40,7 @@ const app = createApp({
   counters,
   trustProxy: config.trustProxy,
   ipAllowlist: config.ipAllowlist,
+  services: { clients, catalog, licenses, signer },
 });
 
 const server = app.listen(config.port, () => {

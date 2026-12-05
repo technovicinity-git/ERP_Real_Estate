@@ -23,6 +23,19 @@ describe('safeNext', () => {
 });
 
 describe('consoleNav', () => {
+  it('shows areas only to holders of their permission key', () => {
+    const ids = (keys: string[]) =>
+      consoleNav((k) => keys.includes(k)).flatMap((g) => g.items.map((i) => i.id));
+    expect(ids(['cp.client.read'])).toEqual(['overview', 'clients', 'security']);
+    expect(ids(['cp.client.read', 'cp.catalog.read', 'cp.monitoring.read'])).toEqual([
+      'overview',
+      'clients',
+      'catalog',
+      'alerts',
+      'security',
+    ]);
+  });
+
   it('shows the overview and account security to every signed-in vendor user', () => {
     expect(consoleNav(() => false).flatMap((g) => g.items.map((i) => i.id))).toEqual([
       'overview',

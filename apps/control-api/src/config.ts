@@ -55,6 +55,8 @@ const EnvSchema = z.object({
   CP_MFA_ISSUER: z.string().min(1).max(64).default('Nexus Control'),
   /** Optional (04 §7): only these client IPs/CIDRs reach the API; empty = everyone. */
   CP_IP_ALLOWLIST: AllowList,
+  /** Signing keys per purpose (P3-03): `<dir>/<purpose>/<kid>.key.pem` — an encrypted vault volume. */
+  CP_SIGNING_DIR: z.string().min(1).default('./data/signing'),
 });
 
 export interface ControlAuthConfig {
@@ -76,6 +78,7 @@ export interface ControlConfig {
   valkeyUrl: string;
   trustProxy: string;
   ipAllowlist: string[];
+  signingDir: string;
   auth: ControlAuthConfig;
 }
 
@@ -101,6 +104,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ControlConfig 
     valkeyUrl: e.VALKEY_URL,
     trustProxy: e.TRUST_PROXY,
     ipAllowlist: e.CP_IP_ALLOWLIST,
+    signingDir: e.CP_SIGNING_DIR,
     auth: {
       idleTimeoutMinutes: e.CP_IDLE_TIMEOUT_MIN,
       absoluteTimeoutHours: e.CP_ABSOLUTE_TIMEOUT_H,

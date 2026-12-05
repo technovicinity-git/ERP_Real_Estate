@@ -357,6 +357,24 @@ Separate app (`control-api`), base `/cp/v1`, vendor auth with MFA.
 | `GET /auth/me` | `{user, stage: 'full'\|'enroll', permissions[]}` |
 | `POST /auth/logout` | 204 |
 
+**Built (P3-02 / P3-02b / P3-04)** — console API (permission key per route):
+| Route | Key |
+|---|---|
+| `GET /clients?page&pageSize&q&status`, `GET /clients/:id` | `cp.client.read` |
+| `POST /clients`, `PATCH /clients/:id {version, …}`, `DELETE /clients/:id?version=` (refused while instances exist) | `cp.client.write` |
+| `GET /clients/:id/instances`, `GET /instances/:id` (→ `{instance, client}`) | `cp.instance.read` |
+| `POST /clients/:id/instances`, `PATCH /instances/:id {version, …}` | `cp.instance.write` |
+| `GET /catalog` (→ `{tree, prices, inactive, presets, currency}`), `POST /catalog/impact {remove[]}` | `cp.catalog.read` |
+| `PUT /catalog/:key {priceMonthly, active}` | `cp.catalog.write` |
+| `GET /clients/:id/subscriptions`, `GET /subscriptions/:id` | `cp.subscription.read` |
+| `POST /clients/:id/subscriptions`, `PUT /subscriptions/:id {version, subscription}` | `cp.subscription.write` |
+| `GET /instances/:id/licenses`, `GET /instances/:id/activity` (activations, heartbeats, alerts), `GET /signing/keys` | `cp.license.read` |
+| `POST /instances/:id/licenses {subscriptionId, expiresOn?, heartbeatIntervalHours?, graceExpiryDays?, graceHeartbeatDays?}` (→ `{license, activationKey}`), `POST /licenses/:id/renew {expiresOn?}`, `POST /licenses/:id/allow-reactivation` | `cp.license.issue` |
+| `POST /licenses/:id/revoke {reason}` | `cp.license.revoke` |
+| `GET /alerts`, `POST /alerts/:id/resolve` | `cp.monitoring.read` |
+
+Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1.
+
 Gate: pending `mfa` → 401 `MFA_REQUIRED` except verify/logout; `enroll` → 403 `MFA_SETUP_REQUIRED` except me/setup/enable/logout; temporary password → 403 `PASSWORD_CHANGE_REQUIRED` except me/logout/password change. Unsafe methods need `X-CSRF-Token` = `cp_csrf` (and the session's token). Optional IP allowlist → 403 `FORBIDDEN`.
 ```
 /clients, /instances, /modules, /subscriptions, /licenses (issue/revoke/renew),
