@@ -436,6 +436,167 @@ export const accountMapping = {
   ],
 } satisfies EntityDefinitionInput;
 
+// ---------------------------------------------------------------- banking (P4-04, P4-05)
+
+export const bankAccount = {
+  key: 'accounting.bank_account',
+  module: 'accounting',
+  table: 'acc_bank_accounts',
+  label: t('Bank account', 'ব্যাংক হিসাব'),
+  labelPlural: t('Bank accounts', 'ব্যাংক হিসাব'),
+  scope: 'company',
+  kind: 'master',
+  titleField: 'bank_name',
+  searchFields: ['bank_name', 'branch_name', 'account_no'],
+  permissionsKey: 'acc.bank',
+  auditLevel: 'changes',
+  hooks: [HOOK_KEYS.bankAccount],
+  fields: [
+    {
+      key: 'bank_name',
+      type: 'text',
+      label: t('Bank', 'ব্যাংক'),
+      storage: 'column',
+      system: true,
+      required: true,
+      validation: { maxLength: 120 },
+    },
+    {
+      key: 'branch_name',
+      type: 'text',
+      label: t('Branch', 'শাখা'),
+      storage: 'column',
+      system: true,
+      validation: { maxLength: 120 },
+    },
+    {
+      key: 'account_no',
+      type: 'text',
+      label: t('Account no.', 'হিসাব নম্বর'),
+      storage: 'column',
+      system: true,
+      validation: { maxLength: 40 },
+    },
+    {
+      key: 'routing_no',
+      type: 'text',
+      label: t('Routing no.', 'রাউটিং নম্বর'),
+      storage: 'column',
+      system: true,
+      validation: { maxLength: 20, pattern: '^[0-9]*$' },
+    },
+    {
+      key: 'account_id',
+      type: 'lookup',
+      label: t('Ledger account', 'খতিয়ান হিসাব'),
+      help: t(
+        'The chart-of-accounts bank account (cash or bank = Bank) this bank account posts to.',
+        'হিসাবের তালিকার যে ব্যাংক হিসাবে (নগদ বা ব্যাংক = ব্যাংক) পোস্ট হবে।',
+      ),
+      storage: 'column',
+      system: true,
+      required: true,
+      lookup: {
+        entity: 'accounting.account',
+        displayField: 'name',
+        filter: {
+          and: [
+            { field: 'cash_bank', op: 'eq', value: 'bank' },
+            { field: 'is_group', op: 'eq', value: false },
+          ],
+        },
+      },
+    },
+    {
+      key: 'currency',
+      type: 'text',
+      label: t('Currency', 'মুদ্রা'),
+      storage: 'column',
+      system: true,
+      default: 'BDT',
+      validation: { pattern: '^[A-Z]{3}$' },
+    },
+    {
+      key: 'active',
+      type: 'boolean',
+      label: t('Active', 'সক্রিয়'),
+      storage: 'column',
+      system: true,
+      default: true,
+    },
+  ],
+} satisfies EntityDefinitionInput;
+
+export const chequeBook = {
+  key: 'accounting.cheque_book',
+  module: 'accounting',
+  table: 'acc_cheque_books',
+  label: t('Cheque book', 'চেক বই'),
+  labelPlural: t('Cheque books', 'চেক বই'),
+  scope: 'company',
+  kind: 'master',
+  titleField: 'prefix',
+  searchFields: ['prefix'],
+  permissionsKey: 'acc.bank',
+  auditLevel: 'changes',
+  hooks: [HOOK_KEYS.chequeBook],
+  fields: [
+    {
+      key: 'bank_account_id',
+      type: 'lookup',
+      label: t('Bank account', 'ব্যাংক হিসাব'),
+      storage: 'column',
+      system: true,
+      required: true,
+      lookup: { entity: 'accounting.bank_account', displayField: 'bank_name' },
+    },
+    {
+      key: 'prefix',
+      type: 'text',
+      label: t('Series prefix', 'সিরিজ প্রিফিক্স'),
+      help: t('Letters printed before the number, e.g. CA.', 'নম্বরের আগে ছাপা অক্ষর, যেমন CA।'),
+      storage: 'column',
+      system: true,
+      validation: { maxLength: 10, pattern: '^[A-Z0-9-]*$' },
+    },
+    {
+      key: 'first_no',
+      type: 'int',
+      label: t('First leaf no.', 'প্রথম পাতার নম্বর'),
+      storage: 'column',
+      system: true,
+      required: true,
+      validation: { min: 1 },
+    },
+    {
+      key: 'last_no',
+      type: 'int',
+      label: t('Last leaf no.', 'শেষ পাতার নম্বর'),
+      storage: 'column',
+      system: true,
+      required: true,
+      validation: { min: 1 },
+    },
+    {
+      key: 'next_no',
+      type: 'int',
+      label: t('Next leaf no.', 'পরবর্তী পাতার নম্বর'),
+      help: t('Moves on as cheques are written.', 'চেক লেখার সাথে সাথে এগিয়ে যায়।'),
+      storage: 'column',
+      system: true,
+      readOnly: true,
+    },
+    {
+      key: 'active',
+      type: 'boolean',
+      label: t('Active', 'সক্রিয়'),
+      storage: 'column',
+      system: true,
+      default: true,
+    },
+  ],
+} satisfies EntityDefinitionInput;
+
 export const forms: FormDefinitionInput[] = [
   {
     key: 'voucher.default',
@@ -510,6 +671,63 @@ export const forms: FormDefinitionInput[] = [
       ],
     },
   },
+  {
+    key: 'bank_account.default',
+    entity: 'accounting.bank_account',
+    label: t('Bank account', 'ব্যাংক হিসাব'),
+    mode: ['create', 'edit', 'view'],
+    layout: {
+      tabs: [
+        {
+          key: 'main',
+          label: t('Bank account', 'ব্যাংক হিসাব'),
+          sections: [
+            {
+              key: 'bank',
+              columns: 2,
+              items: [
+                { field: 'bank_name' },
+                { field: 'branch_name' },
+                { field: 'account_no' },
+                { field: 'routing_no' },
+                { field: 'account_id' },
+                { field: 'currency' },
+                { field: 'active' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    key: 'cheque_book.default',
+    entity: 'accounting.cheque_book',
+    label: t('Cheque book', 'চেক বই'),
+    mode: ['create', 'edit', 'view'],
+    layout: {
+      tabs: [
+        {
+          key: 'main',
+          label: t('Cheque book', 'চেক বই'),
+          sections: [
+            {
+              key: 'leaves',
+              columns: 2,
+              items: [
+                { field: 'bank_account_id', colSpan: 2 },
+                { field: 'prefix' },
+                { field: 'active' },
+                { field: 'first_no' },
+                { field: 'last_no' },
+                { field: 'next_no' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
 
 export const views: ViewDefinitionInput[] = [
@@ -552,6 +770,36 @@ export const views: ViewDefinitionInput[] = [
     type: 'table',
     columns: [{ field: 'mapping_key' }, { field: 'account_id' }, { field: 'note' }],
     sort: [{ field: 'mapping_key', dir: 'asc' }],
+  },
+  {
+    key: 'bank_account.list',
+    entity: 'accounting.bank_account',
+    label: t('Bank accounts', 'ব্যাংক হিসাব'),
+    type: 'table',
+    columns: [
+      { field: 'bank_name' },
+      { field: 'branch_name' },
+      { field: 'account_no' },
+      { field: 'account_id' },
+      { field: 'currency', width: 90 },
+      { field: 'active', width: 90 },
+    ],
+    sort: [{ field: 'bank_name', dir: 'asc' }],
+  },
+  {
+    key: 'cheque_book.list',
+    entity: 'accounting.cheque_book',
+    label: t('Cheque books', 'চেক বই'),
+    type: 'table',
+    columns: [
+      { field: 'bank_account_id' },
+      { field: 'prefix', width: 100 },
+      { field: 'first_no', width: 120 },
+      { field: 'last_no', width: 120 },
+      { field: 'next_no', width: 120 },
+      { field: 'active', width: 90 },
+    ],
+    quickFilters: ['bank_account_id', 'active'],
   },
 ];
 

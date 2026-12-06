@@ -23,6 +23,9 @@ export interface DraftLine {
   debit?: string | null | undefined;
   credit?: string | null | undefined;
   narration?: string | null | undefined;
+  /** A cheque on a bank line registers it in the cheque register when posted (P4-04). */
+  chequeNo?: string | null | undefined;
+  chequeDate?: string | null | undefined;
 }
 
 export type VoucherType =

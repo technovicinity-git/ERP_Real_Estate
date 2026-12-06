@@ -2,6 +2,19 @@
 // `AccountingPublic` (post / reverse / mapping / partyBalance) — never the tables (AGENTS §3).
 import { fileURLToPath } from 'node:url';
 
+export { BankingService, type IssueChequeInput, type ReceiveChequeInput } from './banking.js';
+export { bankingRoutes } from './banking-routes.js';
+export {
+  guessColumns,
+  isPdc,
+  leafNumber,
+  parseCsv,
+  parseStatement,
+  parseStatementAmount,
+  parseStatementDate,
+  reconciliationSummary,
+  suggestMatches,
+} from './banking-rules.js';
 export { COA_TEMPLATES, type CoaTemplate, REAL_ESTATE_BD } from './coa-template.js';
 export {
   accountingHooks,
@@ -33,5 +46,8 @@ export {
   type VoucherDraft,
 } from './service.js';
 
-/** This module's migrations (P4-01): chart of accounts, periods, vouchers, ledger, mappings. */
+/**
+ * This module's migrations: chart of accounts, periods, vouchers, ledger, mappings (P4-01);
+ * bank accounts, cheque books, cheques, statements, reconciliations (P4-04, P4-05).
+ */
 export const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));

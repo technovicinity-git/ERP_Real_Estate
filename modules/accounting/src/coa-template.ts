@@ -200,6 +200,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     'acc.retained_earnings': '3102',
     'acc.opening_balance': '3104',
     'acc.bank_charges': '5401',
+    'acc.cheques_in_hand': '1123',
     're.customer_receivable': '1122',
     're.booking_money': '2111',
     're.customer_advance': '2112',

@@ -208,7 +208,7 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 
 | Module | Main tables |
 |---|---|
-| Accounting | `acc_accounts`, `acc_fiscal_years`, `acc_periods`, `acc_vouchers`, `acc_voucher_lines`, `acc_ledger_entries`, `acc_bank_accounts`, `acc_cheques`, `acc_bank_reconciliations`, `acc_budgets` |
+| Accounting | `acc_accounts`, `acc_fiscal_years`, `acc_periods`, `acc_vouchers`, `acc_voucher_lines`, `acc_ledger_entries`, `acc_bank_accounts`, `acc_cheque_books`, `acc_cheques`, `acc_bank_statements`, `acc_bank_statement_lines`, `acc_bank_reconciliations`, `acc_budgets` |
 | Real Estate | `re_projects`, `re_land_parcels`, `re_landowner_agreements`, `re_buildings`, `re_floors`, `re_units`, `re_unit_price_lists`, `re_holds`, `re_bookings`, `re_sales`, `re_sale_applicants`, `re_payment_plans`, `re_schedules`, `re_collections`, `re_collection_allocations`, `re_cancellations`, `re_transfers`, `re_handovers`, `re_registrations`, `re_agents`, `re_commissions`, `re_leases`, `re_rent_invoices`, `re_construction_progress` |
 | CRM | `crm_leads`, `crm_activities`, `crm_site_visits`, `crm_sources` |
 | Purchase | `pur_requisitions`, `pur_requisition_lines`, `pur_quotations`, `pur_orders`, `pur_order_lines`, `pur_grns`, `pur_grn_lines`, `pur_bills`, `pur_bill_lines` |
@@ -225,6 +225,7 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 - Period lock: `acc_periods.locked` blocks posting into closed periods.
 - Every module posting goes through `accounting.public.post(voucherDraft, ctx)` — modules never write ledger tables directly.
 - Source link: `source_entity`, `source_id` on vouchers → drill-down from GL to booking/collection.
+- Banking (built P4-04, P4-05; `modules/accounting/migrations/0001_banking.sql`): cheques point at the vouchers that moved money (`voucher_id`, `clear_voucher_id`, `undo_voucher_id`, `charges_voucher_id`) and at the bank-side ledger entry (`ledger_entry_id`); an issued cheque number is unique per bank account (spoiled leaves included). Ledger entries stay immutable: "cleared at the bank" is a row in `acc_bank_reconciliations` (one live row per ledger entry, at most one per statement line; unmatching soft-deletes it).
 
 ## 5. Indexing guidelines
 - `(tenant_id, company_id, <business key>)` on all company tables.

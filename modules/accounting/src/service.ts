@@ -5,9 +5,18 @@
 // audit row. The database re-checks balance, period lock and immutability (migration triggers).
 import { AppError, Decimal, type ErrorDetail, todayIn, toMoneyString } from '@nexus/contracts';
 import type { AccountMappingDeclaration, DocumentType } from '@nexus/core-metadata';
-import { auditLog, newId, numberSeries, type RepoContext, type Transaction } from '@nexus/db';
+import {
+  type AuditAction,
+  auditLog,
+  newId,
+  numberSeries,
+  type RepoContext,
+  type Transaction,
+} from '@nexus/db';
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 
+import { registerVoucherCheques, syncChequesOnReverse } from './banking.js';
+import { CHEQUE_SOURCE } from './banking-rules.js';
 import { COA_TEMPLATES, type CoaTemplate } from './coa-template.js';
 import {
   baseAmounts,
@@ -97,9 +106,10 @@ export class AccountingService implements AccountingPublic {
 
   // ---------------------------------------------------------------- audit
 
-  private async audit(
+  /** @internal Shared with the banking service. */
+  async audit(
     repo: RepoContext,
-    action: 'create' | 'update' | 'post' | 'reverse',
+    action: AuditAction,
     entity: string,
     recordId: string,
     after: Record<string, unknown>,
@@ -120,7 +130,8 @@ export class AccountingService implements AccountingPublic {
     });
   }
 
-  private stamp(repo: RepoContext) {
+  /** @internal */
+  stamp(repo: RepoContext) {
     const now = this.now();
     return {
       tenantId: repo.tenantId,
@@ -245,6 +256,8 @@ export class AccountingService implements AccountingPublic {
       debit: l.debit,
       credit: l.credit,
       narration: l.narration,
+      chequeNo: l.chequeNo,
+      chequeDate: l.chequeDate,
     }));
   }
 
@@ -323,9 +336,10 @@ export class AccountingService implements AccountingPublic {
       v.exchangeRate,
     );
     const now = this.now();
+    const entryIds = lines.map(() => newId());
     await repo.tx.insert(accLedgerEntries).values(
       lines.map((l, i) => ({
-        id: newId(),
+        id: entryIds[i]!,
         tenantId: repo.tenantId,
         companyId: v.companyId,
         createdAt: now,
@@ -368,6 +382,16 @@ export class AccountingService implements AccountingPublic {
       amount: checked.totalDebit,
       lines: lines.length,
     });
+    // Cheques written on bank lines join the cheque register (not for the register's own
+    // vouchers, which link their cheque themselves, nor for reversals).
+    if (v.sourceEntity !== CHEQUE_SOURCE && !v.reversalOf) {
+      await registerVoucherCheques(
+        this,
+        repo,
+        { ...v, docNo },
+        lines.map((l, i) => ({ ...l, ledgerEntryId: entryIds[i]! })),
+      );
+    }
     return { voucherId: v.id, docNo };
   }
 
@@ -421,6 +445,8 @@ export class AccountingService implements AccountingPublic {
         debit: l.debit || '0',
         credit: l.credit || '0',
         narration: l.narration ?? null,
+        chequeNo: l.chequeNo?.trim() || null,
+        chequeDate: l.chequeDate || null,
       })),
     );
   }
@@ -447,6 +473,7 @@ export class AccountingService implements AccountingPublic {
     const lines = await this.lines(repo, voucherId);
     const date = options.date ?? todayIn();
     const id = newId();
+    const syncCheques = await syncChequesOnReverse(repo, original.id);
     await repo.tx.insert(accVouchers).values({
       id,
       ...this.stamp(repo),
@@ -495,6 +522,7 @@ export class AccountingService implements AccountingPublic {
       reversalDocNo: reversal.docNo,
       reason: reason.trim(),
     });
+    await syncCheques({ reversalId: id, date, reason: reason.trim() });
     return { reversalId: id, docNo: reversal.docNo };
   }
 
@@ -823,5 +851,7 @@ function VoucherLinesOf(lines: readonly Line[]): DraftLine[] {
     debit: l.debit,
     credit: l.credit,
     narration: l.narration,
+    chequeNo: l.chequeNo,
+    chequeDate: l.chequeDate,
   }));
 }

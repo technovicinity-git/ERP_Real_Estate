@@ -9,12 +9,26 @@
 //   - accounting.account: type/group/code can't change once the account has ledger entries;
 //     an account in use can't be deleted;
 //   - accounting.account_mapping: the key is declared by an active module and the account is a
-//     ledger account of the expected type.
+//     ledger account of the expected type;
+//   - accounting.bank_account: posts to an active ledger account marked bank; its ledger account
+//     is fixed and it can't be deleted once cheques or statements use it;
+//   - accounting.cheque_book: a valid leaf range that doesn't overlap another book of the bank;
+//     `next_no` is the register's (starts at `first_no`); range start/prefix/bank fixed once a
+//     leaf is used, and a used book can't be deleted.
 import { AppError } from '@nexus/contracts';
 import type { RepoContext } from '@nexus/db';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 
-import { accAccounts, accLedgerEntries, accVoucherLines, accVouchers } from './schema.js';
+import {
+  accAccounts,
+  accBankAccounts,
+  accBankStatementLines,
+  accChequeBooks,
+  accCheques,
+  accLedgerEntries,
+  accVoucherLines,
+  accVouchers,
+} from './schema.js';
 import type { AccountingDeps, AccountingService } from './service.js';
 
 export interface EntityHookContext {
@@ -52,6 +66,8 @@ export const HOOK_KEYS = {
   voucher: 'accounting.voucher',
   account: 'accounting.account',
   mapping: 'accounting.account_mapping',
+  bankAccount: 'accounting.bank_account',
+  chequeBook: 'accounting.cheque_book',
   submit: 'accounting.voucher.submit',
   post: 'accounting.voucher.post',
   reverse: 'accounting.voucher.reverse',
@@ -85,6 +101,164 @@ async function accountInUse(repo: RepoContext, accountId: string): Promise<boole
     )
     .limit(1);
   return Boolean(line);
+}
+
+const fieldError = (path: string, code: string, message: string) =>
+  new AppError('VALIDATION_FAILED', message, { details: [{ path, code, message }] });
+const value = (ctx: EntityHookContext, key: string): unknown =>
+  key in ctx.record ? ctx.record[key] : ctx.previous?.[key];
+const int = (v: unknown): number | null => {
+  const n = typeof v === 'string' ? Number(v) : v;
+  return typeof n === 'number' && Number.isInteger(n) ? n : null;
+};
+
+async function bankInUse(repo: RepoContext, bankAccountId: string): Promise<boolean> {
+  const [cheque] = await repo.tx
+    .select({ n: sql<number>`1` })
+    .from(accCheques)
+    .where(and(eq(accCheques.bankAccountId, bankAccountId), isNull(accCheques.deletedAt)))
+    .limit(1);
+  if (cheque) return true;
+  const [line] = await repo.tx
+    .select({ n: sql<number>`1` })
+    .from(accBankStatementLines)
+    .where(
+      and(
+        eq(accBankStatementLines.bankAccountId, bankAccountId),
+        isNull(accBankStatementLines.deletedAt),
+      ),
+    )
+    .limit(1);
+  if (line) return true;
+  const [book] = await repo.tx
+    .select({ n: sql<number>`1` })
+    .from(accChequeBooks)
+    .where(and(eq(accChequeBooks.bankAccountId, bankAccountId), isNull(accChequeBooks.deletedAt)))
+    .limit(1);
+  return Boolean(book);
+}
+
+async function bookInUse(repo: RepoContext, bookId: string): Promise<boolean> {
+  const [row] = await repo.tx
+    .select({ n: sql<number>`1` })
+    .from(accCheques)
+    .where(and(eq(accCheques.chequeBookId, bookId), isNull(accCheques.deletedAt)))
+    .limit(1);
+  return Boolean(row);
+}
+
+async function checkBankAccount(ctx: EntityHookContext) {
+  const accountId = value(ctx, 'account_id');
+  if (typeof accountId !== 'string') return; // required check reports it
+  const id = ctx.previous?.['id'];
+  if (
+    typeof id === 'string' &&
+    ctx.changed.includes('account_id') &&
+    (await bankInUse(ctx.repo, id))
+  ) {
+    throw fieldError(
+      'account_id',
+      'bank_in_use',
+      'This bank account has cheques or statements: its ledger account is fixed',
+    );
+  }
+  const [account] = await ctx.repo.tx
+    .select({
+      isGroup: accAccounts.isGroup,
+      cashBank: accAccounts.cashBank,
+      active: accAccounts.active,
+      code: accAccounts.code,
+    })
+    .from(accAccounts)
+    .where(and(eq(accAccounts.id, accountId), isNull(accAccounts.deletedAt)));
+  if (!account) return; // the lookup check reports it
+  if (account.isGroup || account.cashBank !== 'bank' || !account.active) {
+    throw fieldError(
+      'account_id',
+      'not_bank_account',
+      `${account.code} is not an active bank ledger account (cash or bank = Bank)`,
+    );
+  }
+  const [dup] = await ctx.repo.tx
+    .select({ name: accBankAccounts.bankName })
+    .from(accBankAccounts)
+    .where(
+      and(
+        eq(accBankAccounts.accountId, accountId),
+        isNull(accBankAccounts.deletedAt),
+        ...(typeof id === 'string' ? [ne(accBankAccounts.id, id)] : []),
+      ),
+    )
+    .limit(1);
+  if (dup) {
+    throw fieldError(
+      'account_id',
+      'duplicate',
+      `${account.code} already belongs to bank account ${dup.name}`,
+    );
+  }
+}
+
+async function checkChequeBook(ctx: EntityHookContext) {
+  const id = typeof ctx.previous?.['id'] === 'string' ? ctx.previous['id'] : null;
+  const first = int(value(ctx, 'first_no'));
+  const last = int(value(ctx, 'last_no'));
+  const bankId = value(ctx, 'bank_account_id');
+  const prefix = (value(ctx, 'prefix') as string | null | undefined) ?? '';
+  if (first === null || last === null || typeof bankId !== 'string') return;
+  if (last < first)
+    throw fieldError('last_no', 'range', 'The last leaf must not be before the first');
+  if (last - first >= 10_000)
+    throw fieldError('last_no', 'range', 'A cheque book has at most 10,000 leaves');
+  if (id) {
+    const used = await bookInUse(ctx.repo, id);
+    const fixed = ['bank_account_id', 'prefix', 'first_no'].filter((k) => ctx.changed.includes(k));
+    if (used && fixed.length) {
+      throw new AppError(
+        'BUSINESS_RULE',
+        'Leaves of this cheque book are used: its bank, prefix and first leaf are fixed',
+        {
+          rule: 'cheque_book_in_use',
+          details: fixed.map((path) => ({
+            path,
+            code: 'cheque_book_in_use',
+            message: 'Fixed once used',
+          })),
+        },
+      );
+    }
+    const next = int(ctx.previous?.['next_no']) ?? first;
+    // `next_no` belongs to the register; an unused book restarts at its first leaf.
+    ctx.record['next_no'] = used ? next : first;
+    if (used && last < next - 1)
+      throw fieldError('last_no', 'range', `Leaves up to ${next - 1} are already used`);
+  } else {
+    ctx.record['next_no'] = first;
+  }
+  const others = await ctx.repo.tx
+    .select({
+      prefix: accChequeBooks.prefix,
+      first: accChequeBooks.firstNo,
+      last: accChequeBooks.lastNo,
+    })
+    .from(accChequeBooks)
+    .where(
+      and(
+        eq(accChequeBooks.bankAccountId, bankId),
+        isNull(accChequeBooks.deletedAt),
+        ...(id ? [ne(accChequeBooks.id, id)] : []),
+      ),
+    );
+  const clash = others.find(
+    (o) => (o.prefix ?? '') === prefix && o.first <= last && o.last >= first,
+  );
+  if (clash) {
+    throw fieldError(
+      'first_no',
+      'overlap',
+      `Overlaps the cheque book ${clash.prefix ?? ''}${clash.first}–${clash.last} of this bank account`,
+    );
+  }
 }
 
 export function accountingHooks(
@@ -156,6 +330,34 @@ export function accountingHooks(
     [HOOK_KEYS.mapping]: {
       beforeCreate: (ctx) => checkMapping(ctx),
       beforeUpdate: (ctx) => checkMapping(ctx),
+    },
+    [HOOK_KEYS.bankAccount]: {
+      beforeCreate: checkBankAccount,
+      beforeUpdate: checkBankAccount,
+      beforeDelete: async (ctx) => {
+        const id = ctx.previous?.['id'];
+        if (typeof id === 'string' && (await bankInUse(ctx.repo, id))) {
+          throw new AppError(
+            'BUSINESS_RULE',
+            'This bank account has cheque books, cheques or statements: deactivate it instead',
+            { rule: 'bank_in_use' },
+          );
+        }
+      },
+    },
+    [HOOK_KEYS.chequeBook]: {
+      beforeCreate: checkChequeBook,
+      beforeUpdate: checkChequeBook,
+      beforeDelete: async (ctx) => {
+        const id = ctx.previous?.['id'];
+        if (typeof id === 'string' && (await bookInUse(ctx.repo, id))) {
+          throw new AppError(
+            'BUSINESS_RULE',
+            'Leaves of this cheque book are used: deactivate it instead',
+            { rule: 'cheque_book_in_use' },
+          );
+        }
+      },
     },
   };
 

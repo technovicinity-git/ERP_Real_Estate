@@ -8,6 +8,13 @@
       "when": 1796500100000,
       "tag": "0000_accounting_core",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796600000000,
+      "tag": "0001_banking",
+      "breakpoints": true
     }
   ]
 }

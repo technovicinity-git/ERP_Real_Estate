@@ -119,3 +119,83 @@ export const accAccountMappings = pgTable('acc_account_mappings', {
   accountId: uuid('account_id').notNull(),
   note: text('note'),
 });
+
+// ---------------------------------------------------------------- banking (P4-04, P4-05)
+
+export const accBankAccounts = pgTable('acc_bank_accounts', {
+  ...standardColumns({ companyScoped: true }),
+  accountId: uuid('account_id').notNull(),
+  bankName: text('bank_name').notNull(),
+  branchName: text('branch_name'),
+  accountNo: text('account_no'),
+  routingNo: text('routing_no'),
+  currency: char('currency', { length: 3 }).notNull().default('BDT'),
+  active: boolean('active').notNull().default(true),
+});
+
+export const accChequeBooks = pgTable('acc_cheque_books', {
+  ...standardColumns({ companyScoped: true }),
+  bankAccountId: uuid('bank_account_id').notNull(),
+  prefix: text('prefix'),
+  firstNo: integer('first_no').notNull(),
+  lastNo: integer('last_no').notNull(),
+  nextNo: integer('next_no').notNull(),
+  active: boolean('active').notNull().default(true),
+});
+
+export const accCheques = pgTable('acc_cheques', {
+  ...standardColumns({ companyScoped: true }),
+  direction: text('direction').notNull(),
+  mode: text('mode').notNull(),
+  status: text('status').notNull().default('pending'),
+  chequeNo: text('cheque_no').notNull(),
+  chequeDate: date('cheque_date').notNull(),
+  amount: money('amount').notNull(),
+  partyId: uuid('party_id'),
+  drawerBank: text('drawer_bank'),
+  bankAccountId: uuid('bank_account_id'),
+  chequeBookId: uuid('cheque_book_id'),
+  counterAccountId: uuid('counter_account_id'),
+  voucherId: uuid('voucher_id'),
+  ledgerEntryId: uuid('ledger_entry_id'),
+  clearVoucherId: uuid('clear_voucher_id'),
+  undoVoucherId: uuid('undo_voucher_id'),
+  chargesVoucherId: uuid('charges_voucher_id'),
+  receivedOn: date('received_on').notNull(),
+  clearedOn: date('cleared_on'),
+  bouncedOn: date('bounced_on'),
+  cancelledOn: date('cancelled_on'),
+  reason: text('reason'),
+  narration: text('narration'),
+});
+
+export const accBankStatements = pgTable('acc_bank_statements', {
+  ...standardColumns({ companyScoped: true }),
+  bankAccountId: uuid('bank_account_id').notNull(),
+  fileName: text('file_name'),
+  statementFrom: date('statement_from').notNull(),
+  statementTo: date('statement_to').notNull(),
+  closingBalance: money('closing_balance'),
+  lineCount: integer('line_count').notNull(),
+});
+
+export const accBankStatementLines = pgTable('acc_bank_statement_lines', {
+  ...standardColumns({ companyScoped: true }),
+  statementId: uuid('statement_id').notNull(),
+  bankAccountId: uuid('bank_account_id').notNull(),
+  lineNo: integer('line_no').notNull(),
+  txnDate: date('txn_date').notNull(),
+  description: text('description'),
+  reference: text('reference'),
+  withdrawal: money('withdrawal').notNull().default('0'),
+  deposit: money('deposit').notNull().default('0'),
+  balance: money('balance'),
+});
+
+export const accBankReconciliations = pgTable('acc_bank_reconciliations', {
+  ...standardColumns({ companyScoped: true }),
+  bankAccountId: uuid('bank_account_id').notNull(),
+  ledgerEntryId: uuid('ledger_entry_id').notNull(),
+  statementLineId: uuid('statement_line_id'),
+  clearedOn: date('cleared_on').notNull(),
+});

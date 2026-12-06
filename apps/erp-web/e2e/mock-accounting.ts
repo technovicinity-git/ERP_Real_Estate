@@ -14,6 +14,8 @@ import {
 import { manifest as coreAdmin } from '@nexus/module-core-admin';
 import type { Route } from '@playwright/test';
 
+import { MockBanking } from './mock-banking';
+
 const NOW = '2026-12-05T06:00:00.000Z';
 const md = mergeMetadata(
   resolveModules([coreAdmin, accounting], {
@@ -67,6 +69,7 @@ type Row = Record<string, unknown> & {
 
 export class MockAccounting {
   vouchers: Row[] = [];
+  readonly banking = new MockBanking();
   /** Shared with MockMeta: the approval inbox shows the voucher's request. */
   constructor(private readonly approvals: ApprovalRequestView[]) {}
 
@@ -150,6 +153,7 @@ export class MockAccounting {
   }
 
   handle(route: Route, method: string, path: string, body: unknown, query: URLSearchParams) {
+    if (this.banking.claims(path)) return this.banking.handle(route, method, path, body, query);
     if (path === '/accounting/accounts') return this.json(route, 200, { items: ACCOUNTS });
     if (path === '/meta/entities/accounting.voucher') {
       return this.json(route, 200, {

@@ -1,11 +1,14 @@
 // accounting manifest (docs/08-MODULES/accounting.md, 09 §2.1; P4-01..P4-03, P4-06): the chart
 // of accounts, fiscal periods, vouchers with the `voucher` workflow, account mappings, the
-// coded voucher lines grid and the posting hooks.
+// coded voucher lines grid and the posting hooks; bank accounts, cheque books, the cheque
+// register and bank reconciliation (P4-04, P4-05).
 import { defineModule, entityPermissions, menuPermissions } from '@nexus/core-metadata';
 
 import {
   account,
   accountMapping,
+  bankAccount,
+  chequeBook,
   forms,
   settings,
   views,
@@ -61,11 +64,36 @@ export const manifest = defineModule({
       },
     ]),
     ...entityPermissions('acc.bank', { en: 'bank accounts', bn: 'ব্যাংক হিসাব' }, [
+      'read',
+      'create',
+      'update',
+      'delete',
       {
         action: 'reconcile',
         label: { en: 'Reconcile bank statements', bn: 'ব্যাংক স্টেটমেন্ট মিলানো' },
         risk: 'medium',
       },
+    ]),
+    ...entityPermissions('acc.cheque', { en: 'cheques', bn: 'চেক' }, [
+      'read',
+      {
+        action: 'create',
+        label: { en: 'Receive and issue cheques', bn: 'চেক গ্রহণ ও প্রদান' },
+        risk: 'medium',
+      },
+      {
+        action: 'clear',
+        label: { en: 'Mark cheques cleared', bn: 'চেক নগদায়ন চিহ্নিত' },
+        risk: 'medium',
+      },
+      {
+        action: 'bounce',
+        label: { en: 'Mark cheques bounced', bn: 'চেক ফেরত (বাউন্স) চিহ্নিত' },
+        risk: 'high',
+      },
+      'cancel',
+      'export',
+      'print',
     ]),
     ...entityPermissions('acc.report', { en: 'accounting reports', bn: 'হিসাব রিপোর্ট' }, [
       'read',
@@ -86,6 +114,10 @@ export const manifest = defineModule({
       { key: 'acc.accounts', label: { en: 'Chart of accounts', bn: 'হিসাবের তালিকা' } },
       { key: 'acc.periods', label: { en: 'Fiscal years', bn: 'অর্থবছর' } },
       { key: 'acc.mappings', label: { en: 'Account mappings', bn: 'হিসাব ম্যাপিং' } },
+      { key: 'acc.banks', label: { en: 'Bank accounts', bn: 'ব্যাংক হিসাব' } },
+      { key: 'acc.cheque_books', label: { en: 'Cheque books', bn: 'চেক বই' } },
+      { key: 'acc.cheques', label: { en: 'Cheque register', bn: 'চেক রেজিস্টার' } },
+      { key: 'acc.reconciliation', label: { en: 'Bank reconciliation', bn: 'ব্যাংক মিলকরণ' } },
     ]),
   ],
   // Numbered documents (03 §10, P1-09).
@@ -190,10 +222,18 @@ export const manifest = defineModule({
       label: { en: 'Bank charges', bn: 'ব্যাংক চার্জ' },
       accountType: 'expense',
     },
+    {
+      key: 'acc.cheques_in_hand',
+      label: {
+        en: 'Cheques in hand (received, not yet cleared)',
+        bn: 'হাতে থাকা চেক (গৃহীত, এখনও নগদায়ন হয়নি)',
+      },
+      accountType: 'asset',
+    },
   ],
   // Menu groups (served by /meta/bootstrap, P2-11; visible per `menu.<item>`).
   metadata: {
-    entities: [account, voucher, voucherLine, accountMapping],
+    entities: [account, voucher, voucherLine, accountMapping, bankAccount, chequeBook],
     forms,
     views,
     workflows: [workflow],
@@ -232,6 +272,30 @@ export const manifest = defineModule({
             label: { en: 'Account mappings', bn: 'হিসাব ম্যাপিং' },
             icon: 'settings',
             path: '/accounting/mappings',
+          },
+          {
+            key: 'acc.banks',
+            label: { en: 'Bank accounts', bn: 'ব্যাংক হিসাব' },
+            icon: 'bank',
+            path: '/e/accounting/bank_account',
+          },
+          {
+            key: 'acc.cheque_books',
+            label: { en: 'Cheque books', bn: 'চেক বই' },
+            icon: 'cheque',
+            path: '/e/accounting/cheque_book',
+          },
+          {
+            key: 'acc.cheques',
+            label: { en: 'Cheque register', bn: 'চেক রেজিস্টার' },
+            icon: 'cheque',
+            path: '/accounting/cheques',
+          },
+          {
+            key: 'acc.reconciliation',
+            label: { en: 'Bank reconciliation', bn: 'ব্যাংক মিলকরণ' },
+            icon: 'check',
+            path: '/accounting/reconciliation',
           },
           {
             key: 'acc.ledger',

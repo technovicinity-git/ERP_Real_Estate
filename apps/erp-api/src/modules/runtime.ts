@@ -9,6 +9,8 @@ import {
   accountingHooks,
   accountingRoutes,
   AccountingService,
+  bankingRoutes,
+  BankingService,
   type NumberIssuer,
   type RouteKit,
 } from '@nexus/module-accounting';
@@ -33,6 +35,7 @@ export interface ModuleRuntimes {
   /** Mount under /api/v1 (`registerRoutes`). */
   router: Router;
   accounting: AccountingService | null;
+  banking: BankingService | null;
 }
 
 function requireAnyPermission(keys: readonly string[]): RequestHandler {
@@ -70,6 +73,7 @@ export function routeKit(db: Database): RouteKit {
 export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   const router = Router();
   let accounting: AccountingService | null = null;
+  let banking: BankingService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -88,8 +92,11 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
       deps.entityHooks.register(key, hook);
     for (const [key, hook] of Object.entries(hooks.workflowHooks))
       deps.workflowHooks.register(key, hook);
-    router.use(accountingRoutes(accounting, routeKit(deps.db)));
+    banking = new BankingService(accounting);
+    const kit = routeKit(deps.db);
+    router.use(accountingRoutes(accounting, kit));
+    router.use(bankingRoutes(banking, kit));
   }
 
-  return { router, accounting };
+  return { router, accounting, banking };
 }

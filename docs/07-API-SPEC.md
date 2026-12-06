@@ -321,7 +321,7 @@ POST /accounting/vouchers/:id/reverse
 GET  /accounting/ledger?accountId=&from=&to=
 GET  /accounting/trial-balance?asOf=
 POST /accounting/periods/:id/lock
-POST /accounting/bank-reconciliations
+POST /accounting/banks/:id/reconcile        # built P4-05, see §4.y
 ```
 
 ### 4.8 Webhooks / public endpoints
@@ -411,5 +411,22 @@ GET /v1/releases/:channel/latest
 | `GET /accounting/accounts` → `{items: [{id, code, name, nameBn, accountType, parentId, isGroup, control, cashBank, requiresCostCenter, active}]}` | `acc.account.read` or `acc.voucher.read`/`create` |
 | `GET /accounting/fiscal-years` (with periods), `POST /accounting/fiscal-years {startDate}` (1st of a month; 12 periods), `POST /accounting/periods/:id/lock {locked}` | read: `acc.voucher.read`/`acc.account.read`/`acc.period.lock`; write: `acc.period.lock` |
 | `GET /accounting/mappings` → declared posting keys with the mapped account | `acc.account.read` |
+
+### 4.y Banking (built P4-04, P4-05)
+| Route | Key |
+|---|---|
+| `GET /accounting/banks` → bank accounts with ledger account, book balance and cheque books (`nextLeaf`, `leavesLeft`) | `acc.bank.read`, `acc.bank.reconcile`, `acc.cheque.read` or `acc.cheque.create` |
+| `GET /accounting/cheques?direction=&status=&pdc=1&dueBy=&bankAccountId=&q=&from=&to=` → `{items: Cheque[]}` (`pdc` = pending and dated after today); `GET /accounting/cheques/:id` | `acc.cheque.read` |
+| `POST /accounting/cheques/receive {chequeNo, chequeDate, amount, counterAccountId, partyId?, drawerBank?, receivedOn, bankAccountId?}` → 201 `{cheque}` (RV Dr cheques in hand / Cr counter account) | `acc.cheque.create` |
+| `POST /accounting/cheques/issue {bankAccountId, chequeBookId?, chequeNo?, chequeDate, amount, counterAccountId, partyId?, issuedOn}` → 201 (next leaf; PV Dr counter / Cr bank) | `acc.cheque.create` |
+| `POST /accounting/cheques/spoil {bankAccountId, chequeBookId?, chequeNo?, reason}` → 201 | `acc.cheque.cancel` |
+| `POST /accounting/cheques/:id/clear {date, bankAccountId?, version}` (422 `pdc_not_due` before the cheque date) | `acc.cheque.clear` |
+| `POST /accounting/cheques/:id/bounce {date, reason, charges?, bankAccountId?, version}`, `POST /accounting/cheques/:id/cancel {date?, reason, version}` (pending only, else 409 `INVALID_STATE`; stale version 409 `VERSION_CONFLICT`) | `acc.cheque.bounce` / `acc.cheque.cancel` |
+| `GET /accounting/banks/:id/reconciliation?asOf=` → `{book, matched, statement, suggestions, summary, statements}` | `acc.bank.reconcile` |
+| `POST /accounting/banks/:id/statements {fileName?, csv, columns?, dateFormat: dmy\|mdy\|ymd, commit}` → preview (200) or import (201, `statementId`); duplicates skipped, bad rows → `errors` (`rows.<n>.<column>`); `DELETE /accounting/banks/:id/statements/:statementId` (none matched) | `acc.bank.reconcile` |
+| `POST /accounting/banks/:id/reconcile {matches: [{ledgerEntryId, statementLineId?, clearedOn?}]}` (same amount and direction, else 422 `amount_mismatch`), `POST /accounting/banks/:id/unreconcile {ledgerEntryIds}` | `acc.bank.reconcile` |
+| `POST /accounting/banks/:id/statement-lines/:lineId/post {accountId, partyId?, costCenterId?, narration?}` → 201 `{voucherId, docNo}` (PV/RV for a bank-only line, matched) | `acc.bank.reconcile` + `acc.voucher.post` |
+
+Bank accounts and cheque books use the generic entity API (`/e/accounting.bank_account`, `/e/accounting.cheque_book`; `next_no` is read-only).
 
 Vouchers, accounts, mappings, parties and cost centres use the generic entity API (`/e/accounting.voucher`, `/e/accounting.account`, `/e/accounting.account_mapping`, `/e/core_admin.party`, `/e/core_admin.cost_center`); voucher transitions use `/e/accounting.voucher/:id/transition` (`wf.voucher.<transition>`). `GET /e/:entity/:id` now also returns titles of child-row lookups as `<table field>.<lookup field>` (e.g. `lines.party_id`).

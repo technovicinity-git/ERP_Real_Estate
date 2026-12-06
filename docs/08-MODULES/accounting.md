@@ -33,6 +33,19 @@ Every accounting record belongs to a **book** = a company row. `kind = 'company'
 - **Account mappings**: modules declare their posting keys in the manifest (`accountMappings`); `/accounting/mappings` lists them with the mapped account; an unmapped key → 422 `BUSINESS_RULE` / `account_mapping_missing`.
 - Routes: `GET /accounting/accounts` (picker), `GET|POST /accounting/fiscal-years`, `POST /accounting/periods/:id/lock {locked}`, `GET /accounting/mappings` (07 §4).
 
+## 1.3 Built (P4-04, P4-05)
+- **Tables** (migration `modules/accounting/migrations/0001_banking.sql`, RLS on all): `acc_bank_accounts` (bank, branch, account/routing no., ledger account with cash or bank = Bank), `acc_cheque_books` (prefix, first/last/next leaf), `acc_cheques`, `acc_bank_statements`, `acc_bank_statement_lines`, `acc_bank_reconciliations`.
+- **Bank accounts and cheque books**: generic entity API and screens (`/e/accounting/bank_account`, `/e/accounting/cheque_book`). Hooks: a bank account posts to one active bank ledger account, which is fixed once cheques or statements use it; leaf ranges of a bank don't overlap; `next_no` starts at the first leaf and only the register moves it; a used book keeps its bank, prefix and first leaf and can't be deleted.
+- **Cheque lifecycle** (`BankingService`, `modules/accounting/src/banking.ts`; status `pending → cleared | bounced | cancelled`):
+  - *Received* (`receive`): RV Dr cheques in hand (mapping `acc.cheques_in_hand`, template 1123) / Cr the chosen account (party required on control accounts). **Clear**: RV Dr bank / Cr cheques in hand on the clearing date, never before the cheque date (`pdc_not_due`). **Bounce**: reversal of the receipt; optional bank charges PV Dr `acc.bank_charges` / Cr bank. **Cancel** (returned to the drawer): reversal.
+  - *Issued* (`issue`): the bank's next leaf (or a typed leaf of one of its books; numbers used once per bank account), PV Dr the chosen account / Cr bank. **Clear**: no posting; the bank entry is marked reconciled. **Bounce / cancel** (payment stopped): reversal of the payment.
+  - *Spoiled leaf*: recorded as cancelled with no amount, so the book stays complete.
+  - *Direct*: a cheque number on a bank line of any posted voucher registers the cheque (issued if the bank is credited, received if debited); it clears when the bank entry is reconciled.
+  - Reversing a cheque's voucher through the voucher workflow cancels its pending cheques; reversing a clearing voucher puts the cheque back to pending; a receipt whose in-hand cheque has cleared can't be reversed under it (`cheque_cleared`).
+  - **PDC** = pending and dated after today (`?pdc=1`).
+- **Reconciliation**: statement CSV import (columns guessed from common bank headers and editable; dd/mm/yyyy, mm/dd/yyyy or ISO dates and month names; `1,25,000.00`, `(500)`, `Dr/Cr`; a signed amount column or withdrawal/deposit columns; balance-only rows skipped; preview first; lines already imported skipped). Suggestions pair one book entry with one statement line of the same amount and direction — the cheque number in the reference first, then the nearest date (−3…+10 days). Manual match, "mark cleared" without a statement, post a bank-only line (charges, interest) as a PV/RV that is matched at once, unmatch. Summary: book balance − deposits not yet in the bank + payments not yet presented = what the bank should show, against the statement's last running balance.
+- Screens: **Cheque register** (`/accounting/cheques`) and **Bank reconciliation** (`/accounting/reconciliation`), EN/BN; routes in 07 §4.y.
+
 ## 2. Entities
 `acc_accounts, acc_fiscal_years, acc_periods, acc_vouchers, acc_voucher_lines, acc_ledger_entries, acc_bank_accounts, acc_cheque_books, acc_cheques, acc_bank_reconciliations, acc_budgets, acc_assets, acc_depreciation_runs, acc_account_mappings (module posting maps)`.
 
@@ -55,4 +68,4 @@ Day book, cash book, bank book, general ledger, party ledger, trial balance (per
 Financial statements as vendor SQL views + report definitions (format configurable via Studio's "statement layout" — account group mapping to lines).
 
 ## 6. Permissions
-Declared in `modules/accounting/src/manifest.ts` (P1-04). `acc.account.*`, `acc.voucher.read|create|approve|post|reverse|export|print`, `acc.period.lock`, `acc.bank.reconcile`, `acc.report.*`, `acc.budget.*`.
+Declared in `modules/accounting/src/manifest.ts` (P1-04). `acc.account.*`, `acc.voucher.read|create|approve|post|reverse|export|print`, `acc.period.lock`, `acc.bank.read|create|update|delete|reconcile`, `acc.cheque.read|create|clear|bounce|cancel|export|print`, `acc.report.*`, `acc.budget.*`.
