@@ -2,6 +2,8 @@
 
 **Status:** Approved · **Gates:** P4-03 · **Sources:** docs/14 §5, docs/08-MODULES/accounting.md §1, §3–4, docs/03 §6 (registered component `acc.VoucherLines`)
 
+> **Build note (P4-03, 2026-12-06):** built as specified. "Submitted" is the draft with a pending approval (the engine keeps the record in `draft` until the last approval); vouchers under the auto-approve limit go straight to Approved. Templates ("Use template"), foreign-currency base amounts per line and the offline banner come with later accounting tasks.
+
 ## 1. Purpose & context
 
 - **Job to be done:** enter a journal / payment / receipt / contra voucher quickly and correctly —

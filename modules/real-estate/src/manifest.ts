@@ -115,6 +115,65 @@ export const manifest = defineModule({
     ]),
   ],
   // Numbered documents (03 §10, P1-09): a number series per company for each.
+  // Posting accounts the client maps per company (P4-06).
+  accountMappings: [
+    {
+      key: 're.customer_receivable',
+      label: { en: 'Installments receivable', bn: 'প্রাপ্য কিস্তি' },
+      accountType: 'asset',
+    },
+    {
+      key: 're.booking_money',
+      label: { en: 'Booking money received', bn: 'প্রাপ্ত বুকিং মানি' },
+      accountType: 'liability',
+    },
+    {
+      key: 're.customer_advance',
+      label: { en: 'Customer advances', bn: 'গ্রাহকের অগ্রিম' },
+      accountType: 'liability',
+    },
+    {
+      key: 're.cheques_in_hand',
+      label: { en: 'Cheques in hand (PDC)', bn: 'হাতে থাকা চেক' },
+      accountType: 'asset',
+    },
+    {
+      key: 're.sales_apartment',
+      label: { en: 'Apartment sales', bn: 'অ্যাপার্টমেন্ট বিক্রয়' },
+      accountType: 'income',
+    },
+    { key: 're.sales_plot', label: { en: 'Plot sales', bn: 'প্লট বিক্রয়' }, accountType: 'income' },
+    {
+      key: 're.late_fee_income',
+      label: { en: 'Late payment fees', bn: 'বিলম্ব ফি' },
+      accountType: 'income',
+    },
+    {
+      key: 're.transfer_fee_income',
+      label: { en: 'Transfer fees', bn: 'হস্তান্তর ফি' },
+      accountType: 'income',
+    },
+    {
+      key: 're.cancellation_income',
+      label: { en: 'Cancellation charges', bn: 'বাতিলকরণ চার্জ' },
+      accountType: 'income',
+    },
+    {
+      key: 're.landowner_payable',
+      label: { en: 'Landowner payables', bn: 'জমির মালিকের পাওনা' },
+      accountType: 'liability',
+    },
+    {
+      key: 're.agent_commission_payable',
+      label: { en: 'Agent commission payable', bn: 'এজেন্টের কমিশন পাওনা' },
+      accountType: 'liability',
+    },
+    {
+      key: 're.commission_expense',
+      label: { en: 'Sales commission', bn: 'বিক্রয় কমিশন' },
+      accountType: 'expense',
+    },
+  ],
   documentTypes: [
     {
       key: 're.booking',

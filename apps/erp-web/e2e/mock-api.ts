@@ -6,6 +6,7 @@ import type { BrowserContext, Route } from '@playwright/test';
 
 import { meFixture } from '../test/fixtures/me';
 import { FakeNotifications } from '../test/fixtures/notifications';
+import { MockAccounting } from './mock-accounting';
 import { MockAdmin } from './mock-admin';
 import { MockMessaging } from './mock-messaging';
 import { MockMeta } from './mock-meta';
@@ -42,6 +43,8 @@ export class MockApi {
   readonly numbering = new MockNumbering();
   /** Metadata API, generic records, client settings (P2-08/P2-11). */
   readonly meta = new MockMeta();
+  /** Accounting: vouchers, account picker, masters (P4-03). */
+  readonly accounting = new MockAccounting(this.meta.approvals);
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
   useAdminModel = false;
 
@@ -298,6 +301,17 @@ export class MockApi {
             request.method(),
             path,
             request.postDataJSON() as unknown,
+          );
+        }
+        if (this.accounting.claims(path)) {
+          return this.accounting.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'GET' || request.method() === 'DELETE'
+              ? undefined
+              : (request.postDataJSON() as unknown),
+            url.searchParams,
           );
         }
         if (

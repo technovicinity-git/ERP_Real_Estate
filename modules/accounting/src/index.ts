@@ -1,2 +1,37 @@
-// @nexus/module-accounting — Accounting (accounting)
+// @nexus/module-accounting — Accounting (accounting). Public surface for other modules:
+// `AccountingPublic` (post / reverse / mapping / partyBalance) — never the tables (AGENTS §3).
+import { fileURLToPath } from 'node:url';
+
+export { COA_TEMPLATES, type CoaTemplate, REAL_ESTATE_BD } from './coa-template.js';
+export {
+  accountingHooks,
+  type EntityHookContext,
+  type EntityHookSet,
+  HOOK_KEYS,
+  type TransitionContext,
+} from './hooks.js';
 export { manifest } from './manifest.js';
+export { AUTO_APPROVE_SETTING } from './metadata.js';
+export { accountingRoutes, type RouteKit } from './routes.js';
+export {
+  baseAmounts,
+  checkVoucher,
+  DOC_TYPE_OF,
+  type DraftLine,
+  fiscalYearStartFor,
+  planFiscalYear,
+  type RuleAccount,
+  VOUCHER_TYPES,
+  type VoucherType,
+} from './rules.js';
+export * as accountingSchema from './schema.js';
+export {
+  type AccountingDeps,
+  type AccountingPublic,
+  AccountingService,
+  type NumberIssuer,
+  type VoucherDraft,
+} from './service.js';
+
+/** This module's migrations (P4-01): chart of accounts, periods, vouchers, ledger, mappings. */
+export const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));

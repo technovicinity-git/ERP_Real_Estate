@@ -101,6 +101,31 @@ export function formulaValue(
   return json;
 }
 
+/**
+ * Default values of a new record, as the API applies them (fixed values and expressions such
+ * as `{ "var": "today" }`); child tables and fields whose default can't be evaluated are left out.
+ */
+export function recordDefaults(
+  entity: EntityDefinition,
+  ctx: RuleContext,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const f of entity.fields) {
+    if (f.default === undefined || f.type === 'table') continue;
+    if (!isExpr(f.default)) {
+      out[f.key] = f.default;
+      continue;
+    }
+    try {
+      const value = toJsonValue(evaluate(f.default, vars(out, ctx), { trusted: true }));
+      if (value !== null && value !== undefined) out[f.key] = value;
+    } catch {
+      // A default that needs data the browser doesn't have: the server fills it.
+    }
+  }
+  return out;
+}
+
 /** The record with every formula (re)computed, in field order. */
 export function withFormulas(
   entity: EntityDefinition,

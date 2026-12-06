@@ -17,6 +17,7 @@ import { todayIn } from '@nexus/contracts';
 import {
   type EntityDefinition,
   type FormDefinition,
+  recordDefaults,
   resolveText,
   validateRecord,
 } from '@nexus/core-metadata';
@@ -42,6 +43,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { QueryState } from '../admin/common';
 import { PrintMenu } from '../print/PrintMenu';
 import { WorkflowBar } from '../workflow/WorkflowBar';
+import { COMPONENTS } from './components';
 import { entityHref } from './EntityListPage';
 import { detailsToErrors, saveErrors, useFormLabels } from './labels';
 import { AttachmentsTab, CommentsTab, HistoryTab } from './RecordTabs';
@@ -120,7 +122,9 @@ function RecordBody(props: {
   const creating = id === null;
   const workflow = useRecordWorkflow(entityKey, id);
   const [editing, setEditing] = useState(creating);
-  const [draft, setDraft] = useState<Record<string, unknown>>(initial ?? {});
+  const [draft, setDraft] = useState<Record<string, unknown>>(
+    () => initial ?? recordDefaults(entity, { today: todayIn() }),
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [conflict, setConflict] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -179,6 +183,7 @@ function RecordBody(props: {
       fieldAccess={props.fieldAccess}
       titles={props.titles}
       search={search}
+      components={COMPONENTS}
       readOnly={props.readonly}
     />
   );

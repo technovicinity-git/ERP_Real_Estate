@@ -311,6 +311,19 @@ export const manifest = defineModule({
       },
     },
   ],
+  // Posting accounts the client maps per company (P4-06).
+  accountMappings: [
+    {
+      key: 'hr.salary_expense',
+      label: { en: 'Salaries and allowances', bn: 'বেতন ও ভাতা' },
+      accountType: 'expense',
+    },
+    {
+      key: 'hr.salary_payable',
+      label: { en: 'Salaries payable', bn: 'প্রদেয় বেতন' },
+      accountType: 'liability',
+    },
+  ],
   permissions: [
     ...entityPermissions('hr.department', t('departments', 'বিভাগ'), CRUD_ACTIONS),
     ...entityPermissions('hr.designation', t('designations', 'পদবি'), CRUD_ACTIONS),

@@ -43,6 +43,11 @@ export interface TransitionHookContext {
   workflow: string;
   transition: string;
   comment: string | null;
+  /** The acting user's permission check (amount limits apply), for hooks that need more keys. */
+  can?: (
+    key: string,
+    options?: { amount?: string; record?: Record<string, unknown> },
+  ) => Promise<boolean>;
 }
 
 /** Coded business actions a transition may name (`serviceHook`), registered by modules. */
@@ -114,12 +119,20 @@ export class WorkflowService {
     return model.permissionKeys('read')[0]!;
   }
 
-  private ruleCtx(req: Request) {
+  /** Expression variables of conditions: today, user, company and the setting values. */
+  private async ruleCtx(req: Request) {
+    const base = await this.deps.entities.exprBase(req);
     return {
       today: todayIn(),
       user: req.ctx.user ? { id: req.ctx.user.id } : null,
       company: { id: req.ctx.companyId },
+      settings: base.settings,
     };
+  }
+
+  /** The acting user's permission check, for service hooks (amount limits apply). */
+  private hookCan(req: Request): NonNullable<TransitionHookContext['can']> {
+    return (key, options) => req.ctx.can(key, options ?? {});
   }
 
   /** State, the transitions the user may take now, the pending approval, history. */
@@ -128,6 +141,7 @@ export class WorkflowService {
     if (!(await req.ctx.can(this.readKey(model))))
       throw new AppError('FORBIDDEN', 'You don’t have permission to do this');
     const access = await req.ctx.access();
+    const ruleCtx = await this.ruleCtx(req);
     return inTransaction(
       req,
       this.deps.entities.db,
@@ -151,7 +165,7 @@ export class WorkflowService {
         const transitions =
           pending || readonly
             ? []
-            : availableTransitions(wf, record, this.ruleCtx(req)).filter((t) =>
+            : availableTransitions(wf, record, ruleCtx).filter((t) =>
                 access
                   ? canKey(access, `wf.${wf.key}.${t.key}`, { ignoreLimits: true }).allowed
                   : false,
@@ -192,6 +206,7 @@ export class WorkflowService {
       throw new AppError('FORBIDDEN', 'You don’t have permission to do this');
     }
     const access = await req.ctx.access();
+    const ruleCtx = await this.ruleCtx(req);
     return inTransaction(req, this.deps.entities.db, { permission }, async (repo) => {
       const row = await model.repo.getById(repo, id); // row scope of the transition key
       await repo.tx.execute(sqlLock(model.def.table, id)); // serialize transitions of one record
@@ -217,15 +232,26 @@ export class WorkflowService {
       }
       let t: Transition;
       try {
-        t = checkTransition(wf, key, record, this.ruleCtx(req), comment);
+        t = checkTransition(wf, key, record, ruleCtx, comment);
       } catch (e) {
         if (e instanceof WorkflowRuleError) throw ruleError(e);
         throw e;
       }
       const from = stateOf(wf, record);
-      const steps = applicableSteps(t, record, this.ruleCtx(req));
+      const steps = applicableSteps(t, record, ruleCtx);
       if (!steps.length) {
-        await this.apply(repo, model, wf, t, row.id, record, from, comment, null);
+        await this.apply(
+          repo,
+          model,
+          wf,
+          t,
+          row.id,
+          record,
+          from,
+          comment,
+          null,
+          this.hookCan(req),
+        );
         return { outcome: 'done' as const, state: t.to, request: null };
       }
       const now = this.now();
@@ -271,6 +297,7 @@ export class WorkflowService {
     from: string,
     comment: string | null,
     request: RequestRow | null,
+    can: TransitionHookContext['can'],
   ) {
     const sys = systemRepo(repo);
     const current = await model.repo.getById(sys, recordId);
@@ -301,6 +328,7 @@ export class WorkflowService {
         workflow: wf.key,
         transition: t.key,
         comment,
+        ...(can ? { can } : {}),
       });
     }
     await repo.tx.insert(workflowHistory).values({
@@ -475,6 +503,7 @@ export class WorkflowService {
           row.fromState,
           row.comment,
           updated!,
+          this.hookCan(req),
         );
       }
       return (await this.views(repo, [updated!], req, access))[0]!;

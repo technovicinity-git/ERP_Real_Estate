@@ -1,5 +1,12 @@
 // core_admin manifest (docs/08-MODULES/core-admin.md, 09 §2.1): always on; its permissions.
-import { defineModule, entityPermissions, menuPermissions } from '@nexus/core-metadata';
+import {
+  CRUD_ACTIONS,
+  defineModule,
+  entityPermissions,
+  menuPermissions,
+} from '@nexus/core-metadata';
+
+import { costCenter, masterViews, party } from './masters.js';
 
 export const manifest = defineModule({
   key: 'core_admin',
@@ -138,6 +145,8 @@ export const manifest = defineModule({
       risk: 'high',
       supportsScope: false,
     },
+    ...entityPermissions('core.party', { en: 'parties', bn: 'পক্ষ' }, [...CRUD_ACTIONS, 'import']),
+    ...entityPermissions('core.cost_center', { en: 'cost centres', bn: 'খরচ কেন্দ্র' }, CRUD_ACTIONS),
     ...menuPermissions([
       { key: 'home.dashboard', label: { en: 'Dashboard', bn: 'ড্যাশবোর্ড' } },
       { key: 'home.approvals', label: { en: 'Approvals', bn: 'অনুমোদন' } },
@@ -150,6 +159,8 @@ export const manifest = defineModule({
       { key: 'admin.message_templates', label: { en: 'Message templates', bn: 'বার্তার টেমপ্লেট' } },
       { key: 'admin.message_log', label: { en: 'Message log', bn: 'বার্তা লগ' } },
       { key: 'admin.settings', label: { en: 'Settings', bn: 'সেটিংস' } },
+      { key: 'masters.parties', label: { en: 'Parties', bn: 'পক্ষসমূহ' } },
+      { key: 'masters.cost_centers', label: { en: 'Cost centres', bn: 'খরচ কেন্দ্র' } },
     ]),
   ],
   entities: [
@@ -311,7 +322,28 @@ export const manifest = defineModule({
   ],
   // Menu groups (served by /meta/bootstrap, P2-11; visible per `menu.<item>`).
   metadata: {
+    entities: [party, costCenter],
+    views: masterViews,
     menus: [
+      {
+        key: 'masters',
+        label: { en: 'Master data', bn: 'মাস্টার ডেটা' },
+        order: 150,
+        items: [
+          {
+            key: 'masters.parties',
+            label: { en: 'Parties', bn: 'পক্ষসমূহ' },
+            icon: 'employee',
+            path: '/e/core_admin/party',
+          },
+          {
+            key: 'masters.cost_centers',
+            label: { en: 'Cost centres', bn: 'খরচ কেন্দ্র' },
+            icon: 'project',
+            path: '/e/core_admin/cost_center',
+          },
+        ],
+      },
       {
         key: 'home',
         label: {

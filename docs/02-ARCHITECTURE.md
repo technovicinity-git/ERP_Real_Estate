@@ -65,6 +65,8 @@ At boot, `erp-api` loads **only modules that are both installed and licensed** (
 
 Source code is ESM TypeScript; release builds are bundled to CommonJS (required by bytenode, see 05 §2.1).
 
+**Built (P4-01)**: a module's coded parts are installed by `apps/erp-api/src/modules/runtime.ts` (`installModuleRuntimes`) for licensed modules only: entity hooks and workflow service hooks into the engine's registries, action routes under `/api/v1` (given a `RouteKit`: permission checks, validation, the request transaction), and the module's public service for other modules. Accounting is the first (`@nexus/module-accounting`). Modules keep raw SQL migrations in `modules/<x>/migrations` (RLS and triggers by hand) and Drizzle table definitions for typed queries.
+
 ## 3. Layers inside erp-api
 
 ```

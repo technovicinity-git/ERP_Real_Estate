@@ -18,6 +18,7 @@ import {
 } from '@nexus/db';
 import { ActionRunner, effectiveMessageTemplates } from '@nexus/engine';
 import type { RuntimeLicense } from '@nexus/licensing';
+import type { AccountingService } from '@nexus/module-accounting';
 import type { Express, Router } from 'express';
 import request, { type Response } from 'supertest';
 
@@ -46,6 +47,7 @@ import { createMessaging } from '../../src/messaging/create.js';
 import { MetaService } from '../../src/meta/service.js';
 import { MetadataStore } from '../../src/metadata/store.js';
 import { loadModules, migrationModules } from '../../src/modules/registry.js';
+import { installModuleRuntimes } from '../../src/modules/runtime.js';
 import { NumberSeriesAdmin } from '../../src/numbering/number-series-admin.js';
 import { PrintService } from '../../src/print/service.js';
 import { RbacAdminService } from '../../src/rbac/admin-service.js';
@@ -196,6 +198,7 @@ export async function buildAuthApp(
   entities: EntityService;
   settings: SettingsService;
   workflow: WorkflowService;
+  accounting: AccountingService | null;
 }> {
   const modules = loadModules(options.license);
   const counters = options.counters ?? new MemoryCounterStore(() => world.clock.now);
@@ -238,15 +241,26 @@ export async function buildAuthApp(
   });
   await metadata.get(world.tenantId);
   const settings = new SettingsService(world.app.db, metadata);
+  const numbering = new NumberingService({
+    prefixOf: (key) => modules.catalog().documentTypes.find((d) => d.key === key)?.prefix,
+    now: () => world.clock.now,
+  });
+  const entityHooks = options.hooks ?? new EntityHookRegistry();
+  const workflowHooks = options.workflowHooks ?? new WorkflowHookRegistry();
+  // The licensed modules' coded parts (accounting hooks + routes, P4-01..P4-03).
+  const runtimes = installModuleRuntimes({
+    db: world.app.db,
+    modules,
+    entityHooks,
+    workflowHooks,
+    numbering,
+  });
   const entities = new EntityService({
     db: world.app.db,
     metadata,
-    hooks: options.hooks ?? new EntityHookRegistry(),
+    hooks: entityHooks,
     settings: (tenantId) => settings.values(tenantId),
-    numbering: new NumberingService({
-      prefixOf: (key) => modules.catalog().documentTypes.find((d) => d.key === key)?.prefix,
-      now: () => world.clock.now,
-    }),
+    numbering,
   });
   const actionRunner = new ActionRunner({
     messaging: messaging.messaging,
@@ -254,7 +268,7 @@ export async function buildAuthApp(
   });
   const workflow = new WorkflowService({
     entities,
-    hooks: options.workflowHooks ?? new WorkflowHookRegistry(),
+    hooks: workflowHooks,
     effects:
       options.effects ??
       (async ({ repo, model, recordId, record, actions, depth }) => {
@@ -334,11 +348,13 @@ export async function buildAuthApp(
       router.post('/probe', (_req, res) => {
         res.json({ ok: true });
       });
+      router.use(runtimes.router);
       options.registerRoutes?.(router);
     },
   });
   return {
     app,
+    accounting: runtimes.accounting,
     service,
     counters,
     mailer,

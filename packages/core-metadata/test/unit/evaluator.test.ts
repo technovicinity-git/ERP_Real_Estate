@@ -97,7 +97,7 @@ describe('context and the sample metadata', () => {
       parent: { project_id: 'p1' },
       user: { id: 'u1' },
       company: { code: 'NX' },
-      settings: { approval_limit: '500000.00' },
+      settings: { approval_limit: '500000.00', 'accounting.limit': '100.00' },
       today: '2026-12-04',
     });
     expect(
@@ -110,6 +110,11 @@ describe('context and the sample metadata', () => {
         },
         data,
       ),
+    ).toBe(true);
+    // Settings keys are dotted (`accounting.limit`): the rest of the path is one key.
+    expect(evaluate({ var: 'settings.accounting.limit' }, data)).toBe('100.00');
+    expect(
+      evaluateCondition({ '>': [{ var: 'amount' }, { var: 'settings.accounting.limit' }] }, data),
     ).toBe(true);
     expect(evaluate({ addMonths: [{ var: 'today' }, 1] }, data)).toBe('2027-01-04');
     expect(evaluate({ var: 'parent.project_id' }, data)).toBe('p1');

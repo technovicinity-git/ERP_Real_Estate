@@ -10,8 +10,14 @@ import {
   resolveModules,
 } from '@nexus/core-metadata';
 import type { MigrationModule } from '@nexus/db';
-import { manifest as accounting } from '@nexus/module-accounting';
-import { manifest as coreAdmin } from '@nexus/module-core-admin';
+import {
+  manifest as accounting,
+  migrationsFolder as accountingMigrations,
+} from '@nexus/module-accounting';
+import {
+  manifest as coreAdmin,
+  migrationsFolder as coreAdminMigrations,
+} from '@nexus/module-core-admin';
 import { manifest as crm } from '@nexus/module-crm';
 import { manifest as groupHousing } from '@nexus/module-group-housing';
 import {
@@ -28,9 +34,9 @@ export interface ShippedModule {
 }
 
 export const SHIPPED_MODULES: readonly ShippedModule[] = [
-  { manifest: coreAdmin },
+  { manifest: coreAdmin, migrationsFolder: coreAdminMigrations },
   { manifest: reports },
-  { manifest: accounting },
+  { manifest: accounting, migrationsFolder: accountingMigrations },
   { manifest: realEstate },
   { manifest: groupHousing },
   { manifest: crm },

@@ -1,6 +1,7 @@
 // @nexus/api-client — typed fetch wrapper, QueryClient defaults, query-key factories and
 // TanStack Query custom hooks (docs/11 §3.3). Components use the hooks, never fetch.
 export * from './errors.js';
+export * from './hooks/accounting/index.js';
 export * from './hooks/admin/index.js';
 export {
   ensureCsrf,

@@ -181,7 +181,22 @@ interface Run {
 function getVar(data: Data, path: string): ExprValue | undefined {
   if (path === '') return data;
   let current: Data = data;
-  for (const part of path.split('.')) {
+  const parts = path.split('.');
+  for (const [i, part] of parts.entries()) {
+    // Dotted keys (settings are `settings["accounting.limit"]`): the rest of the path as one key.
+    if (
+      i > 0 &&
+      i < parts.length - 1 &&
+      current !== null &&
+      typeof current === 'object' &&
+      !Array.isArray(current) &&
+      !isDecimal(current)
+    ) {
+      const rest = parts.slice(i).join('.');
+      if (Object.prototype.hasOwnProperty.call(current, rest)) {
+        return (current as Record<string, ExprValue>)[rest];
+      }
+    }
     if (
       current === null ||
       current === undefined ||

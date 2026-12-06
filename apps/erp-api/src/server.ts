@@ -47,6 +47,7 @@ import { SmtpMailer } from './mail/mailer.js';
 import { createMessaging } from './messaging/create.js';
 import { MetaService } from './meta/service.js';
 import { MetadataStore, ValkeyMetadataCache } from './metadata/store.js';
+import { installModuleRuntimes } from './modules/runtime.js';
 import { NumberSeriesAdmin } from './numbering/number-series-admin.js';
 import { PrintService } from './print/service.js';
 import { RbacAdminService } from './rbac/admin-service.js';
@@ -128,14 +129,15 @@ const metadata = new MetadataStore({
 // Module hooks for generic CRUD (P2-07): modules register theirs as they are built.
 const entityHooks = new EntityHookRegistry();
 const settingsService = new SettingsService(database.db, metadata);
+const numbering = new NumberingService({
+  prefixOf: (key) => catalog.documentTypes.find((d) => d.key === key)?.prefix,
+});
 const entityService = new EntityService({
   db: database.db,
   metadata,
   hooks: entityHooks,
   settings: (tenantId) => settingsService.values(tenantId),
-  numbering: new NumberingService({
-    prefixOf: (key) => catalog.documentTypes.find((d) => d.key === key)?.prefix,
-  }),
+  numbering,
 });
 const mailer = new SmtpMailer(config.mail);
 // Not a readiness check: an SMTP outage must not take sign-in down — only password-reset
@@ -157,6 +159,14 @@ const systemQueue = new Queue<SystemJobData>(QUEUES.system, {
 const fileStorage = new LocalStorageDriver(config.files.dir);
 // Coded transition actions (`serviceHook`), registered by modules as they are built (P2-12).
 const workflowHooks = new WorkflowHookRegistry();
+// Licensed modules' coded parts: hooks, action routes, public services (P4-01..P4-03).
+const runtimes = installModuleRuntimes({
+  db: database.db,
+  modules,
+  entityHooks,
+  workflowHooks,
+  numbering,
+});
 // Attachments on any metadata record: the entity's own read/update keys and row scope (P2-07).
 const recordAccess = createRecordAccess().setFallback((entity) =>
   entityService.recordAccessRule(entity, (key) => permissions.catalog.has(key)),
@@ -189,6 +199,7 @@ const reportService = new ReportService(entityService);
 const app = createApp({
   logger,
   readiness,
+  registerRoutes: (api) => api.use(runtimes.router),
   license,
   auth: {
     service: auth,

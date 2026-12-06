@@ -39,6 +39,10 @@ export interface RegisteredComponentProps {
   props: Record<string, unknown>;
   readOnly: boolean;
   onChange: (changes: Record<string, unknown>) => void;
+  /** Lookup titles from the API (`{ party_id: {…}, 'lines.account_id': {…} }`). */
+  titles?: Record<string, Record<string, string>>;
+  /** Field errors by path (`lines[1].debit`), already translated. */
+  errors?: Record<string, string>;
 }
 
 /** Coded widgets metadata layouts may place by name (03 §6 "registered components"). */

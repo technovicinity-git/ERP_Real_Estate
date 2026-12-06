@@ -268,6 +268,7 @@ export class EntityService {
         });
         const rollups = await this.rollups(repo, model, [row]);
         const record = this.shape(model, row, access, rollups.get(row.id));
+        const childTitles: ListResult['titles'] = {};
         if (options.includeChildren !== false) {
           for (const f of model.def.fields.filter((x) => x.type === 'table' && x.table)) {
             if (fieldLevel(access, model, f) === 'hidden') continue;
@@ -278,10 +279,18 @@ export class EntityService {
               limit: 1000,
               noTotal: true,
             });
-            record[f.key] = rows.map((r) => this.shape(child, r, access, undefined));
+            const shaped = rows.map((r) => this.shape(child, r, access, undefined));
+            record[f.key] = shaped;
+            // Titles of the child rows' lookups, as `<table field>.<lookup field>`.
+            for (const [k, v] of Object.entries(await this.titles(repo, child, shaped))) {
+              childTitles[`${f.key}.${k}`] = v;
+            }
           }
         }
-        return { data: record, titles: await this.titles(repo, model, [record]) };
+        return {
+          data: record,
+          titles: { ...(await this.titles(repo, model, [record])), ...childTitles },
+        };
       },
     );
   }

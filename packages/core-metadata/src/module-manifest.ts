@@ -40,6 +40,18 @@ export const CodeRefDeclarationSchema = z.object({
 });
 export type CodeRefDeclaration = z.infer<typeof CodeRefDeclarationSchema>;
 
+/**
+ * A posting account a module needs (P4-06), e.g. `re.customer_advance`: the client maps it to
+ * one of their ledger accounts per company; posting with an unmapped key fails with a clear 422.
+ */
+export const AccountMappingDeclarationSchema = z.object({
+  key: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/, 'Use <prefix>.<name>'),
+  label: I18nTextSchema,
+  /** The account type the mapped account must have. */
+  accountType: z.enum(['asset', 'liability', 'equity', 'income', 'expense']),
+});
+export type AccountMappingDeclaration = z.infer<typeof AccountMappingDeclarationSchema>;
+
 /** The module's base metadata (03 §1): the vendor's defaults, merged with the client overlay. */
 export const ModuleMetadataSchema = z.object({
   entities: z.array(EntityDefinitionSchema).default([]),
@@ -95,6 +107,8 @@ export const ModuleManifestSchema = z.object({
    */
   components: z.array(CodeRefDeclarationSchema).default([]),
   hooks: z.array(CodeRefDeclarationSchema).default([]),
+  /** Posting accounts the module needs mapped per company (P4-06). */
+  accountMappings: z.array(AccountMappingDeclarationSchema).default([]),
 });
 export type ModuleManifest = z.infer<typeof ModuleManifestSchema>;
 export type ModuleManifestInput = z.input<typeof ModuleManifestSchema>;

@@ -25,6 +25,14 @@ Every accounting record belongs to a **book** = a company row. `kind = 'company'
 - Year-end closing: transfer P&L to retained earnings; opening balances.
 - Inter-company (later).
 
+## 1.2 Built (P4-01, P4-02, P4-03, P4-06)
+- **Tables** (migration `modules/accounting/migrations/0000_accounting_core.sql`): `acc_accounts`, `acc_fiscal_years`, `acc_periods`, `acc_vouchers`, `acc_voucher_lines`, `acc_ledger_entries`, `acc_account_mappings`; shared masters `parties` and `cost_centers` in core_admin (migration 0000). RLS on all. Database triggers: ledger rows insert-only (no UPDATE/DELETE/TRUNCATE), every voucher's ledger balances (deferred, at commit), no entry outside an open period, posted vouchers immutable except the move to `reversed`, their lines fixed.
+- **Setup**: `POST /api/v1/accounting/setup {template: 'real_estate_bd'}` (`acc.account.create`) — chart of accounts, the fiscal year containing today (company `fiscal_year_start`), default mappings for the keys the active modules declare, number series for the 7 voucher types. Idempotent. Also from the Fiscal years screen ("Set up books").
+- **Posting service** (`AccountingService`, `modules/accounting/src/service.ts`): `post(repo, draft)`, `reverse(repo, id, reason)`, `mapping(repo, key)`, `partyBalance(repo, partyId, asOf?)` for other modules (exported as `AccountingPublic` from `@nexus/module-accounting`); the voucher workflow uses `postExisting` / `reverse` through its hooks. Rules in `rules.ts` (pure).
+- **Vouchers**: the generic entity API edits drafts (`/e/accounting.voucher`, lines as a child table); the `voucher` workflow: `submit` (balanced and > 0; approval step when the amount is above the setting `accounting.voucher_auto_approve_limit`, approvers `acc.voucher.approve`) → `approved` → `post` (needs `acc.voucher.post` within its amount limit; number from the series on post) → `posted` → `reverse` (comment = reason; needs `acc.voucher.reverse` within its limit). `return` sends an approved voucher back to draft.
+- **Account mappings**: modules declare their posting keys in the manifest (`accountMappings`); `/accounting/mappings` lists them with the mapped account; an unmapped key → 422 `BUSINESS_RULE` / `account_mapping_missing`.
+- Routes: `GET /accounting/accounts` (picker), `GET|POST /accounting/fiscal-years`, `POST /accounting/periods/:id/lock {locked}`, `GET /accounting/mappings` (07 §4).
+
 ## 2. Entities
 `acc_accounts, acc_fiscal_years, acc_periods, acc_vouchers, acc_voucher_lines, acc_ledger_entries, acc_bank_accounts, acc_cheque_books, acc_cheques, acc_bank_reconciliations, acc_budgets, acc_assets, acc_depreciation_runs, acc_account_mappings (module posting maps)`.
 

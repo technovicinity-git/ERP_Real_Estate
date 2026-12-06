@@ -1,0 +1,9 @@
+// Coded components metadata forms may place by name (03 §6 "registered components"). Each is
+// declared by its module's manifest (`components`) so Studio can offer and check it (P3-09).
+import type { ComponentRegistry } from '@nexus/ui';
+
+import { VoucherLines } from '../accounting/VoucherLines';
+
+export const COMPONENTS: ComponentRegistry = {
+  'acc.VoucherLines': VoucherLines,
+};

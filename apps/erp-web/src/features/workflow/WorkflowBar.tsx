@@ -80,6 +80,7 @@ export function WorkflowBar({
                   key={tr.key}
                   type="button"
                   size="sm"
+                  data-transition={tr.key}
                   variant="outline"
                   disabled={transition.isPending}
                   onClick={() => (tr.requireComment ? setAsking(tr) : run(tr.key))}

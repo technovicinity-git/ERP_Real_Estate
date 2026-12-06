@@ -295,7 +295,15 @@ describe('designers (P3-09..P3-11)', () => {
   it('the context carries the whole base metadata, code registry and permission keys', async () => {
     const ctx = await EMPLOYEE_FIELDS();
     expect(ctx.base.entities.some((e) => e.key === 'hr_payroll.employee')).toBe(true);
-    expect(ctx.codeRefs).toEqual({ components: [], hooks: [] });
+    // Accounting declares its coded voucher grid and posting hooks (P4-03).
+    expect(ctx.codeRefs.components.map((c) => (c as { key: string }).key)).toEqual([
+      'acc.VoucherLines',
+    ]);
+    expect(ctx.codeRefs.hooks.map((h) => (h as { key: string }).key)).toEqual([
+      'accounting.voucher.submit',
+      'accounting.voucher.post',
+      'accounting.voucher.reverse',
+    ]);
     expect(ctx.permissions.map((p) => p.key)).toContain('hr.employee.read');
   });
 

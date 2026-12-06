@@ -131,6 +131,8 @@ export function MetadataForm(props: MetadataFormProps) {
               props={item.props ?? {}}
               readOnly={viewing}
               onChange={set}
+              titles={titles}
+              errors={errors}
             />
           ) : (
             <p className="text-sm text-muted-foreground">{labels.unsupported}</p>

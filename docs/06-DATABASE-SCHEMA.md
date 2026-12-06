@@ -192,6 +192,7 @@ license_state(id, license_blob text, status, last_heartbeat_at, last_trusted_tim
 currencies(code, name, symbol, decimals)
 exchange_rates(id, tenant_id, from_ccy, to_ccy, rate numeric(18,6), rate_date)
 countries, divisions, districts, upazilas (BD geo seed)
+-- Built (P4-01, core_admin migration 0000): parties (tenant-wide: no company_id; party_type, code unique per tenant) and cost_centers (company, cc_type, parent).
 parties(id, tenant_id, company_id null, party_type[customer|supplier|employee|landowner|agent|contractor|other],
         code, name, name_bn, phone, email, nid, tin, bin, address jsonb, opening_balance, ledger_account_id, active, cf)
   -- unified party table; roles via party_roles(party_id, role)

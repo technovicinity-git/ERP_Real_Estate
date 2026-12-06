@@ -1,0 +1,220 @@
+// Chart of accounts templates (08-MODULES/accounting.md §1, P4-01). "Real Estate BD" is seeded
+// for a new company: a developer's assets (land, construction WIP, units held for sale),
+// customer receivables/advances (booking money, installments), landowner and contractor
+// payables, BD taxes (VAT, AIT, TDS/VDS), sales by unit kind and the usual expenses. Codes are
+// 4 digits; groups end in 00. Accounts are data: the client renames, adds and deactivates them.
+
+export type AccountType = 'asset' | 'liability' | 'equity' | 'income' | 'expense';
+export type ControlKind = 'none' | 'receivable' | 'payable' | 'advance';
+
+export interface TemplateAccount {
+  code: string;
+  name: string;
+  nameBn: string;
+  type: AccountType;
+  /** Parent code (absent = top level). */
+  parent?: string;
+  group?: boolean;
+  control?: ControlKind;
+  cashBank?: 'cash' | 'bank';
+  costCenter?: boolean;
+}
+
+export interface CoaTemplate {
+  key: string;
+  name: { en: string; bn: string };
+  accounts: TemplateAccount[];
+  /** Default account mappings: mapping key → account code. */
+  mappings: Record<string, string>;
+}
+
+const A = (
+  code: string,
+  name: string,
+  nameBn: string,
+  type: AccountType,
+  parent: string | undefined,
+  extra: Partial<TemplateAccount> = {},
+): TemplateAccount => ({ code, name, nameBn, type, ...(parent ? { parent } : {}), ...extra });
+const G = (code: string, name: string, nameBn: string, type: AccountType, parent?: string) =>
+  A(code, name, nameBn, type, parent, { group: true });
+
+export const REAL_ESTATE_BD: CoaTemplate = {
+  key: 'real_estate_bd',
+  name: { en: 'Real Estate BD', bn: 'রিয়েল এস্টেট বিডি' },
+  accounts: [
+    // ------------------------------------------------------------ assets
+    G('1000', 'Assets', 'সম্পদ', 'asset'),
+    G('1100', 'Current assets', 'চলতি সম্পদ', 'asset', '1000'),
+    A('1101', 'Cash in hand', 'হাতে নগদ', 'asset', '1100', { cashBank: 'cash' }),
+    A('1102', 'Petty cash', 'খুচরা নগদ', 'asset', '1100', { cashBank: 'cash' }),
+    G('1110', 'Bank accounts', 'ব্যাংক হিসাব', 'asset', '1100'),
+    A('1111', 'Bank — current account', 'ব্যাংক — চলতি হিসাব', 'asset', '1110', {
+      cashBank: 'bank',
+    }),
+    A('1112', 'Bank — collection account', 'ব্যাংক — আদায় হিসাব', 'asset', '1110', {
+      cashBank: 'bank',
+    }),
+    G('1120', 'Receivables', 'প্রাপ্য', 'asset', '1100'),
+    A('1121', 'Customer receivables', 'গ্রাহকের কাছে প্রাপ্য', 'asset', '1120', {
+      control: 'receivable',
+    }),
+    A('1122', 'Installments receivable', 'প্রাপ্য কিস্তি', 'asset', '1120', { control: 'receivable' }),
+    A('1123', 'Cheques in hand (PDC)', 'হাতে থাকা চেক (পিডিসি)', 'asset', '1120'),
+    G('1130', 'Advances and deposits', 'অগ্রিম ও জামানত', 'asset', '1100'),
+    A('1131', 'Advance to suppliers', 'সরবরাহকারীকে অগ্রিম', 'asset', '1130', {
+      control: 'advance',
+    }),
+    A('1132', 'Advance to contractors', 'ঠিকাদারকে অগ্রিম', 'asset', '1130', { control: 'advance' }),
+    A(
+      '1133',
+      'Advance to landowners (signing money)',
+      'জমির মালিককে অগ্রিম (সাইনিং মানি)',
+      'asset',
+      '1130',
+      { control: 'advance' },
+    ),
+    A('1134', 'Staff advances', 'কর্মীদের অগ্রিম', 'asset', '1130', { control: 'advance' }),
+    A('1135', 'Security deposits', 'জামানত', 'asset', '1130'),
+    A('1136', 'Advance income tax (AIT)', 'অগ্রিম আয়কর (এআইটি)', 'asset', '1130'),
+    A('1137', 'VAT current account', 'ভ্যাট চলতি হিসাব', 'asset', '1130'),
+    G('1140', 'Inventories', 'মজুদ', 'asset', '1100'),
+    A('1141', 'Construction materials', 'নির্মাণ সামগ্রী', 'asset', '1140', { costCenter: true }),
+    A('1142', 'Construction work in progress', 'চলমান নির্মাণ কাজ', 'asset', '1140', {
+      costCenter: true,
+    }),
+    A('1143', 'Completed units held for sale', 'বিক্রয়ের জন্য প্রস্তুত ইউনিট', 'asset', '1140', {
+      costCenter: true,
+    }),
+    A('1144', 'Land held for development', 'উন্নয়নের জন্য জমি', 'asset', '1140', {
+      costCenter: true,
+    }),
+    G('1200', 'Non-current assets', 'অচলতি সম্পদ', 'asset', '1000'),
+    A('1201', 'Land and land development', 'জমি ও ভূমি উন্নয়ন', 'asset', '1200'),
+    G('1210', 'Property, plant and equipment', 'স্থাবর সম্পত্তি ও সরঞ্জাম', 'asset', '1200'),
+    A('1211', 'Office equipment', 'অফিস সরঞ্জাম', 'asset', '1210'),
+    A('1212', 'Vehicles', 'যানবাহন', 'asset', '1210'),
+    A('1213', 'Furniture and fixtures', 'আসবাবপত্র', 'asset', '1210'),
+    A('1214', 'Construction equipment', 'নির্মাণ যন্ত্রপাতি', 'asset', '1210'),
+    A('1219', 'Accumulated depreciation', 'পুঞ্জীভূত অবচয়', 'asset', '1210'),
+    A('1220', 'Long-term investments', 'দীর্ঘমেয়াদি বিনিয়োগ', 'asset', '1200'),
+    // ------------------------------------------------------------ liabilities
+    G('2000', 'Liabilities', 'দায়', 'liability'),
+    G('2100', 'Current liabilities', 'চলতি দায়', 'liability', '2000'),
+    A('2101', 'Supplier payables', 'সরবরাহকারীর পাওনা', 'liability', '2100', {
+      control: 'payable',
+    }),
+    A('2102', 'Contractor payables', 'ঠিকাদারের পাওনা', 'liability', '2100', {
+      control: 'payable',
+    }),
+    A('2103', 'Landowner payables', 'জমির মালিকের পাওনা', 'liability', '2100', {
+      control: 'payable',
+    }),
+    A('2104', 'Agent commission payable', 'এজেন্টের কমিশন পাওনা', 'liability', '2100', {
+      control: 'payable',
+    }),
+    A('2105', 'Retention money payable', 'জামানত (রিটেনশন) পাওনা', 'liability', '2100', {
+      control: 'payable',
+    }),
+    G('2110', 'Customer advances', 'গ্রাহকের অগ্রিম', 'liability', '2100'),
+    A('2111', 'Booking money received', 'প্রাপ্ত বুকিং মানি', 'liability', '2110', {
+      control: 'advance',
+    }),
+    A('2112', 'Installments received in advance', 'অগ্রিম প্রাপ্ত কিস্তি', 'liability', '2110', {
+      control: 'advance',
+    }),
+    G('2120', 'Duties and taxes', 'শুল্ক ও কর', 'liability', '2100'),
+    A('2121', 'VAT payable', 'প্রদেয় ভ্যাট', 'liability', '2120'),
+    A('2122', 'Tax deducted at source (TDS) payable', 'উৎসে কর্তিত কর প্রদেয়', 'liability', '2120'),
+    A('2123', 'VAT deducted at source (VDS) payable', 'উৎসে কর্তিত ভ্যাট প্রদেয়', 'liability', '2120'),
+    A('2124', 'Income tax payable', 'প্রদেয় আয়কর', 'liability', '2120'),
+    G('2130', 'Accrued expenses', 'বকেয়া খরচ', 'liability', '2100'),
+    A('2131', 'Salaries payable', 'প্রদেয় বেতন', 'liability', '2130'),
+    A('2132', 'Utilities payable', 'প্রদেয় ইউটিলিটি বিল', 'liability', '2130'),
+    A('2140', 'Short-term bank loans', 'স্বল্পমেয়াদি ব্যাংক ঋণ', 'liability', '2100'),
+    G('2200', 'Non-current liabilities', 'অচলতি দায়', 'liability', '2000'),
+    A('2201', 'Long-term bank loans', 'দীর্ঘমেয়াদি ব্যাংক ঋণ', 'liability', '2200'),
+    A('2202', 'Loans from directors', 'পরিচালকদের ঋণ', 'liability', '2200'),
+    // ------------------------------------------------------------ equity
+    G('3000', 'Equity', 'মালিকানা স্বত্ব', 'equity'),
+    A('3101', 'Share capital', 'শেয়ার মূলধন', 'equity', '3000'),
+    A('3102', 'Retained earnings', 'সংরক্ষিত আয়', 'equity', '3000'),
+    A('3103', "Directors' current account", 'পরিচালকদের চলতি হিসাব', 'equity', '3000'),
+    A('3104', 'Opening balance adjustment', 'প্রারম্ভিক জের সমন্বয়', 'equity', '3000'),
+    // ------------------------------------------------------------ income
+    G('4000', 'Income', 'আয়', 'income'),
+    G('4100', 'Sales revenue', 'বিক্রয় আয়', 'income', '4000'),
+    A('4101', 'Apartment sales', 'অ্যাপার্টমেন্ট বিক্রয়', 'income', '4100', { costCenter: true }),
+    A('4102', 'Plot sales', 'প্লট বিক্রয়', 'income', '4100', { costCenter: true }),
+    A('4103', 'Commercial space sales', 'বাণিজ্যিক স্পেস বিক্রয়', 'income', '4100', {
+      costCenter: true,
+    }),
+    A('4104', 'Car parking sales', 'কার পার্কিং বিক্রয়', 'income', '4100', { costCenter: true }),
+    G('4200', 'Other income', 'অন্যান্য আয়', 'income', '4000'),
+    A('4201', 'Rental income', 'ভাড়া আয়', 'income', '4200'),
+    A('4202', 'Late payment fees', 'বিলম্ব ফি', 'income', '4200'),
+    A('4203', 'Transfer fees', 'হস্তান্তর ফি', 'income', '4200'),
+    A('4204', 'Cancellation charges forfeited', 'বাতিলকরণ চার্জ', 'income', '4200'),
+    A('4205', 'Interest income', 'সুদ আয়', 'income', '4200'),
+    A('4206', 'Miscellaneous income', 'বিবিধ আয়', 'income', '4200'),
+    // ------------------------------------------------------------ expenses
+    G('5000', 'Expenses', 'ব্যয়', 'expense'),
+    G('5100', 'Cost of sales', 'বিক্রীত পণ্যের ব্যয়', 'expense', '5000'),
+    A('5101', 'Cost of units sold', 'বিক্রীত ইউনিটের ব্যয়', 'expense', '5100', { costCenter: true }),
+    A('5102', 'Land cost', 'জমির ব্যয়', 'expense', '5100', { costCenter: true }),
+    A('5103', 'Construction materials consumed', 'ব্যবহৃত নির্মাণ সামগ্রী', 'expense', '5100', {
+      costCenter: true,
+    }),
+    A('5104', 'Contractor and labour charges', 'ঠিকাদার ও শ্রমিক খরচ', 'expense', '5100', {
+      costCenter: true,
+    }),
+    A('5105', 'Design and approval (RAJUK) fees', 'নকশা ও অনুমোদন (রাজউক) ফি', 'expense', '5100', {
+      costCenter: true,
+    }),
+    G('5200', 'Administrative expenses', 'প্রশাসনিক ব্যয়', 'expense', '5000'),
+    A('5201', 'Salaries and allowances', 'বেতন ও ভাতা', 'expense', '5200'),
+    A('5202', 'Office rent', 'অফিস ভাড়া', 'expense', '5200'),
+    A('5203', 'Electricity', 'বিদ্যুৎ বিল', 'expense', '5200', { costCenter: true }),
+    A('5204', 'Water and gas', 'পানি ও গ্যাস', 'expense', '5200'),
+    A('5205', 'Telephone and internet', 'টেলিফোন ও ইন্টারনেট', 'expense', '5200'),
+    A('5206', 'Printing and stationery', 'মুদ্রণ ও স্টেশনারি', 'expense', '5200'),
+    A('5207', 'Travel and conveyance', 'যাতায়াত ও ভ্রমণ', 'expense', '5200'),
+    A('5208', 'Repairs and maintenance', 'মেরামত ও রক্ষণাবেক্ষণ', 'expense', '5200'),
+    A('5209', 'Legal and professional fees', 'আইন ও পেশাগত ফি', 'expense', '5200'),
+    A('5210', 'Registration and mutation expenses', 'রেজিস্ট্রেশন ও নামজারি খরচ', 'expense', '5200', {
+      costCenter: true,
+    }),
+    G('5300', 'Selling and marketing expenses', 'বিক্রয় ও বিপণন ব্যয়', 'expense', '5000'),
+    A('5301', 'Advertisement', 'বিজ্ঞাপন', 'expense', '5300'),
+    A('5302', 'Sales commission', 'বিক্রয় কমিশন', 'expense', '5300', { costCenter: true }),
+    A('5303', 'Sales promotion and events', 'বিক্রয় প্রচার ও অনুষ্ঠান', 'expense', '5300'),
+    G('5400', 'Financial expenses', 'আর্থিক ব্যয়', 'expense', '5000'),
+    A('5401', 'Bank charges', 'ব্যাংক চার্জ', 'expense', '5400'),
+    A('5402', 'Interest on loans', 'ঋণের সুদ', 'expense', '5400'),
+    A('5501', 'Depreciation', 'অবচয়', 'expense', '5000'),
+    A('5601', 'Income tax expense', 'আয়কর ব্যয়', 'expense', '5000'),
+  ],
+  mappings: {
+    'acc.cash': '1101',
+    'acc.bank': '1111',
+    'acc.retained_earnings': '3102',
+    'acc.opening_balance': '3104',
+    'acc.bank_charges': '5401',
+    're.customer_receivable': '1122',
+    're.booking_money': '2111',
+    're.customer_advance': '2112',
+    're.cheques_in_hand': '1123',
+    're.sales_apartment': '4101',
+    're.sales_plot': '4102',
+    're.late_fee_income': '4202',
+    're.transfer_fee_income': '4203',
+    're.cancellation_income': '4204',
+    're.landowner_payable': '2103',
+    're.agent_commission_payable': '2104',
+    're.commission_expense': '5302',
+    'hr.salary_expense': '5201',
+    'hr.salary_payable': '2131',
+  },
+};
+
+export const COA_TEMPLATES: readonly CoaTemplate[] = [REAL_ESTATE_BD];

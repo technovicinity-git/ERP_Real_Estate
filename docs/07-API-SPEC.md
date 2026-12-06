@@ -403,3 +403,13 @@ Gate: pending `mfa` → 401 `MFA_REQUIRED` except verify/logout; `enroll` → 40
 POST /v1/activate, POST /v1/heartbeat, GET /v1/packages/:instanceId/:version,
 GET /v1/releases/:channel/latest
 ```
+
+### 4.x Accounting (built P4-01..P4-03, P4-06)
+| Route | Key |
+|---|---|
+| `POST /accounting/setup {template}` → `{template, accountsCreated, fiscalYear, mappingsCreated, numberSeriesCreated}` | `acc.account.create` |
+| `GET /accounting/accounts` → `{items: [{id, code, name, nameBn, accountType, parentId, isGroup, control, cashBank, requiresCostCenter, active}]}` | `acc.account.read` or `acc.voucher.read`/`create` |
+| `GET /accounting/fiscal-years` (with periods), `POST /accounting/fiscal-years {startDate}` (1st of a month; 12 periods), `POST /accounting/periods/:id/lock {locked}` | read: `acc.voucher.read`/`acc.account.read`/`acc.period.lock`; write: `acc.period.lock` |
+| `GET /accounting/mappings` → declared posting keys with the mapped account | `acc.account.read` |
+
+Vouchers, accounts, mappings, parties and cost centres use the generic entity API (`/e/accounting.voucher`, `/e/accounting.account`, `/e/accounting.account_mapping`, `/e/core_admin.party`, `/e/core_admin.cost_center`); voucher transitions use `/e/accounting.voucher/:id/transition` (`wf.voucher.<transition>`). `GET /e/:entity/:id` now also returns titles of child-row lookups as `<table field>.<lookup field>` (e.g. `lines.party_id`).
