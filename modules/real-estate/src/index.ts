@@ -2,6 +2,15 @@
 // unit status service (`RealEstateService.changeStatus`) — never the tables (AGENTS §3).
 import { fileURLToPath } from 'node:url';
 
+export {
+  type AfterSaleDeps,
+  AfterSaleService,
+  CANCELLATION_ENTITY,
+  HANDOVER_ENTITY,
+  REGISTRATION_ENTITY,
+  TRANSFER_ENTITY,
+  WAIVER_ENTITY,
+} from './after-sale-service.js';
 export { type ProjectAssignmentTargets, projectAssignmentTargets } from './assignment-targets.js';
 export {
   BOOKING_DOC_TYPE,
@@ -30,8 +39,10 @@ export {
   type AdvanceApplyJobDeps,
   holdExpiryJob,
   type HoldExpiryJobDeps,
+  lateFeeJob,
+  type LateFeeJobDeps,
 } from './jobs.js';
-export { ADVANCE_APPLY_JOB, HOLD_EXPIRY_JOB, manifest } from './manifest.js';
+export { ADVANCE_APPLY_JOB, HOLD_EXPIRY_JOB, LATE_FEE_JOB, manifest } from './manifest.js';
 export { UNIT_STATUS_OPTIONS } from './metadata.js';
 export { GenerateUnitsRequestSchema, realEstateRoutes, type RouteKit } from './routes.js';
 export {
@@ -40,19 +51,24 @@ export {
   allocate,
   type AllocationLine,
   buildingLevels,
+  cancellationAmounts,
   canTransition,
   checkManualAllocation,
+  checkRefundPlan,
   checkSchedule,
   computePrice,
   DEFAULT_HOLD_HOURS,
   DEFAULT_HOLD_MAX_HOURS,
   discountAmount,
   dueStatus,
+  endOfPreviousMonth,
   floorLabel,
   generateSchedule,
   holdExpiry,
   holdHours,
   isExtraDue,
+  lateFeeForDue,
+  type LateFeePolicy,
   listInForce,
   matchRate,
   type OpenDue,

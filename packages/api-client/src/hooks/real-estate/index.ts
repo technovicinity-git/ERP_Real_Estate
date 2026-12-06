@@ -168,5 +168,6 @@ export function useGenerateUnits() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: realEstateKeys.all }),
   });
 }
+export * from './after-sale.js';
 export * from './bookings.js';
 export * from './sales.js';

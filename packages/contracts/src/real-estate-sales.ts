@@ -13,6 +13,7 @@ import {
   ScheduleLineSchema,
   ScheduleRevisionSchema,
 } from './real-estate.js';
+import { SaleAfterSchema } from './real-estate-after-sale.js';
 
 const Money = z.string();
 
@@ -113,6 +114,8 @@ export const SaleDetailSchema = z.object({
   revisions: z.array(ScheduleRevisionSchema),
   /** The latest bounced cheque whose dues were re-opened (banner). */
   bounced: z.object({ chequeNo: z.string(), date: BusinessDate }).nullable(),
+  /** Transfers, registration, handover, cancellation, waivers (P5-11, P5-12). */
+  after: SaleAfterSchema,
 });
 export type SaleDetail = z.infer<typeof SaleDetailSchema>;
 

@@ -58,6 +58,7 @@ export const HOOK_KEYS = {
   paymentPlan: 'real_estate.payment_plan',
   sale: 'real_estate.sale',
   collection: 'real_estate.collection',
+  afterSale: 'real_estate.after_sale',
 } as const;
 
 const fieldError = (path: string, code: string, message: string) =>
@@ -389,6 +390,18 @@ export function realEstateHooks(
       throw viaService('Sales');
     },
   };
+  // Waivers, cancellations, transfers, registrations and handovers: their own endpoints.
+  const afterSale: EntityHookSet = {
+    beforeCreate: () => {
+      throw viaService('These records');
+    },
+    beforeUpdate: () => {
+      throw viaService('These records');
+    },
+    beforeDelete: () => {
+      throw viaService('These records');
+    },
+  };
   const collection: EntityHookSet = {
     beforeCreate: () => {
       throw viaService('Money receipts');
@@ -414,6 +427,7 @@ export function realEstateHooks(
           [HOOK_KEYS.paymentPlan]: paymentPlan,
           [HOOK_KEYS.sale]: sale,
           [HOOK_KEYS.collection]: collection,
+          [HOOK_KEYS.afterSale]: afterSale,
         }
       : {}),
   };

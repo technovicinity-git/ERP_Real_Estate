@@ -26,6 +26,7 @@ import {
   type PublicKit,
 } from '@nexus/module-crm';
 import {
+  AfterSaleService,
   BookingService,
   type ChequePort,
   CollectionService,
@@ -72,6 +73,7 @@ export interface ModuleRuntimes {
   bookings: BookingService | null;
   sales: SaleService | null;
   collections: CollectionService | null;
+  afterSale: AfterSaleService | null;
   crm: CrmService | null;
 }
 
@@ -133,6 +135,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let bookings: BookingService | null = null;
   let sales: SaleService | null = null;
   let collections: CollectionService | null = null;
+  let afterSale: AfterSaleService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -190,17 +193,35 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
         ...(deps.settings ? { settings: deps.settings } : {}),
       });
       const sl = new SaleService(realEstate, bk, col, { numbering: deps.numbering });
+      const after = new AfterSaleService(realEstate, bk, col, {
+        accounting,
+        ...(deps.settings ? { settings: deps.settings } : {}),
+      });
+      sl.useAfter((repo, saleId, bookingId) => after.afterOf(repo, saleId, bookingId));
       accounting.onChequeChange((repo, change) => col.onCheque(repo, change));
       deps.workflowHooks.register('real_estate.booking.convert', (ctx) => sl.onConvert(ctx));
+      deps.workflowHooks.register('real_estate.waiver.apply', (ctx) => after.onWaiverApply(ctx));
+      deps.workflowHooks.register('real_estate.cancellation.approve', (ctx) =>
+        after.onCancellationApprove(ctx),
+      );
+      deps.workflowHooks.register('real_estate.transfer.approve', (ctx) =>
+        after.onTransferApprove(ctx),
+      );
+      deps.workflowHooks.register('real_estate.handover.complete', (ctx) =>
+        after.onHandoverComplete(ctx),
+      );
       collections = col;
       sales = sl;
+      afterSale = after;
     }
     router.use(
       realEstateRoutes(
         realEstate,
         routeKit(deps.db),
         bk,
-        sales && collections ? { sales, collections } : undefined,
+        sales && collections
+          ? { sales, collections, ...(afterSale ? { afterSale } : {}) }
+          : undefined,
       ),
     );
     deps.targets?.register(projectAssignmentTargets);
@@ -223,6 +244,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     bookings,
     sales,
     collections,
+    afterSale,
     crm,
   };
 }

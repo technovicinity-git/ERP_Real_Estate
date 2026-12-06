@@ -220,6 +220,14 @@ describe('collection and sale payloads', () => {
       collections: [item],
       revisions: [],
       bounced: { chequeNo: '004512', date: '2026-11-12' },
+      after: {
+        transfers: [],
+        registration: null,
+        handover: null,
+        cancellation: null,
+        waivers: [],
+        revenueOn: null,
+      },
     });
     expect(sale.bounced?.chequeNo).toBe('004512');
     expect(

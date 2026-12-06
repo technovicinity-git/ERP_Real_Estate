@@ -49,7 +49,15 @@ import { type FormEvent, useEffect, useState } from 'react';
 
 import { AttachmentsTab } from '../../metadata/RecordTabs';
 import { RescheduleDialog } from '../booking/BookingPage';
-import { DUE_TYPE_KEYS, ScheduleTable } from '../booking/ScheduleTable';
+import { CHARGE_KEYS, DUE_TYPE_KEYS, ScheduleTable } from '../booking/ScheduleTable';
+import {
+  CancellationDialog,
+  HandoverCard,
+  RegistrationCard,
+  TransferDialog,
+  TransfersTab,
+  WaiveDialog,
+} from './AfterSale';
 
 const TABS = [
   'schedule',
@@ -73,11 +81,6 @@ const SALE_STATUS: Record<SaleDetail['status'], { key: MessageKey; tone: string 
   completed: { key: 're.saleStatus.completed', tone: 'info' },
   cancelled: { key: 're.saleStatus.cancelled', tone: 'danger' },
   transferred: { key: 're.saleStatus.transferred', tone: 'neutral' },
-};
-const PROGRESS: Record<SaleDetail['registrationStatus'], MessageKey> = {
-  not_started: 're.progress.notStarted',
-  in_progress: 're.progress.inProgress',
-  done: 're.progress.done',
 };
 export const COLLECTION_STATUS: Record<CollectionStatus, { key: MessageKey; tone: string }> = {
   received: { key: 're.collectionStatus.received', tone: 'info' },
@@ -133,11 +136,17 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
   const params = useSearchParams();
   const canReceive = useCan('re.collection.create');
   const canReschedule = useCan('re.schedule.reschedule');
+  const canTransfer = useCan('re.transfer.create');
+  const canCancel = useCan('re.cancellation.create');
   const [rescheduling, setRescheduling] = useState(false);
+  const [dialog, setDialog] = useState<'transfer' | 'cancel' | null>(null);
   const tab: Tab = TABS.includes(params.get('tab') as Tab)
     ? (params.get('tab') as Tab)
     : 'schedule';
   const active = s.status === 'active';
+  // Transfer and cancellation only before registration/handover start (P5-12).
+  const untouched =
+    active && s.registrationStatus === 'not_started' && s.handoverStatus === 'not_started';
   const receiveHref = `/real-estate/collections/new?booking=${s.booking.id}`;
   const showReceive = canReceive && active && !s.summary.settled;
   const primary = s.applicants.find((a) => a.role === 'primary');
@@ -188,6 +197,16 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
                 {t('re.booking.reschedule')}
               </Button>
             ) : null}
+            {canTransfer && untouched ? (
+              <Button type="button" variant="outline" onClick={() => setDialog('transfer')}>
+                {t('re.after.transfer')}
+              </Button>
+            ) : null}
+            {canCancel && untouched && !s.after.cancellation ? (
+              <Button type="button" variant="ghost" onClick={() => setDialog('cancel')}>
+                {t('re.after.cancelSale')}
+              </Button>
+            ) : null}
             {showReceive ? (
               <Button asChild className="hidden sm:inline-flex">
                 <Link href={receiveHref} aria-keyshortcuts="R">
@@ -205,6 +224,17 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
             no: s.bounced.chequeNo,
             date: formatDate(s.bounced.date, { locale }),
           })}
+        </InlineAlert>
+      ) : null}
+      {s.after.cancellation && s.after.cancellation.status !== 'approved' ? (
+        <InlineAlert tone="warning">
+          {t('re.after.cancellationOpen')}{' '}
+          <Link
+            href={`/real-estate/cancellations/${s.after.cancellation.id}`}
+            className="underline"
+          >
+            {t('re.after.openCancellation')}
+          </Link>
         </InlineAlert>
       ) : null}
       {s.status === 'cancelled' || s.status === 'transferred' ? (
@@ -271,10 +301,12 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
         />
       </section>
 
-      <p className="text-sm text-muted-foreground">
-        {t('re.sale.registration')}: {t(PROGRESS[s.registrationStatus])} · {t('re.sale.handover')}:{' '}
-        {t(PROGRESS[s.handoverStatus])}
-      </p>
+      {s.status === 'cancelled' ? null : (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <RegistrationCard s={s} onChanged={refetch} />
+          <HandoverCard s={s} onChanged={refetch} />
+        </div>
+      )}
 
       <Tabs value={tab} onValueChange={setTab} className="min-w-0">
         <TabsList className="relative flex max-w-full overflow-x-auto">
@@ -285,7 +317,7 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
           ))}
         </TabsList>
         <TabsContent value="schedule">
-          <ScheduleTab s={s} />
+          <ScheduleTab s={s} onChanged={refetch} />
         </TabsContent>
         <TabsContent value="collections">
           <CollectionsTab s={s} />
@@ -297,7 +329,14 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
           <AgreementTab s={s} onSaved={refetch} />
         </TabsContent>
         <TabsContent value="transfers">
-          <EmptyState title={t('re.sale.noTransfers')} description={t('re.sale.noTransfersText')} />
+          {s.after.transfers.length ? (
+            <TransfersTab s={s} />
+          ) : (
+            <EmptyState
+              title={t('re.sale.noTransfers')}
+              description={t('re.sale.noTransfersText')}
+            />
+          )}
         </TabsContent>
         <TabsContent value="timeline">
           <TimelineTab id={s.id} active={tab === 'timeline'} />
@@ -307,10 +346,32 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
       {rescheduling ? (
         <RescheduleDialog
           bookingId={s.booking.id}
-          schedule={s.schedule.filter((r) => r.status !== 'waived')}
+          schedule={s.schedule.filter(
+            (r) => r.status !== 'waived' && !(r.chargeKey && CHARGE_KEYS[r.chargeKey]),
+          )}
           amount={sum.total}
           onClose={() => setRescheduling(false)}
           onDone={refetch}
+        />
+      ) : null}
+
+      {dialog === 'transfer' ? (
+        <TransferDialog
+          s={s}
+          onClose={() => {
+            setDialog(null);
+            refetch();
+          }}
+        />
+      ) : null}
+      {dialog === 'cancel' ? (
+        <CancellationDialog
+          bookingId={s.booking.id}
+          title={t('re.after.cancelTitle', { no: s.docNo })}
+          onClose={() => {
+            setDialog(null);
+            refetch();
+          }}
         />
       ) : null}
 
@@ -332,8 +393,19 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
 
 type Filter = 'all' | 'due' | 'paid';
 
-function ScheduleTab({ s }: { s: SaleDetail }) {
+function ScheduleTab({ s, onChanged }: { s: SaleDetail; onChanged: () => void }) {
   const { t } = useI18n();
+  const canWaive = useCan('re.waiver.create') && s.status !== 'cancelled';
+  const [waiving, setWaiving] = useState<ScheduleLine | null>(null);
+  const pendingWaiver = new Set(
+    s.after.waivers.filter((w) => w.status === 'pending_approval').map((w) => w.scheduleId),
+  );
+  const waivable = (r: ScheduleLine) =>
+    !!r.chargeKey &&
+    !!CHARGE_KEYS[r.chargeKey] &&
+    r.status !== 'paid' &&
+    r.status !== 'waived' &&
+    !pendingWaiver.has(r.id ?? '');
   const [filter, setFilter] = useState<Filter>('all');
   const rows = s.schedule.filter((r: ScheduleLine) =>
     filter === 'all'
@@ -373,10 +445,38 @@ function ScheduleTab({ s }: { s: SaleDetail }) {
         ) : null}
       </div>
       {rows.length ? (
-        <ScheduleTable rows={rows} caption={t('re.booking.schedule')} showPaid />
+        <ScheduleTable
+          rows={rows}
+          caption={t('re.booking.schedule')}
+          showPaid
+          {...(canWaive
+            ? {
+                action: (r: ScheduleLine) =>
+                  waivable(r) ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setWaiving(r)}>
+                      {t('re.after.waive')}
+                      <span className="sr-only"> {t('re.after.rowN', { n: r.seq })}</span>
+                    </Button>
+                  ) : r.id && pendingWaiver.has(r.id) ? (
+                    <span className="text-xs text-muted-foreground">
+                      {t('re.after.waiverPending')}
+                    </span>
+                  ) : null,
+              }
+            : {})}
+        />
       ) : (
         <p className="text-sm text-muted-foreground">{t('re.sale.noRows')}</p>
       )}
+      {waiving ? (
+        <WaiveDialog
+          due={waiving}
+          onClose={() => {
+            setWaiving(null);
+            onChanged();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

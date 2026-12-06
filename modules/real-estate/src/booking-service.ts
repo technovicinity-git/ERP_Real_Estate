@@ -31,6 +31,7 @@ import {
   dueStatus,
   generateSchedule,
   holdExpiry,
+  isExtraDue,
   type PlanDef,
   PlanError,
   type PlanFrequency,
@@ -923,7 +924,12 @@ export class BookingService {
     repo: RepoContext,
     b: Booking,
     lines: readonly PlanLine[],
-    paid: readonly { paidAmount: string; waivedAmount: string }[] = [],
+    paid: readonly {
+      paidAmount: string;
+      waivedAmount: string;
+      lateFeeThrough?: string | null;
+      lateFeeTotal?: string;
+    }[] = [],
     saleId: string | null = null,
   ) {
     return repo.tx
@@ -945,6 +951,8 @@ export class BookingService {
           amount: l.amount,
           paidAmount: paid[i]?.paidAmount ?? '0',
           waivedAmount: paid[i]?.waivedAmount ?? '0',
+          lateFeeThrough: paid[i]?.lateFeeThrough ?? null,
+          lateFeeTotal: paid[i]?.lateFeeTotal ?? '0',
           status:
             paid[i] && new Decimal(paid[i].paidAmount).plus(paid[i].waivedAmount).gte(l.amount)
               ? 'settled'
@@ -994,14 +1002,19 @@ export class BookingService {
       .where(and(eq(reSales.bookingId, bookingId), isNull(reSales.deletedAt)));
     if (sale && sale.status !== 'active')
       throw new AppError('INVALID_STATE', 'This sale is closed: its schedule can’t change');
-    const old = await repo.tx
-      .select()
-      .from(reSchedules)
-      .where(and(eq(reSchedules.bookingId, bookingId), isNull(reSchedules.deletedAt)))
-      .orderBy(asc(reSchedules.seq));
+    // Late fees and charges are not part of the price: a reschedule leaves them as they are.
+    const old = (
+      await repo.tx
+        .select()
+        .from(reSchedules)
+        .where(and(eq(reSchedules.bookingId, bookingId), isNull(reSchedules.deletedAt)))
+        .orderBy(asc(reSchedules.seq))
+    ).filter((r) => !isExtraDue(r) && r.status !== 'cancelled');
     const paid = input.rows.map((_, i) => ({
       paidAmount: old[i]?.paidAmount ?? '0',
       waivedAmount: old[i]?.waivedAmount ?? '0',
+      lateFeeThrough: old[i]?.lateFeeThrough ?? null,
+      lateFeeTotal: old[i]?.lateFeeTotal ?? '0',
     }));
     const rows: StoredRow[] = input.rows.map((r) => ({
       dueType: r.dueType,
@@ -1022,10 +1035,16 @@ export class BookingService {
     if (issues.length)
       throw new AppError('VALIDATION_FAILED', issues[0]!.message, { details: issues });
     const now = this.now();
-    await repo.tx
-      .update(reSchedules)
-      .set({ deletedAt: now, updatedAt: now, updatedBy: repo.userId })
-      .where(and(eq(reSchedules.bookingId, bookingId), isNull(reSchedules.deletedAt)));
+    if (old.length)
+      await repo.tx
+        .update(reSchedules)
+        .set({ deletedAt: now, updatedAt: now, updatedBy: repo.userId })
+        .where(
+          inArray(
+            reSchedules.id,
+            old.map((o) => o.id),
+          ),
+        );
     const fresh = await this.writeSchedule(repo, b, this.customLines(rows), paid, sale?.id ?? null);
     // Receipts stay with the due in the same place (paid amounts were carried the same way).
     for (const [i, o] of old.entries()) {

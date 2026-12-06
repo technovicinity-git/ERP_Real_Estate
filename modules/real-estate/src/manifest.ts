@@ -27,6 +27,17 @@ import {
   views,
 } from './metadata.js';
 import {
+  afterSaleSettings,
+  afterSaleViews,
+  afterSaleWorkflows,
+  cancellation,
+  handover,
+  refund,
+  registration,
+  transfer,
+  waiver,
+} from './metadata-after-sale.js';
+import {
   booking,
   bookingForms,
   bookingSettings,
@@ -49,6 +60,7 @@ import {
 /** Key of the hold expiry job (erp-worker). */
 export const HOLD_EXPIRY_JOB = 'real_estate.hold_expiry';
 export const ADVANCE_APPLY_JOB = 'real_estate.advance_apply';
+export const LATE_FEE_JOB = 'real_estate.late_fees';
 
 export const manifest = defineModule({
   key: 'real_estate',
@@ -192,7 +204,35 @@ export const manifest = defineModule({
       { en: 'registrations', bn: 'রেজিস্ট্রেশন' },
       CRUD_ACTIONS,
     ),
-    ...entityPermissions('re.handover', { en: 'handovers', bn: 'হস্তান্তর' }, CRUD_ACTIONS),
+    ...entityPermissions('re.handover', { en: 'handovers', bn: 'হস্তান্তর' }, [
+      ...CRUD_ACTIONS,
+      {
+        action: 'approve',
+        label: { en: 'Approve handover with dues open', bn: 'বকেয়াসহ হস্তান্তর অনুমোদন' },
+        risk: 'high',
+      },
+    ]),
+    ...entityPermissions('re.waiver', { en: 'waivers', bn: 'মওকুফ' }, ['read', 'create']),
+    ...entityPermissions('re.cancellation', { en: 'cancellations', bn: 'বাতিলকরণ' }, [
+      'read',
+      'create',
+      {
+        action: 'approve',
+        label: { en: 'Approve cancellations and refunds', bn: 'বাতিলকরণ ও ফেরত অনুমোদন' },
+        risk: 'high',
+        supportsLimit: true,
+      },
+      {
+        action: 'refund',
+        label: { en: 'Pay refunds', bn: 'ফেরত পরিশোধ' },
+        risk: 'high',
+        supportsLimit: true,
+      },
+    ]),
+    ...entityPermissions('re.transfer', { en: 'transfers', bn: 'মালিকানা হস্তান্তর' }, [
+      'read',
+      'create',
+    ]),
     ...entityPermissions('re.commission', { en: 'commissions', bn: 'কমিশন' }, [
       ...CRUD_ACTIONS,
       'approve',
@@ -214,6 +254,7 @@ export const manifest = defineModule({
       { key: 're.payment_plans', label: { en: 'Payment plans', bn: 'পেমেন্ট প্ল্যান' } },
       { key: 're.sales', label: { en: 'Sales', bn: 'বিক্রয়' } },
       { key: 're.collections', label: { en: 'Collections', bn: 'আদায়' } },
+      { key: 're.cancellations', label: { en: 'Cancellations', bn: 'বাতিলকরণ' } },
     ]),
   ],
   // Numbered documents (03 §10, P1-09): a number series per company for each.
@@ -261,6 +302,11 @@ export const manifest = defineModule({
       accountType: 'income',
     },
     {
+      key: 're.refund_payable',
+      label: { en: 'Refunds payable to customers', bn: 'গ্রাহকদের ফেরতযোগ্য' },
+      accountType: 'liability',
+    },
+    {
       key: 're.landowner_payable',
       label: { en: 'Landowner payables', bn: 'জমির মালিকের পাওনা' },
       accountType: 'liability',
@@ -277,6 +323,29 @@ export const manifest = defineModule({
     },
   ],
   hooks: [
+    {
+      key: 'real_estate.waiver.apply',
+      label: { en: 'Waive the late fee or charge', bn: 'বিলম্ব ফি বা চার্জ মওকুফ' },
+      entity: 'real_estate.waiver',
+    },
+    {
+      key: 'real_estate.cancellation.approve',
+      label: {
+        en: 'Cancel: reverse the advance, forfeit, refund payable, free the unit',
+        bn: 'বাতিল: অগ্রিম উল্টানো, বাজেয়াপ্ত, ফেরতযোগ্য, ইউনিট মুক্ত',
+      },
+      entity: 'real_estate.cancellation',
+    },
+    {
+      key: 'real_estate.transfer.approve',
+      label: { en: 'Transfer the sale to the new applicants', bn: 'নতুন আবেদনকারীর কাছে হস্তান্তর' },
+      entity: 'real_estate.transfer',
+    },
+    {
+      key: 'real_estate.handover.complete',
+      label: { en: 'Hand over the unit (revenue on handover)', bn: 'ইউনিট হস্তান্তর (হস্তান্তরে আয়)' },
+      entity: 'real_estate.handover',
+    },
     {
       key: 'real_estate.booking.confirm',
       label: {
@@ -402,13 +471,19 @@ export const manifest = defineModule({
       sale,
       collection,
       collectionAllocation,
+      waiver,
+      cancellation,
+      refund,
+      transfer,
+      registration,
+      handover,
     ],
     forms: [...forms, ...bookingForms],
-    views: [...views, ...bookingViews, ...saleViews],
-    settings: [...settings, ...bookingSettings, ...collectionSettings],
+    views: [...views, ...bookingViews, ...saleViews, ...afterSaleViews],
+    settings: [...settings, ...bookingSettings, ...collectionSettings, ...afterSaleSettings],
     printTemplates: [moneyReceiptTemplate],
     translations: saleTranslations,
-    workflows: [bookingWorkflow],
+    workflows: [bookingWorkflow, ...afterSaleWorkflows],
     menus: [
       {
         key: 're',
@@ -491,6 +566,12 @@ export const manifest = defineModule({
             },
             icon: 'money-receipt',
             path: '/real-estate/collections',
+          },
+          {
+            key: 're.cancellations',
+            label: { en: 'Cancellations', bn: 'বাতিলকরণ' },
+            icon: 'history',
+            path: '/real-estate/cancellations',
           },
         ],
         order: 100,

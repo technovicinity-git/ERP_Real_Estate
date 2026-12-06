@@ -40,6 +40,8 @@ import {
   bookingConfirmed,
   holdExpiryJob,
   type HoldExpiryJobDeps,
+  lateFeeJob,
+  type LateFeeJobDeps,
 } from '@nexus/module-real-estate';
 
 /**
@@ -112,6 +114,8 @@ export function createCatalog(
   holdExpiry?: HoldExpiryJobDeps,
   /** Advances applied to dues that fell due (real_estate, P5-10). */
   advanceApply?: AdvanceApplyJobDeps,
+  /** Monthly late fees charged by a daily run (real_estate, P5-11). */
+  lateFees?: LateFeeJobDeps,
 ): JobCatalog {
   return createJobCatalog([
     ...SYSTEM_JOBS,
@@ -122,5 +126,6 @@ export function createCatalog(
     ...(depreciation ? [defineScheduledJob(depreciationJob(depreciation))] : []),
     ...(holdExpiry ? [defineScheduledJob(holdExpiryJob(holdExpiry))] : []),
     ...(advanceApply ? [defineScheduledJob(advanceApplyJob(advanceApply))] : []),
+    ...(lateFees ? [defineScheduledJob(lateFeeJob(lateFees))] : []),
   ]);
 }

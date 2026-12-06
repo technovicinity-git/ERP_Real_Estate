@@ -124,6 +124,9 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     A('2105', 'Retention money payable', 'জামানত (রিটেনশন) পাওনা', 'liability', '2100', {
       control: 'payable',
     }),
+    A('2106', 'Refunds payable to customers', 'গ্রাহকদের ফেরতযোগ্য', 'liability', '2100', {
+      control: 'payable',
+    }),
     G('2110', 'Customer advances', 'গ্রাহকের অগ্রিম', 'liability', '2100'),
     A('2111', 'Booking money received', 'প্রাপ্ত বুকিং মানি', 'liability', '2110', {
       control: 'advance',
@@ -221,6 +224,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     're.booking_money': '2111',
     're.customer_advance': '2112',
     're.cheques_in_hand': '1123',
+    're.refund_payable': '2106',
     're.sales_apartment': '4101',
     're.sales_plot': '4102',
     're.late_fee_income': '4202',

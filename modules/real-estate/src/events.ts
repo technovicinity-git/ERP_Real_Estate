@@ -57,3 +57,28 @@ export const collectionReceived = defineEvent(
     companyId: z.uuid(),
   }),
 );
+
+/** A booking or sale was cancelled (refund payable). */
+export const saleCancelled = defineEvent(
+  'real_estate.sale.cancelled',
+  z.object({
+    cancellationId: z.uuid(),
+    bookingId: z.uuid(),
+    saleId: z.uuid().nullable(),
+    unitId: z.uuid(),
+    refundable: z.string(),
+    companyId: z.uuid(),
+  }),
+);
+
+/** A sale was transferred to new applicants. */
+export const saleTransferred = defineEvent(
+  'real_estate.sale.transferred',
+  z.object({
+    transferId: z.uuid(),
+    saleId: z.uuid(),
+    fromPartyId: z.uuid(),
+    toPartyId: z.uuid(),
+    companyId: z.uuid(),
+  }),
+);

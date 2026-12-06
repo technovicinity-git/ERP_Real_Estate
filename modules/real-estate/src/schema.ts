@@ -290,6 +290,9 @@ export const reSchedules = pgTable('re_schedules', {
   paidAmount: money('paid_amount').notNull().default('0'),
   waivedAmount: money('waived_amount').notNull().default('0'),
   status: text('status').notNull().default('open'),
+  /** Late fees (P5-11): charged up to this date, and how much in total (the cap). */
+  lateFeeThrough: date('late_fee_through'),
+  lateFeeTotal: money('late_fee_total').notNull().default('0'),
 });
 
 export const reScheduleRevisions = pgTable('re_schedule_revisions', {
@@ -320,6 +323,10 @@ export const reSales = pgTable('re_sales', {
   handoverStatus: text('handover_status').notNull().default('not_started'),
   salespersonId: uuid('salesperson_id'),
   note: text('note'),
+  revenueVoucherId: uuid('revenue_voucher_id'),
+  revenueOn: date('revenue_on'),
+  completedOn: date('completed_on'),
+  cancelledOn: date('cancelled_on'),
 });
 
 export const reSaleApplicants = pgTable('re_sale_applicants', {
@@ -390,6 +397,111 @@ export const reCollectionAllocations = pgTable('re_collection_allocations', {
   appliedOn: date('applied_on').notNull(),
   reversedAt: tz('reversed_at'),
   reversalReason: text('reversal_reason'),
+  /** Penalty income voucher (late fee, bounce or transfer fee paid by this allocation). */
+  voucherId: uuid('voucher_id'),
+});
+
+// ---------------------------------------------------------------- after the sale (P5-11, P5-12)
+
+export const reWaivers = pgTable('re_waivers', {
+  ...standardColumns({ companyScoped: true }),
+  bookingId: uuid('booking_id').notNull(),
+  saleId: uuid('sale_id'),
+  projectId: uuid('project_id').notNull(),
+  scheduleId: uuid('schedule_id').notNull(),
+  amount: money('amount').notNull(),
+  reason: text('reason').notNull(),
+  status: text('status').notNull().default('requested'),
+  appliedOn: date('applied_on'),
+});
+
+export const reCancellations = pgTable('re_cancellations', {
+  ...standardColumns({ companyScoped: true }),
+  bookingId: uuid('booking_id').notNull(),
+  saleId: uuid('sale_id'),
+  projectId: uuid('project_id').notNull(),
+  unitId: uuid('unit_id').notNull(),
+  partyId: uuid('party_id').notNull(),
+  requestDate: date('request_date').notNull(),
+  reason: text('reason').notNull(),
+  paidTotal: money('paid_total').notNull(),
+  forfeitureBasis: text('forfeiture_basis').notNull().default('percent'),
+  forfeitureValue: qty('forfeiture_value').notNull().default('0'),
+  forfeitureAmount: money('forfeiture_amount').notNull().default('0'),
+  adminFee: money('admin_fee').notNull().default('0'),
+  otherDeduction: money('other_deduction').notNull().default('0'),
+  otherDeductionNote: text('other_deduction_note'),
+  refundable: money('refundable').notNull(),
+  unitAfter: text('unit_after').notNull().default('available'),
+  status: text('status').notNull().default('draft'),
+  executedOn: date('executed_on'),
+  voucherId: uuid('voucher_id'),
+  refunded: money('refunded').notNull().default('0'),
+});
+
+export const reRefunds = pgTable('re_refunds', {
+  ...standardColumns({ companyScoped: true }),
+  cancellationId: uuid('cancellation_id').notNull(),
+  seq: integer('seq').notNull(),
+  dueDate: date('due_date').notNull(),
+  amount: money('amount').notNull(),
+  paidOn: date('paid_on'),
+  accountId: uuid('account_id'),
+  chequeNo: text('cheque_no'),
+  voucherId: uuid('voucher_id'),
+  status: text('status').notNull().default('open'),
+});
+
+export const reTransfers = pgTable('re_transfers', {
+  ...standardColumns({ companyScoped: true }),
+  saleId: uuid('sale_id').notNull(),
+  bookingId: uuid('booking_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  transferDate: date('transfer_date').notNull(),
+  fromApplicants: jsonb('from_applicants').notNull(),
+  toApplicants: jsonb('to_applicants').notNull(),
+  fromPartyId: uuid('from_party_id').notNull(),
+  toPartyId: uuid('to_party_id').notNull(),
+  fee: money('fee').notNull().default('0'),
+  agreementNo: text('agreement_no'),
+  reason: text('reason').notNull(),
+  status: text('status').notNull().default('draft'),
+  executedOn: date('executed_on'),
+  feeScheduleId: uuid('fee_schedule_id'),
+  voucherId: uuid('voucher_id'),
+});
+
+export const reRegistrations = pgTable('re_registrations', {
+  ...standardColumns({ companyScoped: true }),
+  saleId: uuid('sale_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  deedType: text('deed_type').notNull().default('saf_kabala'),
+  deedNo: text('deed_no'),
+  deedDate: date('deed_date'),
+  subRegistryOffice: text('sub_registry_office'),
+  registrationCost: money('registration_cost').notNull().default('0'),
+  costPaidBy: text('cost_paid_by').notNull().default('customer'),
+  stampDuty: money('stamp_duty').notNull().default('0'),
+  gainTax: money('gain_tax').notNull().default('0'),
+  mutationNo: text('mutation_no'),
+  mutationStatus: text('mutation_status').notNull().default('none'),
+  note: text('note'),
+  status: text('status').notNull().default('in_progress'),
+  completedOn: date('completed_on'),
+});
+
+export const reHandovers = pgTable('re_handovers', {
+  ...standardColumns({ companyScoped: true }),
+  saleId: uuid('sale_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  handoverDate: date('handover_date'),
+  checklist: jsonb('checklist').notNull().default([]),
+  outstanding: money('outstanding').notNull().default('0'),
+  exceptionReason: text('exception_reason'),
+  note: text('note'),
+  ready: boolean('ready').notNull().default(false),
+  status: text('status').notNull().default('in_progress'),
+  completedOn: date('completed_on'),
 });
 
 /** core_admin's shared master (read here; written only through core_admin's public helper). */

@@ -151,6 +151,9 @@ In addition to role-level SoD rules (§2.7), record-level checks:
 ### 4.2 Money-posting requests (P5-10)
 Money receipts take an `Idempotency-Key` (07 §1): the key is stored with the receipt (unique per company) and a hash of the request; a retry returns the saved receipt, another request with the same key is refused, concurrent ones are serialised. Hand allocation of a receipt needs `re.collection.allocate`; cancelling one `re.collection.cancel`; clearing and bouncing cheques stay with the cheque register's own keys (`acc.cheque.*`). Vouchers posted by a module are reversed only from their document (`reverse_at_source`), so a receipt and its accounting can't drift apart.
 
+### 4.3 After-sale approvals (P5-11, P5-12)
+Asking and approving are separate keys: waivers (`re.waiver.create` + `wf.waiver.apply` / approver `re.schedule.waive`), cancellations (`re.cancellation.create` + `wf.cancellation.approve` / approver `re.cancellation.approve`; paying refunds `re.cancellation.refund`), transfers (`re.transfer.create` + `wf.transfer.approve` / approver `re.sale.transfer`), handover with dues open (`wf.handover.complete` / approver `re.handover.approve`). Approval re-checks the facts (a cancellation whose money changed meanwhile is refused).
+
 ## 5. Application security checklist
 - Zod validation on all inputs; output serialization through schemas.
 - Parameterized SQL only; identifier whitelist for dynamic metadata SQL.

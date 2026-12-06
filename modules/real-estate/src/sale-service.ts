@@ -6,6 +6,7 @@
 import {
   AppError,
   type ProgressStatus,
+  type SaleAfter,
   type SaleDetail,
   type SaleStatus,
   type TimelineEntry,
@@ -59,6 +60,13 @@ function scalars(after: unknown): Record<string, string | number | boolean | nul
 
 export class SaleService {
   private readonly now: () => Date;
+  /** Transfers, registration, handover… (the after-sale service, wired after construction). */
+  private after:
+    ((repo: RepoContext, saleId: string, bookingId: string) => Promise<SaleAfter>) | null = null;
+
+  useAfter(fn: (repo: RepoContext, saleId: string, bookingId: string) => Promise<SaleAfter>) {
+    this.after = fn;
+  }
 
   constructor(
     private readonly re: RealEstateService,
@@ -290,6 +298,16 @@ export class SaleService {
         bounced && bouncedRow?.on
           ? { chequeNo: bounced.chequeNo ?? '', date: bouncedRow.on }
           : null,
+      after: this.after
+        ? await this.after(repo, s.id, s.bookingId)
+        : {
+            transfers: [],
+            registration: null,
+            handover: null,
+            cancellation: null,
+            waivers: [],
+            revenueOn: s.revenueOn,
+          },
     };
   }
 

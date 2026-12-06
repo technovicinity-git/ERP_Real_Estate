@@ -557,9 +557,11 @@ export interface AllocationLine {
 }
 
 /** Penalty-like dues (late fee, cheque bounce charge): Overdue counts them, Total doesn't. */
+export const PENALTY_CHARGE_KEYS = ['late_fee', 'bounce', 'transfer_fee'] as const;
 export const isExtraDue = (d: { dueType: string; chargeKey: string | null }) =>
   d.dueType === 'late_fee' ||
-  (d.dueType === 'charge' && (d.chargeKey === 'late_fee' || d.chargeKey === 'bounce'));
+  (d.dueType === 'charge' &&
+    (PENALTY_CHARGE_KEYS as readonly (string | null)[]).includes(d.chargeKey));
 
 const left = (d: OpenDue) => D(d.amount).minus(d.paidAmount).minus(d.waivedAmount);
 
@@ -687,4 +689,144 @@ export function saleSummary(rows: readonly OpenDue[], today: string, pendingClea
     nextDue: next ? { amount: m(left(next)), date: next.dueDate! } : null,
     settled: outstanding.lte(0),
   };
+}
+
+// ---------------------------------------------------------------- late fees (P5-11)
+
+export type LateFeeMethod = 'none' | 'percent_per_month' | 'fixed_per_day';
+
+export interface LateFeePolicy {
+  method: LateFeeMethod;
+  /** Percent of the overdue amount per month (30 days), e.g. "2". */
+  ratePercent: string;
+  /** Taka per day while overdue (fixed_per_day). */
+  perDay: string;
+  graceDays: number;
+  /** Most a due can be charged in all, as % of the due ("0" = no cap). */
+  capPercent: string;
+}
+
+/**
+ * The late fee a due earns from the day after the last charge (or after its grace period)
+ * through `until`, day by day on what was still unpaid that day: payments count from the day
+ * they were applied. Percent: unpaid × rate / 100 / 30 per day; fixed: `perDay` per unpaid day.
+ * Rounded half-up to paisa; never more than the cap left. A due paid within its grace period
+ * owes nothing.
+ */
+export function lateFeeForDue(
+  due: {
+    amount: string;
+    dueDate: string;
+    lateFeeThrough: string | null;
+    lateFeeTotal: string;
+    payments: readonly { appliedOn: string; amount: string }[];
+    waived?: string;
+  },
+  policy: LateFeePolicy,
+  until: string,
+): { fee: string; days: number } {
+  if (policy.method === 'none') return { fee: '0.00', days: 0 };
+  const graceEnd = addDays(due.dueDate, policy.graceDays);
+  const from =
+    due.lateFeeThrough && due.lateFeeThrough >= graceEnd
+      ? addDays(due.lateFeeThrough, 1)
+      : addDays(graceEnd, 1);
+  if (from > until) return { fee: '0.00', days: 0 };
+  const pays = [...due.payments].sort((a, b) => (a.appliedOn < b.appliedOn ? -1 : 1));
+  let fee = new Decimal(0);
+  let days = 0;
+  for (let d = from; d <= until; d = addDays(d, 1)) {
+    const paid = pays
+      .filter((p) => p.appliedOn <= d)
+      .reduce((s, p) => s.plus(p.amount), new Decimal(0));
+    const unpaid = D(due.amount)
+      .minus(paid)
+      .minus(D(due.waived ?? '0'));
+    if (unpaid.lte(0)) continue;
+    days += 1;
+    fee = fee.plus(
+      policy.method === 'percent_per_month'
+        ? unpaid.times(D(policy.ratePercent)).div(100).div(30)
+        : D(policy.perDay),
+    );
+  }
+  let out = fee.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  if (D(policy.capPercent).gt(0)) {
+    const cap = D(due.amount)
+      .times(D(policy.capPercent))
+      .div(100)
+      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    out = Decimal.max(Decimal.min(out, cap.minus(due.lateFeeTotal)), 0);
+  }
+  return { fee: m(out), days };
+}
+
+/** The last day of the month before `date` (late fees are charged per whole month). */
+export function endOfPreviousMonth(date: string): string {
+  const [y, mo] = date.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, mo - 1, 0)).toISOString().slice(0, 10);
+}
+
+// ---------------------------------------------------------------- cancellation (P5-12)
+
+/**
+ * Refund of a cancelled booking/sale (real-estate §3.7): what was paid less the forfeiture (a
+ * percent of what was paid, or a fixed amount), the admin fee and other deductions. Deductions
+ * never exceed what was paid (taken in that order); the parts always add up to `paid`.
+ */
+export function cancellationAmounts(input: {
+  paid: string;
+  basis: 'percent' | 'fixed' | 'none';
+  value: string;
+  adminFee: string;
+  other: string;
+}) {
+  const paid = D(input.paid);
+  let left = paid;
+  const take = (v: Decimal) => {
+    const t = Decimal.max(Decimal.min(v.toDecimalPlaces(2, Decimal.ROUND_HALF_UP), left), 0);
+    left = left.minus(t);
+    return m(t);
+  };
+  const forfeiture = take(
+    input.basis === 'percent'
+      ? paid.times(D(input.value)).div(100)
+      : input.basis === 'fixed'
+        ? D(input.value)
+        : new Decimal(0),
+  );
+  const adminFee = take(D(input.adminFee));
+  const other = take(D(input.other));
+  return { paid: m(paid), forfeiture, adminFee, other, refundable: m(left) };
+}
+
+/** A refund plan: every instalment more than zero, not in the past, adding up exactly. */
+export function checkRefundPlan(
+  rows: readonly { dueDate: string; amount: string }[],
+  refundable: string,
+  today: string,
+) {
+  const issues: { path: string; code: string; message: string }[] = [];
+  if (D(refundable).isZero()) {
+    if (rows.length)
+      issues.push({ path: 'refunds', code: 'nothing_to_refund', message: 'Nothing is refundable' });
+    return issues;
+  }
+  if (!rows.length)
+    issues.push({ path: 'refunds', code: 'required', message: 'Plan at least one refund' });
+  let sum = new Decimal(0);
+  rows.forEach((r, i) => {
+    sum = sum.plus(D(r.amount));
+    if (D(r.amount).lte(0))
+      issues.push({ path: `refunds.${i}.amount`, code: 'too_small', message: 'More than zero' });
+    if (r.dueDate < today)
+      issues.push({ path: `refunds.${i}.dueDate`, code: 'past', message: 'Not in the past' });
+  });
+  if (rows.length && !sum.eq(D(refundable)))
+    issues.push({
+      path: 'refunds',
+      code: 'sum_mismatch',
+      message: `The refunds add up to ${m(sum)}, not ${m(D(refundable))}`,
+    });
+  return issues;
 }

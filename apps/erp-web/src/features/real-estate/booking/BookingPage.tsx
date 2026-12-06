@@ -47,6 +47,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
+import { CancellationDialog } from '../sale/AfterSale';
 import { BookingWizard } from './BookingWizard';
 import { ScheduleTable, sumOf } from './ScheduleTable';
 
@@ -150,7 +151,8 @@ function BookingView({ b }: { b: BookingDetail }) {
   const canCancel = useCan('wf.booking.cancel');
   const canConvert = useCan('wf.booking.convert');
   const canReceive = useCan('re.collection.create');
-  const [dialog, setDialog] = useState<'reschedule' | 'cancel' | 'convert' | null>(null);
+  const canCancelRefund = useCan('re.cancellation.create');
+  const [dialog, setDialog] = useState<'reschedule' | 'cancel' | 'convert' | 'refund' | null>(null);
   const primary = b.applicants.find((a) => a.role === 'primary');
   const sale = useBookingSale(b.id, b.status === 'converted');
   return (
@@ -162,6 +164,11 @@ function BookingView({ b }: { b: BookingDetail }) {
               <Link href={`/real-estate/collections/new?booking=${b.id}`}>
                 {t('re.collection.receive')}
               </Link>
+            </Button>
+          ) : null}
+          {canCancelRefund && b.status === 'confirmed' ? (
+            <Button type="button" variant="ghost" onClick={() => setDialog('refund')}>
+              {t('re.after.cancelWithRefund')}
             </Button>
           ) : null}
           {canConvert && b.status === 'confirmed' ? (
@@ -274,6 +281,13 @@ function BookingView({ b }: { b: BookingDetail }) {
       ) : null}
       {dialog === 'cancel' ? <CancelDialog b={b} onClose={() => setDialog(null)} /> : null}
       {dialog === 'convert' ? <ConvertDialog b={b} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'refund' ? (
+        <CancellationDialog
+          bookingId={b.id}
+          title={t('re.after.cancelBookingTitle', { no: b.docNo ?? '' })}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
     </div>
   );
 }

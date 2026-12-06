@@ -66,6 +66,8 @@ interface AccountingPublic {
   onChequeChange(listener: (ctx, change: ChequeChange) => Promise<void>): () => void; // P5-10
 }
 ```
+**P5-12:** the Real Estate BD template adds account 2106 *Refunds payable to customers* (mapping `re.refund_payable`); companies set up before need to map that key on Account mappings.
+
 **Built (P5-10):** `cashBankAccounts` lists active postable accounts with `cash_bank = cash | bank`. `onChequeChange` lets a module that recorded a cheque through the cheque register (`BankingService.receive`) follow it: after a clear, bounce, cancel, or a reversed clearing (`pending`), every listener runs **inside the same transaction** with `{chequeId, status, date, reason, charges}` (real estate re-opens a bounced receipt's dues). The voucher workflow's *reverse* refuses a voucher whose `source_entity` belongs to another module (422 `reverse_at_source`): it is reversed from that document (e.g. cancelling a money receipt), which keeps both sides in step.
 `VoucherDraft` includes `sourceEntity`, `sourceId`, `postingDate`, `lines[]`. Service validates balance, period open, accounts are ledger (not group), and party required on control accounts.
 

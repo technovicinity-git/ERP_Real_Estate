@@ -22,6 +22,16 @@ const PERMISSIONS = [
   're.collection.cancel',
   're.schedule.reschedule',
   're.booking.read',
+  're.waiver.create',
+  'wf.waiver.apply',
+  're.cancellation.create',
+  'wf.cancellation.approve',
+  're.transfer.create',
+  're.registration.create',
+  're.registration.update',
+  're.handover.create',
+  're.handover.update',
+  'wf.handover.complete',
 ];
 
 test.describe('Sale 360°', () => {
@@ -187,5 +197,87 @@ test.describe('Receive payment', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Money receipt MR-.* saved/ })).toBeVisible();
     expect(api.realEstate.sales.posts).toHaveLength(1);
+  });
+});
+
+test.describe('after the sale (P5-11, P5-12)', () => {
+  test.beforeEach(({ api }, info) => {
+    test.skip(info.project.name !== 'desktop', 'Dialog flows run on desktop');
+    api.me = meFixture({ permissions: PERMISSIONS });
+  });
+
+  test('waive a late fee: the request goes for approval', async ({ page, api }) => {
+    await page.goto(`/real-estate/sales/${SALE_ID}`);
+    await ready(page);
+    const table = page.getByRole('table', { name: 'Payment schedule' });
+    await table
+      .getByRole('row', { name: /Late fee/ })
+      .getByRole('button', { name: /^Waive/ })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Waive a late fee or charge' });
+    await expect(dialog.getByLabel('Amount (৳)')).toHaveValue('3300.00');
+    await dialog.getByRole('button', { name: 'Waive' }).click();
+    await expect(dialog.getByText('Required')).toBeVisible();
+    await dialog.getByLabel('Reason').fill('First delay, good customer');
+    await expectNoA11yViolations(page);
+    await dialog.getByRole('button', { name: 'Waive' }).click();
+    await expect(page.getByText('Sent for approval')).toBeVisible();
+    expect(api.realEstate.sales.requests.map((r) => r.kind)).toEqual([
+      'waiver',
+      'waiver.transition',
+    ]);
+    await expect(table.getByRole('row', { name: /Late fee/ })).toContainText('Waiver waiting');
+  });
+
+  test('cancel with refund: server figures, a refund plan that must add up, approval', async ({
+    page,
+    api,
+  }) => {
+    await page.goto(`/real-estate/sales/${SALE_ID}`);
+    await ready(page);
+    await page.getByRole('button', { name: 'Cancel sale' }).click();
+    const dialog = page.getByRole('dialog', { name: /Cancel sale SA-2026-27-00042/ });
+    // 27,27,125 paid; 10% forfeited; the rest refundable in one instalment by default.
+    await expect(dialog).toContainText('27,27,125.00');
+    await expect(dialog).toContainText('2,72,712.50');
+    await expect(dialog).toContainText('24,54,412.50');
+    await expect(dialog.getByLabel('Amount, refund 1')).toHaveValue('2454412.50');
+    await dialog.getByLabel('Amount, refund 1').fill('1000');
+    await expect(dialog.getByRole('status')).toContainText('must add up to');
+    await dialog.getByLabel('Amount, refund 1').fill('2454412.50');
+    await dialog.getByLabel('Reason').fill('Customer moved abroad');
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'cancel-sale');
+    await dialog.getByRole('button', { name: 'Request cancellation' }).click();
+    await expect(page.getByText('Sent for approval')).toBeVisible();
+    const req = api.realEstate.sales.requests.find((r) => r.kind === 'cancellation')!.body as {
+      refunds: { amount: string }[];
+      forfeitureValue: string;
+    };
+    expect(req.refunds).toEqual([expect.objectContaining({ amount: '2454412.50' })]);
+    expect(req.forfeitureValue).toBe('10');
+  });
+
+  test('handover with dues open: checklist, reason, approval', async ({ page }) => {
+    await page.goto(`/real-estate/sales/${SALE_ID}`);
+    await ready(page);
+    const card = page.getByRole('region', { name: 'Handover' });
+    await card.getByRole('button', { name: 'Start handover' }).click();
+    await expect(card.getByText('Still owed:')).toBeVisible();
+    for (const item of [
+      'Keys handed over',
+      'Electricity meter',
+      'Gas connection',
+      'Water connection',
+      'Fittings checked',
+      'Documents given',
+    ])
+      await card.getByLabel(item).check();
+    await card
+      .getByLabel('Why hand over with dues open?')
+      .fill('Bank loan pays the rest next month');
+    await card.getByRole('button', { name: 'Hand over' }).click();
+    await expect(page.getByText('Sent for approval')).toBeVisible();
+    await expect(card.getByText('Handover with dues open is waiting for approval.')).toBeVisible();
   });
 });

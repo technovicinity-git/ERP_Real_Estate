@@ -15,37 +15,51 @@ import {
   BookingDetailSchema,
   BookingVersionRequestSchema,
   CancelCollectionRequestSchema,
+  CancellationDetailSchema,
+  CancellationPreviewRequestSchema,
+  CancellationPreviewSchema,
   CollectionDetailSchema,
   CollectionSearchQuerySchema,
   CollectionSearchResponseSchema,
   CreateApplicantRequestSchema,
   CreateApplicantResponseSchema,
   CreateBookingRequestSchema,
+  CreateCancellationRequestSchema,
   CreateCollectionRequestSchema,
   CreateHoldRequestSchema,
+  CreateTransferRequestSchema,
+  CreateWaiverRequestSchema,
   DepositAccountsResponseSchema,
+  HandoverSchema,
   HoldSchema,
   PaymentPlanOptionsResponseSchema,
+  PayRefundRequestSchema,
   ProjectPickerResponseSchema,
   ReachMilestoneRequestSchema,
   ReachMilestoneResponseSchema,
   RecentCollectionsResponseSchema,
+  RegistrationSchema,
   ReleaseHoldRequestSchema,
   RescheduleRequestSchema,
   SaleDetailSchema,
   TimelineResponseSchema,
+  TransferSchema,
   UnblockUnitRequestSchema,
   UNIT_TYPES,
   UnitPriceQuerySchema,
   UnitPriceSchema,
   UnitStatusChangeResponseSchema,
   UpdateBookingRequestSchema,
+  UpdateHandoverRequestSchema,
+  UpdateRegistrationRequestSchema,
   UpdateSaleRequestSchema,
+  WaiverSchema,
 } from '@nexus/contracts';
 import type { RepoContext } from '@nexus/db';
 import { type Request, type RequestHandler, type Response, Router } from 'express';
 import { z } from 'zod';
 
+import type { AfterSaleService } from './after-sale-service.js';
 import type { BookingService } from './booking-service.js';
 import type { CollectionService } from './collection-service.js';
 import type { SaleService } from './sale-service.js';
@@ -124,11 +138,12 @@ export function realEstateRoutes(
   service: RealEstateService,
   kit: RouteKit,
   bookings?: BookingService,
-  sales?: { sales: SaleService; collections: CollectionService },
+  sales?: { sales: SaleService; collections: CollectionService; afterSale?: AfterSaleService },
 ): Router {
   const r = Router();
   if (bookings) bookingRoutes(r, bookings, kit);
   if (sales) saleRoutes(r, sales.sales, sales.collections, kit);
+  if (sales?.afterSale) afterSaleRoutes(r, sales.afterSale, kit);
 
   r.get(
     '/real-estate/projects',
@@ -501,6 +516,142 @@ function saleRoutes(r: Router, sales: SaleService, collections: CollectionServic
           collections.cancel(repo, params.id, body),
         );
         res.json(CollectionDetailSchema.parse(out));
+      },
+    ),
+  );
+}
+
+const RefundParams = z.object({ id: z.uuid(), refundId: z.uuid() });
+const Version = z.object({ version: z.number().int() });
+
+/** Late-fee waivers, cancellations and refunds, transfers, registration, handover (P5-11, P5-12). */
+function afterSaleRoutes(r: Router, after: AfterSaleService, kit: RouteKit) {
+  r.post(
+    '/real-estate/waivers',
+    kit.requirePermission('re.waiver.create'),
+    kit.validated({ body: CreateWaiverRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, 're.waiver.create', (repo) =>
+        after.createWaiver(repo, body),
+      );
+      res.status(201).json(WaiverSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/real-estate/cancellations/preview',
+    kit.requirePermission('re.cancellation.create'),
+    kit.validated({ body: CancellationPreviewRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, 're.cancellation.create', (repo) =>
+        after.previewCancellation(repo, body),
+      );
+      res.json(CancellationPreviewSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/real-estate/cancellations',
+    kit.requirePermission('re.cancellation.create'),
+    kit.validated({ body: CreateCancellationRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, 're.cancellation.create', (repo) =>
+        after.createCancellation(repo, body),
+      );
+      res.status(201).json(CancellationDetailSchema.parse(out));
+    }),
+  );
+
+  r.get(
+    '/real-estate/cancellations/:id',
+    kit.requirePermission('re.cancellation.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 're.cancellation.read', (repo) =>
+        after.cancellationDetail(repo, params.id),
+      );
+      res.json(CancellationDetailSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/real-estate/cancellations/:id/refunds/:refundId/pay',
+    kit.requirePermission('re.cancellation.refund'),
+    kit.validated(
+      { params: RefundParams, body: PayRefundRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.cancellation.refund', (repo) =>
+          after.payRefund(repo, params.id, params.refundId, body),
+        );
+        res.json(CancellationDetailSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/real-estate/transfers',
+    kit.requirePermission('re.transfer.create'),
+    kit.validated({ body: CreateTransferRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, 're.transfer.create', (repo) =>
+        after.createTransfer(repo, body),
+      );
+      res.status(201).json(TransferSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/real-estate/sales/:id/registration',
+    kit.requirePermission('re.registration.create'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 're.registration.create', (repo) =>
+        after.startRegistration(repo, params.id),
+      );
+      res.status(201).json(RegistrationSchema.parse(out));
+    }),
+  );
+
+  r.patch(
+    '/real-estate/registrations/:id',
+    kit.requirePermission('re.registration.update'),
+    kit.validated(
+      { params: Id, body: UpdateRegistrationRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.registration.update', (repo) =>
+          after.updateRegistration(repo, params.id, body),
+        );
+        res.json(RegistrationSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/real-estate/registrations/:id/complete',
+    kit.requirePermission('re.registration.update'),
+    kit.validated({ params: Id, body: Version }, async ({ params, body }, req, res) => {
+      const out = await kit.transaction(req, 're.registration.update', (repo) =>
+        after.completeRegistration(repo, params.id, body.version),
+      );
+      res.json(RegistrationSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/real-estate/sales/:id/handover',
+    kit.requirePermission('re.handover.create'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 're.handover.create', (repo) =>
+        after.startHandover(repo, params.id),
+      );
+      res.status(201).json(HandoverSchema.parse(out));
+    }),
+  );
+
+  r.patch(
+    '/real-estate/handovers/:id',
+    kit.requirePermission('re.handover.update'),
+    kit.validated(
+      { params: Id, body: UpdateHandoverRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.handover.update', (repo) =>
+          after.updateHandover(repo, params.id, body),
+        );
+        res.json(HandoverSchema.parse(out));
       },
     ),
   );

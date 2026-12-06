@@ -12,7 +12,13 @@ import type {
   ScheduleLine,
 } from '@nexus/contracts';
 import { Decimal, todayIn } from '@nexus/contracts';
-import { allocate, dueStatus, type OpenDue, saleSummary } from '@nexus/module-real-estate';
+import {
+  allocate,
+  cancellationAmounts,
+  dueStatus,
+  type OpenDue,
+  saleSummary,
+} from '@nexus/module-real-estate';
 import type { Route } from '@playwright/test';
 
 const uuid = (n: number) => `0190f5a2-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -124,6 +130,14 @@ function sale(
       },
     ],
     bounced: null,
+    after: {
+      transfers: [],
+      registration: null,
+      handover: null,
+      cancellation: null,
+      waivers: [],
+      revenueOn: null,
+    },
   };
 }
 
@@ -320,8 +334,172 @@ export class MockSales {
       path.startsWith('/real-estate/collections') ||
       /^\/real-estate\/bookings\/[^/]+\/sale$/.test(path) ||
       path.startsWith('/e/real_estate.sale/') ||
-      path.startsWith('/print/money_receipt/')
+      path.startsWith('/print/money_receipt/') ||
+      /^\/real-estate\/(waivers|cancellations|handovers|registrations|transfers)/.test(path) ||
+      /^\/e\/real_estate\.(waiver|cancellation|handover|transfer)\//.test(path)
     );
+  }
+
+  /** Requests made through the after-sale actions (P5-11, P5-12). */
+  readonly requests: { kind: string; body: unknown }[] = [];
+  private cancellations = new Map<string, Record<string, unknown>>();
+
+  private held(s: SaleState) {
+    return s.receipts
+      .filter((r) => r.status === 'received' || r.status === 'cleared')
+      .reduce((x, r) => x.plus(r.amount), new Decimal(0))
+      .toFixed(2);
+  }
+
+  private afterSale(
+    route: Route,
+    method: string,
+    path: string,
+    body: unknown,
+  ): Promise<void> | null {
+    const all = [...this.sales.values()];
+    if (path === '/real-estate/waivers' && method === 'POST') {
+      const b = body as { scheduleId: string; amount: string; reason: string };
+      const s = all.find((x) => x.dues.some((d) => d.id === b.scheduleId))!;
+      const w = {
+        id: nextId(),
+        version: 1,
+        scheduleId: b.scheduleId,
+        amount: m2(b.amount),
+        reason: b.reason,
+        status: 'requested' as const,
+        createdAt: `${TODAY}T05:00:00.000Z`,
+      };
+      s.detail.after.waivers.unshift(w);
+      this.requests.push({ kind: 'waiver', body: b });
+      return json(route, 201, w);
+    }
+    let m = /^\/e\/real_estate\.(waiver|cancellation|handover|transfer)\/([^/]+)\/transition$/.exec(
+      path,
+    );
+    if (m && method === 'POST') {
+      const [, kind, id] = m;
+      this.requests.push({ kind: `${kind}.transition`, body });
+      for (const s of all) {
+        const w = s.detail.after.waivers.find((x) => x.id === id);
+        if (w) w.status = 'pending_approval';
+        const c = s.detail.after.cancellation;
+        if (c && c.id === id) c.status = 'pending_approval';
+        const h = s.detail.after.handover;
+        if (h && h.id === id) h.status = 'pending_approval';
+      }
+      return json(route, 202, { outcome: 'pending', state: 'pending_approval', request: null });
+    }
+    if (path === '/real-estate/cancellations/preview' && method === 'POST') {
+      const b = body as {
+        bookingId: string;
+        forfeitureBasis?: 'percent' | 'fixed' | 'none';
+        forfeitureValue?: string;
+        adminFee?: string;
+      };
+      const s = this.byBooking(b.bookingId)!;
+      const basis = b.forfeitureBasis ?? 'percent';
+      const value = b.forfeitureValue ?? (basis === 'percent' ? '10' : '0');
+      const a = cancellationAmounts({
+        paid: this.held(s),
+        basis,
+        value,
+        adminFee: b.adminFee ?? '0',
+        other: '0',
+      });
+      return json(route, 200, {
+        paid: a.paid,
+        forfeitureBasis: basis,
+        forfeitureValue: value,
+        forfeiture: a.forfeiture,
+        adminFee: a.adminFee,
+        other: a.other,
+        refundable: a.refundable,
+        blockers: [],
+      });
+    }
+    if (path === '/real-estate/cancellations' && method === 'POST') {
+      const b = body as { bookingId: string } & Record<string, unknown>;
+      const s = this.byBooking(b.bookingId)!;
+      const id = nextId();
+      this.cancellations.set(id, b);
+      s.detail.after.cancellation = { id, status: 'draft' };
+      this.requests.push({ kind: 'cancellation', body: b });
+      const a = cancellationAmounts({
+        paid: this.held(s),
+        basis: 'percent',
+        value: typeof b['forfeitureValue'] === 'string' ? b['forfeitureValue'] : '10',
+        adminFee: typeof b['adminFee'] === 'string' ? b['adminFee'] : '0',
+        other: '0',
+      });
+      return json(route, 201, {
+        id,
+        version: 1,
+        status: 'draft',
+        booking: s.detail.booking,
+        sale: { id: s.detail.id, docNo: s.detail.docNo },
+        unitCode: s.detail.unit.code,
+        projectName: s.detail.project.name,
+        customerName: s.detail.applicants[0]!.name,
+        requestDate: TODAY,
+        reason: String(b['reason']),
+        paid: a.paid,
+        forfeitureBasis: 'percent',
+        forfeitureValue: '10',
+        forfeiture: a.forfeiture,
+        adminFee: a.adminFee,
+        other: a.other,
+        otherNote: null,
+        refundable: a.refundable,
+        refunded: '0.00',
+        unitAfter: 'available',
+        executedOn: null,
+        voucherDocNo: null,
+        refunds: [],
+      });
+    }
+    m = /^\/real-estate\/sales\/([^/]+)\/handover$/.exec(path);
+    if (m && method === 'POST') {
+      const s = this.bySale(m[1]!)!;
+      const owed = saleSummary(s.dues, TODAY);
+      s.detail.after.handover = {
+        id: nextId(),
+        version: 1,
+        status: 'in_progress',
+        handoverDate: null,
+        checklist: ['keys', 'electricity', 'gas', 'water', 'fittings', 'documents'].map((key) => ({
+          key,
+          done: false,
+        })),
+        outstanding: m2(new Decimal(owed.outstanding).plus(owed.overdue)),
+        exceptionReason: null,
+        note: null,
+        ready: false,
+        completedOn: null,
+      };
+      s.detail.handoverStatus = 'in_progress';
+      return json(route, 201, s.detail.after.handover);
+    }
+    m = /^\/real-estate\/handovers\/([^/]+)$/.exec(path);
+    if (m && method === 'PATCH') {
+      const s = all.find((x) => x.detail.after.handover?.id === m[1])!;
+      const h = s.detail.after.handover!;
+      const b = body as {
+        handoverDate?: string | null;
+        checklist?: typeof h.checklist;
+        exceptionReason?: string | null;
+      };
+      if (b.handoverDate !== undefined) h.handoverDate = b.handoverDate;
+      if (b.checklist) h.checklist = b.checklist;
+      if (b.exceptionReason !== undefined) h.exceptionReason = b.exceptionReason;
+      h.ready =
+        !!h.handoverDate &&
+        h.checklist.every((c) => c.done) &&
+        (new Decimal(h.outstanding).isZero() || !!h.exceptionReason);
+      h.version += 1;
+      return json(route, 200, h);
+    }
+    return null;
   }
 
   handle(
@@ -332,6 +510,8 @@ export class MockSales {
     query: URLSearchParams,
     headers: Record<string, string>,
   ) {
+    const handled = this.afterSale(route, method, path, body);
+    if (handled) return handled;
     let m = /^\/print\/money_receipt\/real_estate\.collection\/([^/]+)\/preview$/.exec(path);
     if (m) {
       const r = [...this.sales.values()].flatMap((s) => s.receipts).find((x) => x.id === m![1]);

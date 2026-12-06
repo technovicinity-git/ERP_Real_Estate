@@ -57,6 +57,21 @@ export const COLLECTION_ENTITY = 'real_estate.collection';
 export const LATE_FEE_ORDER_SETTING = 'real_estate.late_fee_allocation';
 export const BACKDATE_SETTING = 'real_estate.collection_backdate';
 export const ADVANCE_MAPPING = 're.customer_advance';
+export const RECEIVABLE_MAPPING = 're.customer_receivable';
+export const BOUNCE_CHARGE_SETTING = 'real_estate.cheque_bounce_charge';
+
+/** Income account of a penalty due when it is paid (null: not a penalty). */
+export function penaltyIncomeMapping(dueType: string, chargeKey: string | null): string | null {
+  if (dueType === 'late_fee') return 're.late_fee_income';
+  if (dueType !== 'charge') return null;
+  if (chargeKey === 'late_fee' || chargeKey === 'bounce') return 're.late_fee_income';
+  if (chargeKey === 'transfer_fee') return 're.transfer_fee_income';
+  return null;
+}
+const moneySetting = (v: unknown, fallback: string) => {
+  const t = typeof v === 'number' || typeof v === 'string' ? String(v) : '';
+  return /^\d+(\.\d+)?$/.test(t) ? t : fallback;
+};
 
 /** Accounting's cheque register as receipts use it (wired by erp-api from the banking service). */
 export interface ChequePort {
@@ -226,7 +241,8 @@ export class CollectionService {
       .from(reSales)
       .where(and(eq(reSales.bookingId, b.id), isNull(reSales.deletedAt)));
     let reason: string | null = null;
-    if (sale && sale.status !== 'active') reason = `Sale ${sale.docNo} is ${sale.status}`;
+    if (sale && sale.status !== 'active' && sale.status !== 'completed')
+      reason = `Sale ${sale.docNo} is ${sale.status}`;
     else if (!sale && b.status !== 'confirmed')
       reason =
         b.status === 'cancelled'
@@ -297,7 +313,7 @@ export class CollectionService {
           new Decimal(0),
         );
       const reason =
-        r.saleId && r.saleStatus !== 'active'
+        r.saleId && r.saleStatus !== 'active' && r.saleStatus !== 'completed'
           ? `Sale ${r.saleNo ?? ''} is ${r.saleStatus ?? ''}`
           : !r.saleId && r.bookingStatus !== 'confirmed'
             ? `Booking ${r.bookingNo ?? ''} is ${r.bookingStatus}`
@@ -390,14 +406,55 @@ export class CollectionService {
   // ---------------------------------------------------------------- receiving
 
   /** Adds allocations and raises the dues' paid amounts (rows locked by the booking lock). */
+  /**
+   * Whose account money of a booking goes to: the sale's (else the booking's) primary customer,
+   * on customer advances — or on the receivable once the sale's revenue was recognised.
+   */
+  async postingTarget(repo: RepoContext, bookingId: string) {
+    const [row] = await repo.tx
+      .select({
+        bookingParty: reBookings.partyId,
+        saleParty: reSales.partyId,
+        revenue: reSales.revenueVoucherId,
+      })
+      .from(reBookings)
+      .leftJoin(reSales, and(eq(reSales.bookingId, reBookings.id), isNull(reSales.deletedAt)))
+      .where(eq(reBookings.id, bookingId));
+    const partyId = row?.saleParty ?? row?.bookingParty;
+    if (!partyId) throw new AppError('INVALID_STATE', 'The booking has no customer');
+    const accountId = await this.deps.accounting.mapping(
+      repo,
+      row?.revenue ? RECEIVABLE_MAPPING : ADVANCE_MAPPING,
+    );
+    return { partyId, accountId };
+  }
+
+  /**
+   * What the customer has paid towards the price and still holds with us: live receipts less
+   * what went to penalties (late fees, charges — already income).
+   */
+  async heldAdvance(repo: RepoContext, bookingId: string): Promise<string> {
+    const [r] = await repo.tx
+      .execute<{ received: string; penalties: string }>(
+        sql`select
+            (select coalesce(sum(amount), 0) from re_collections
+              where booking_id = ${bookingId} and status in ('received', 'cleared') and deleted_at is null)::text as received,
+            (select coalesce(sum(amount), 0) from re_collection_allocations
+              where booking_id = ${bookingId} and reversed_at is null and voucher_id is not null)::text as penalties`,
+      )
+      .then((x) => x.rows);
+    return m2(new Decimal(r?.received ?? '0').minus(r?.penalties ?? '0'));
+  }
+
   private async applyLines(
     repo: RepoContext,
-    c: { id: string; bookingId: string },
+    c: { id: string; bookingId: string; docNo?: string },
     lines: readonly AllocationLine[],
     source: 'receipt' | 'advance',
     date: string,
   ) {
     const now = this.now();
+    let target: { partyId: string; accountId: string } | null = null;
     for (const l of lines) {
       const [due] = await repo.tx
         .update(reSchedules)
@@ -409,7 +466,33 @@ export class CollectionService {
         })
         .where(eq(reSchedules.id, l.scheduleId))
         .returning();
+      // A late fee or charge paid is income now: out of the customer's account.
+      let voucherId: string | null = null;
+      const income = penaltyIncomeMapping(due!.dueType, due!.chargeKey);
+      if (income) {
+        target ??= await this.postingTarget(repo, c.bookingId);
+        const narration = `${due!.chargeKey ?? due!.dueType} paid${c.docNo ? ` · ${c.docNo}` : ''}`;
+        voucherId = (
+          await this.deps.accounting.post(repo, {
+            voucherType: 'journal',
+            postingDate: date,
+            narration,
+            partyId: target.partyId,
+            sourceEntity: COLLECTION_ENTITY,
+            sourceId: c.id,
+            lines: [
+              { accountId: target.accountId, partyId: target.partyId, debit: l.amount, narration },
+              {
+                accountId: await this.deps.accounting.mapping(repo, income),
+                credit: l.amount,
+                narration,
+              },
+            ],
+          })
+        ).voucherId;
+      }
       await repo.tx.insert(reCollectionAllocations).values({
+        voucherId,
         ...this.re.stamp(repo),
         collectionId: c.id,
         scheduleId: l.scheduleId,
@@ -603,7 +686,7 @@ export class CollectionService {
       })
     ).number;
     const id = this.re.stamp(repo).id;
-    const advanceAccount = await this.deps.accounting.mapping(repo, ADVANCE_MAPPING);
+    const target = await this.postingTarget(repo, booking.id);
     const narration = `Money receipt ${docNo} · ${unit?.code ?? ''} · ${payer.name}`;
     let chequeId: string | null;
     let voucherId: string | null;
@@ -612,8 +695,8 @@ export class CollectionService {
         chequeNo: input.chequeNo!.trim(),
         chequeDate: input.chequeDate!,
         amount,
-        counterAccountId: advanceAccount,
-        partyId: payer.id,
+        counterAccountId: target.accountId,
+        partyId: target.partyId,
         drawerBank: input.bankName?.trim() || null,
         receivedOn: input.receiptDate,
         narration,
@@ -625,12 +708,12 @@ export class CollectionService {
         voucherType: 'receipt',
         postingDate: input.receiptDate,
         narration,
-        partyId: payer.id,
+        partyId: target.partyId,
         sourceEntity: COLLECTION_ENTITY,
         sourceId: id,
         lines: [
           { accountId: input.depositAccountId!, debit: amount, narration },
-          { accountId: advanceAccount, partyId: payer.id, credit: amount, narration },
+          { accountId: target.accountId, partyId: target.partyId, credit: amount, narration },
         ],
       });
       chequeId = null;
@@ -668,7 +751,13 @@ export class CollectionService {
       idempotencyKey: idempotencyKey ?? null,
       requestHash: hash,
     });
-    await this.applyLines(repo, { id, bookingId: booking.id }, lines, 'receipt', input.receiptDate);
+    await this.applyLines(
+      repo,
+      { id, bookingId: booking.id, docNo },
+      lines,
+      'receipt',
+      input.receiptDate,
+    );
     await this.re.audit(repo, 'create', COLLECTION_ENTITY, id, {
       docNo,
       amount,
@@ -732,6 +821,8 @@ export class CollectionService {
         ),
       );
     for (const a of live) {
+      if (a.voucherId)
+        await this.deps.accounting.reverse(repo, a.voucherId, `${reason} (${c.docNo})`);
       await repo.tx
         .update(reSchedules)
         .set({
@@ -802,6 +893,56 @@ export class CollectionService {
       date: change.date,
       reason: change.reason,
     });
+    if (bounced) {
+      const charge = moneySetting(
+        ((await this.deps.settings?.(repo.tenantId)) ?? {})[BOUNCE_CHARGE_SETTING],
+        '0',
+      );
+      if (new Decimal(charge).gt(0))
+        await this.addCharge(repo, c.bookingId, 'bounce', charge, change.date);
+    }
+  }
+
+  /** A charge due on a booking (bounce charge, transfer fee, late fee): after its other dues. */
+  async addCharge(
+    repo: RepoContext,
+    bookingId: string,
+    chargeKey: 'bounce' | 'transfer_fee' | 'late_fee',
+    amount: string,
+    dueDate: string,
+  ) {
+    const [last] = await repo.tx
+      .select({ seq: sql<number>`coalesce(max(${reSchedules.seq}), 0)::int` })
+      .from(reSchedules)
+      .where(and(eq(reSchedules.bookingId, bookingId), isNull(reSchedules.deletedAt)));
+    const [b] = await repo.tx
+      .select({ projectId: reBookings.projectId })
+      .from(reBookings)
+      .where(eq(reBookings.id, bookingId));
+    const [sale] = await repo.tx
+      .select({ id: reSales.id })
+      .from(reSales)
+      .where(and(eq(reSales.bookingId, bookingId), isNull(reSales.deletedAt)));
+    const [row] = await repo.tx
+      .insert(reSchedules)
+      .values({
+        ...this.re.stamp(repo),
+        bookingId,
+        saleId: sale?.id ?? null,
+        projectId: b!.projectId,
+        seq: (last?.seq ?? 0) + 1,
+        dueType: 'charge',
+        chargeKey,
+        dueDate,
+        amount: m2(amount),
+      })
+      .returning({ id: reSchedules.id });
+    await this.re.audit(repo, 'create', 'real_estate.schedule', row!.id, {
+      chargeKey,
+      amount: m2(amount),
+      dueDate,
+    });
+    return row!.id;
   }
 
   /**

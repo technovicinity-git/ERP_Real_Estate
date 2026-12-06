@@ -20,12 +20,18 @@ import {
 import { AccountingService, BankingService, PeriodEndService } from '@nexus/module-accounting';
 import { coreAdminPublic } from '@nexus/module-core-admin';
 import { CrmService } from '@nexus/module-crm';
-import { BookingService, CollectionService, RealEstateService } from '@nexus/module-real-estate';
+import {
+  AfterSaleService,
+  BookingService,
+  CollectionService,
+  RealEstateService,
+} from '@nexus/module-real-estate';
 import { sql } from 'drizzle-orm';
 
 import { loadWorkerConfig, type WorkerConfig } from './config.js';
 import { createLogger } from './logger.js';
 import { createCatalog, createRegistry } from './registry.js';
+import { createSettingsReader } from './settings.js';
 import { startWorker } from './worker.js';
 
 const SHUTDOWN_TIMEOUT_MS = 30_000;
@@ -154,26 +160,35 @@ const realEstate = modules.loaded.some((m) => m.key === 'real_estate')
 const holdExpiry = realEstate ? { service: realEstate } : undefined;
 // Customer advances applied to dues that fell due (P5-10), daily.
 const banking = accounting ? new BankingService(accounting) : undefined;
-const advanceApply =
+const settingsOf = createSettingsReader(database.db, metadata);
+const collectionsForJobs =
   realEstate && accounting && banking
+    ? new CollectionService(realEstate, new BookingService(realEstate, { numbering }), {
+        accounting,
+        numbering,
+        settings: settingsOf,
+        cheques: {
+          receive: async (repo, input) => {
+            const c = await banking.receive(repo, input);
+            return { id: c.id, voucherId: c.voucherId };
+          },
+          cancel: async (repo, chequeId, reason, date) => {
+            const c = await banking.one(repo, chequeId);
+            await banking.cancel(repo, chequeId, { reason, date, version: c.version });
+          },
+        },
+      })
+    : undefined;
+const advanceApply = collectionsForJobs ? { collections: collectionsForJobs } : undefined;
+// Late fees for the month before (P5-11), daily; nothing while the setting is "none".
+const lateFees =
+  realEstate && accounting && collectionsForJobs
     ? {
-        collections: new CollectionService(
+        afterSale: new AfterSaleService(
           realEstate,
           new BookingService(realEstate, { numbering }),
-          {
-            accounting,
-            numbering,
-            cheques: {
-              receive: async (repo, input) => {
-                const c = await banking.receive(repo, input);
-                return { id: c.id, voucherId: c.voucherId };
-              },
-              cancel: async (repo, chequeId, reason, date) => {
-                const c = await banking.one(repo, chequeId);
-                await banking.cancel(repo, chequeId, { reason, date, version: c.version });
-              },
-            },
-          },
+          collectionsForJobs,
+          { accounting, settings: settingsOf },
         ),
       }
     : undefined;
@@ -217,6 +232,7 @@ const worker = await startWorker({
     depreciation,
     holdExpiry,
     advanceApply,
+    lateFees,
   ),
   logger,
   concurrency: config.concurrency,

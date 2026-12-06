@@ -490,6 +490,19 @@ Payment plans (`/e/real_estate.payment_plan`, child `items`; saving checks the p
 
 Sales and receipts are read through the generic API (`/e/real_estate.sale`, `/e/real_estate.collection` with child `allocations`); generic writes are refused (422 `via_service`). The money receipt prints with template `money_receipt` (`/print/money_receipt/real_estate.collection/:id/preview?locale=`). Clearing/bouncing a receipt's cheque happens in the cheque register (`/accounting/cheques/:id/clear|bounce|cancel`). A voucher posted by a module can't be reversed through the voucher workflow (422 `reverse_at_source`). Events: `real_estate.sale.created`, `real_estate.collection.received`. Job `real_estate.advance_apply` (daily).
 
+### 4.v After the sale (built P5-11, P5-12)
+| Route | Key |
+|---|---|
+| `POST /real-estate/waivers {scheduleId, amount, reason}` → 201 waiver (late fee or charge only; 422 `not_waivable`); then `POST /e/real_estate.waiver/:id/transition {transition: apply}` → 200, or 202 waiting for `re.schedule.waive` | `re.waiver.create`, `wf.waiver.apply` |
+| `POST /real-estate/cancellations/preview {bookingId, forfeitureBasis?, forfeitureValue?, adminFee?, otherDeduction?}` → `{paid, forfeitureBasis, forfeitureValue, forfeiture, adminFee, other, refundable, blockers[]}` | `re.cancellation.create` |
+| `POST /real-estate/cancellations {bookingId, reason, unitAfter, forfeitureBasis, forfeitureValue, adminFee?, otherDeduction?, otherDeductionNote?, refunds: [{dueDate, amount}]}` → 201 (a blocker → 422 `cannot_cancel`; plan not adding up → 400); then transition `approve` → 202 waiting for `re.cancellation.approve` (approval carries it out; 422 `paid_changed` if money moved meanwhile) | `re.cancellation.create`, `wf.cancellation.approve` |
+| `GET /real-estate/cancellations/:id` · `POST /real-estate/cancellations/:id/refunds/:refundId/pay {date, accountId, chequeNo?, version}` | `re.cancellation.read` · `re.cancellation.refund` |
+| `POST /real-estate/transfers {saleId, applicants: [{partyId, role}], fee?, agreementNo?, reason}` → 201; transition `approve` → 202 waiting for `re.sale.transfer` | `re.transfer.create`, `wf.transfer.approve` |
+| `POST /real-estate/sales/:id/registration` → 201 · `PATCH /real-estate/registrations/:id {version, deed…}` · `POST /real-estate/registrations/:id/complete {version}` (deed no. and date required) | `re.registration.create` / `.update` |
+| `POST /real-estate/sales/:id/handover` → 201 · `PATCH /real-estate/handovers/:id {version, handoverDate?, checklist?, exceptionReason?, note?}` (recomputes `outstanding`, `ready`) · transition `complete` (condition `ready`; approval by `re.handover.approve` when something is owed) | `re.handover.create` / `.update`, `wf.handover.complete` |
+
+`GET /real-estate/sales/:id` returns `after {transfers, registration, handover, cancellation, waivers, revenueOn}`. Waivers, cancellations (child `refunds`), transfers, registrations and handovers are readable through the generic API; generic writes are refused. Jobs: `real_estate.late_fees` (daily, charges whole past months once). Events: `real_estate.sale.cancelled`, `real_estate.sale.transferred`.
+
 ### 4.t CRM (built P5-05)
 | Route | Key |
 |---|---|

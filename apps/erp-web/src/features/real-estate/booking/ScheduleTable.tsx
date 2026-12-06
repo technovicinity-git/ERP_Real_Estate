@@ -8,6 +8,7 @@ import { Decimal } from '@nexus/contracts';
 import { formatDate, type MessageKey } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import { MoneyText, StatusBadge } from '@nexus/ui';
+import type { ReactNode } from 'react';
 
 export const DUE_TYPE_KEYS: Record<DueType, MessageKey> = {
   booking_money: 're.due.bookingMoney',
@@ -39,18 +40,29 @@ export function sumOf(rows: readonly { amount: string }[]) {
   return rows.reduce((s, r) => s.plus(r.amount || '0'), new Decimal(0)).toFixed(2);
 }
 
+/** Penalty dues: late fee, cheque bounce charge, transfer fee (P5-11, P5-12). */
+export const CHARGE_KEYS: Record<string, MessageKey> = {
+  late_fee: 're.charge.lateFee',
+  bounce: 're.charge.bounce',
+  transfer_fee: 're.charge.transferFee',
+};
+
 export function ScheduleTable({
   rows,
   caption,
   showPaid = false,
+  action,
 }: {
   rows: readonly ScheduleLine[];
   caption: string;
   showPaid?: boolean;
+  /** An action per row (e.g. Waive on a late fee); the column shows only when given. */
+  action?: (row: ScheduleLine) => ReactNode;
 }) {
   const { t, locale } = useI18n();
   const label = (r: ScheduleLine) => {
-    const base = r.label || t(DUE_TYPE_KEYS[r.dueType]);
+    const charge = r.chargeKey ? CHARGE_KEYS[r.chargeKey] : undefined;
+    const base = r.label || (charge ? t(charge) : t(DUE_TYPE_KEYS[r.dueType]));
     return r.partCount > 1
       ? t('re.due.partOf', { name: base, n: r.partNo, of: r.partCount })
       : base;
@@ -81,6 +93,11 @@ export function ScheduleTable({
             <th scope="col" className="px-3 py-2 text-start font-medium">
               {t('re.schedule.status')}
             </th>
+            {action ? (
+              <th scope="col" className="px-3 py-2">
+                <span className="sr-only">{t('re.schedule.actions')}</span>
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -104,6 +121,7 @@ export function ScheduleTable({
               <td className="px-3 py-1.5">
                 <StatusBadge tone={STATUS_TONE[r.status]}>{t(STATUS_KEYS[r.status])}</StatusBadge>
               </td>
+              {action ? <td className="px-3 py-1.5 text-end">{action(r)}</td> : null}
             </tr>
           ))}
         </tbody>
@@ -117,6 +135,7 @@ export function ScheduleTable({
             </td>
             {showPaid ? <td /> : null}
             <td />
+            {action ? <td /> : null}
           </tr>
         </tfoot>
       </table>

@@ -5,8 +5,9 @@
 import { companies, type Database, withTenant } from '@nexus/db';
 import { and, eq, isNull } from 'drizzle-orm';
 
+import type { AfterSaleService } from './after-sale-service.js';
 import type { CollectionService } from './collection-service.js';
-import { ADVANCE_APPLY_JOB, HOLD_EXPIRY_JOB } from './manifest.js';
+import { ADVANCE_APPLY_JOB, HOLD_EXPIRY_JOB, LATE_FEE_JOB } from './manifest.js';
 import type { RealEstateService } from './service.js';
 
 export interface HoldExpiryJobDeps {
@@ -92,6 +93,53 @@ export function advanceApplyJob(deps: AdvanceApplyJobDeps) {
             return applied;
           });
           if (out) results.push({ company: company.code, bookings: out });
+        } catch (error) {
+          results.push({
+            company: company.code,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      return { companies: results };
+    },
+  };
+}
+
+export interface LateFeeJobDeps {
+  afterSale: AfterSaleService;
+}
+
+/**
+ * Daily (P5-11): bookings whose dues stayed unpaid after their grace days get the late fee for
+ * the month(s) not charged yet — one late-fee due per booking. Idempotent: each due remembers the
+ * date it was charged through. Does nothing while the late fee setting is "none".
+ */
+export function lateFeeJob(deps: LateFeeJobDeps) {
+  return {
+    key: LATE_FEE_JOB,
+    label: { en: 'Charge late fees', bn: 'বিলম্ব ফি ধার্য' },
+    everyMs: 24 * 60 * 60 * 1000,
+    defaultMode: 'auto' as const,
+    async run(ctx: { db: Database; tenantId: string }) {
+      const list = await withTenant({ db: ctx.db, tenantId: ctx.tenantId }, (tx) =>
+        tx
+          .select({ id: companies.id, code: companies.code })
+          .from(companies)
+          .where(and(eq(companies.tenantId, ctx.tenantId), isNull(companies.deletedAt))),
+      );
+      const results: Record<string, unknown>[] = [];
+      for (const company of list) {
+        try {
+          const out = await withTenant({ db: ctx.db, tenantId: ctx.tenantId }, (tx) =>
+            deps.afterSale.chargeLateFees({
+              tx,
+              tenantId: ctx.tenantId,
+              companyId: company.id,
+              companyIds: [company.id],
+              userId: null,
+            }),
+          );
+          if (out.charged) results.push({ company: company.code, ...out });
         } catch (error) {
           results.push({
             company: company.code,
