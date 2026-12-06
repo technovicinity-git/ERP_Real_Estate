@@ -11,6 +11,7 @@ import { MockAdmin } from './mock-admin';
 import { MockMessaging } from './mock-messaging';
 import { MockMeta } from './mock-meta';
 import { MockNumbering } from './mock-numbering';
+import { MockRealEstate } from './mock-real-estate';
 
 export const E2E_PASSWORD = 'Right-password-1';
 export const E2E_TEMP_PASSWORD = 'Temp-password-1';
@@ -45,6 +46,7 @@ export class MockApi {
   readonly meta = new MockMeta();
   /** Accounting: vouchers, account picker, masters (P4-03). */
   readonly accounting = new MockAccounting(this.meta.approvals);
+  readonly realEstate = new MockRealEstate();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
   useAdminModel = false;
 
@@ -301,6 +303,15 @@ export class MockApi {
             request.method(),
             path,
             request.postDataJSON() as unknown,
+          );
+        }
+        if (this.realEstate.claims(path)) {
+          return this.realEstate.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
+            url.searchParams,
           );
         }
         if (this.accounting.claims(path)) {

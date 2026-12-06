@@ -803,7 +803,8 @@ describe('data assignments', () => {
   const PROJECT = '11111111-1111-4111-8111-111111111111';
 
   it('without the module a kind is unavailable and nothing can be assigned', async () => {
-    const { admin } = await browsers();
+    // An empty registry stands for "no module provides it" (real_estate would register projects).
+    const { admin } = await browsers({ targets: new AssignmentTargetRegistry() });
     expect((await admin.get('/admin/data-assignments/kinds')).body).toEqual({
       items: [
         { kind: 'project', available: false },

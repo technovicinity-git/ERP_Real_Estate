@@ -102,12 +102,14 @@ Order matters: the platform (P1–P3) must be solid before business modules. Res
 ## Phase 5 — Real Estate (+ CRM)
 | ID | Task | Size | AC |
 |---|---|---|---|
-| P5-01 | Projects, buildings, floors, units base metadata + tables; unit status service | M | Status changes only via service |
-| P5-02 | Land parcels, landowner agreements, landowner unit allocation | M | Landowner units excluded from sale |
-| P5-03 | Price lists & premium rules; price calculator | M | Unit price tests |
-| P5-04 | Availability grid screen | M | 500 units render < 1s; status colors; click → actions; Starts only after wireframe `docs/wireframes/re-availability-grid.md` is Approved |
+| P5-01 | Projects, buildings, floors, units base metadata + tables; unit status service (built: module migration 0000 with RLS, status guard trigger + insert-only history; `RealEstateService.changeStatus` with row lock and transition table; project cost centre via core-admin `ensureCostCenter`; floors synced from the building; generate units; entity `scopeFields` → project row scope; projects as data-assignment targets) | M | Status changes only via service |
+| P5-02 | Land parcels, landowner agreements, landowner unit allocation (built: features `real_estate.land_acquisition` / `real_estate.landowner`; agreement children parties + allocations; signed → units `not_for_sale`/landowner, terminated → back on offer) | M | Landowner units excluded from sale |
+| P5-03 | Price lists & premium rules; price calculator (built: effective-dated lists, rate specificity, premiums per sft / percent / fixed, exact `computePrice`, apply list, price breakdown endpoint) | M | Unit price tests |
+| P5-04 | Availability grid screen (built: `/real-estate/availability` per the approved wireframe; grid model unit-tested; e2e incl. 500-unit render mark, keyboard hold, race message, EN/BN, phone list) | M | 500 units render < 1s; status colors; click → actions; Starts only after wireframe `docs/wireframes/re-availability-grid.md` is Approved |
 | P5-05 | CRM leads, activities, site visits, kanban, lead capture API | M | Dedupe by phone |
-| P5-06 | Holds with expiry job; concurrency-safe | S | Race test passes |
+| P5-06 | Holds with expiry job; concurrency-safe (built: row lock + partial unique index, job `real_estate.hold_expiry` every 5 min with SKIP LOCKED, hold length settings) | S | Race test passes |
+**Decisions (P5-01..P5-04, P5-06, 2026-12-06):** unit statuses are guarded in the database (transaction-local `re.unit_status` flag set only by the service), not only in the API; holds take a party **or** a typed customer name/phone until CRM leads exist (P5-05); the grid's Book action waits for P5-07 and export uses the browser's print plus the generic unit list (no new PDF/XLSX dependency); plots use the same grid (levels as blocks) until the SVG layout map; the generic child-table save now removes dropped rows before inserting new ones (unique child keys such as one allocation per unit).
+
 | P5-07 | Bookings with discount approval; applicants/nominees | M | Starts only after wireframe `docs/wireframes/re-booking-wizard.md` is Approved |
 | P5-08 | Payment plan templates + schedule generator + reschedule with history | L | Sum exactness tests; milestone dues |
 | P5-09 | Sales (from booking), Sale 360° screen | L | Starts only after wireframe `docs/wireframes/re-sale-360.md` is Approved |

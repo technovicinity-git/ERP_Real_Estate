@@ -18,6 +18,8 @@ import {
   NotificationService,
 } from '@nexus/engine';
 import { AccountingService, PeriodEndService } from '@nexus/module-accounting';
+import { coreAdminPublic } from '@nexus/module-core-admin';
+import { RealEstateService } from '@nexus/module-real-estate';
 import { sql } from 'drizzle-orm';
 
 import { loadWorkerConfig, type WorkerConfig } from './config.js';
@@ -140,6 +142,10 @@ const depreciation = modules.loaded.some((m) => m.key === 'accounting')
       enabled: () => modules.hasFeature('accounting.fixed_assets'),
     }
   : undefined;
+// Unit holds that ran out (P5-06): released every 5 minutes, units back on offer.
+const holdExpiry = modules.loaded.some((m) => m.key === 'real_estate')
+  ? { service: new RealEstateService({ coreAdmin: coreAdminPublic }) }
+  : undefined;
 
 const worker = await startWorker({
   license,
@@ -177,6 +183,7 @@ const worker = await startWorker({
       pdf,
     },
     depreciation,
+    holdExpiry,
   ),
   logger,
   concurrency: config.concurrency,

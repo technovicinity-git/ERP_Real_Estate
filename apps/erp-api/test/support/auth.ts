@@ -19,6 +19,7 @@ import {
 import { ActionRunner, effectiveMessageTemplates } from '@nexus/engine';
 import type { RuntimeLicense } from '@nexus/licensing';
 import type { AccountingService, PeriodEndService } from '@nexus/module-accounting';
+import type { RealEstateService } from '@nexus/module-real-estate';
 import type { Express, Router } from 'express';
 import request, { type Response } from 'supertest';
 
@@ -51,7 +52,7 @@ import { installModuleRuntimes } from '../../src/modules/runtime.js';
 import { NumberSeriesAdmin } from '../../src/numbering/number-series-admin.js';
 import { PrintService } from '../../src/print/service.js';
 import { RbacAdminService } from '../../src/rbac/admin-service.js';
-import type { AssignmentTargetRegistry } from '../../src/rbac/assignment-targets.js';
+import { AssignmentTargetRegistry } from '../../src/rbac/assignment-targets.js';
 import { MemoryPermissionCache, type PermissionCache } from '../../src/rbac/cache.js';
 import { moduleLabels } from '../../src/rbac/catalog.js';
 import { createCatalog } from '../../src/rbac/catalog.js';
@@ -200,6 +201,7 @@ export async function buildAuthApp(
   workflow: WorkflowService;
   accounting: AccountingService | null;
   periodEnd: PeriodEndService | null;
+  realEstate: RealEstateService | null;
 }> {
   const modules = loadModules(options.license);
   const counters = options.counters ?? new MemoryCounterStore(() => world.clock.now);
@@ -249,12 +251,16 @@ export async function buildAuthApp(
   const entityHooks = options.hooks ?? new EntityHookRegistry();
   const workflowHooks = options.workflowHooks ?? new WorkflowHookRegistry();
   // The licensed modules' coded parts (accounting hooks + routes, P4-01..P4-03).
+  const moduleTargets = new AssignmentTargetRegistry();
   const runtimes = installModuleRuntimes({
     db: world.app.db,
     modules,
     entityHooks,
     workflowHooks,
     numbering,
+    settings: (tenantId) => settings.values(tenantId),
+    // A test that brings its own registry (fake providers) keeps it; otherwise the modules'.
+    ...(options.targets ? {} : { targets: moduleTargets }),
   });
   const entities = new EntityService({
     db: world.app.db,
@@ -325,7 +331,7 @@ export async function buildAuthApp(
         options.runtimeLicense ? () => options.runtimeLicense!.limit('namedUsers') : undefined,
       ),
       audit: new AuditQueries(world.app.db, () => world.clock.now),
-      ...(options.targets ? { targets: options.targets } : {}),
+      targets: options.targets ?? moduleTargets,
       ...(options.jobs ? { jobs: options.jobs } : {}),
       now: () => world.clock.now,
     },
@@ -357,6 +363,7 @@ export async function buildAuthApp(
     app,
     accounting: runtimes.accounting,
     periodEnd: runtimes.periodEnd,
+    realEstate: runtimes.realEstate,
     service,
     counters,
     mailer,

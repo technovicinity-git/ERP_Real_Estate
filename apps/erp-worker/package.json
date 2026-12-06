@@ -2,7 +2,7 @@
   "name": "@nexus/erp-worker",
   "version": "0.0.0",
   "private": true,
-  "description": "BullMQ worker â€” jobs, PDFs (Chromium), emails, SMS, imports",
+  "description": "BullMQ worker \u00e2\u20ac\u201d jobs, PDFs (Chromium), emails, SMS, imports",
   "type": "module",
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
@@ -25,6 +25,8 @@
     "@nexus/db": "workspace:*",
     "@nexus/engine": "workspace:*",
     "@nexus/module-accounting": "workspace:*",
+    "@nexus/module-core-admin": "workspace:*",
+    "@nexus/module-real-estate": "workspace:*",
     "bullmq": "6.7.6",
     "drizzle-orm": "0.45.4",
     "ioredis": "6.0.0",

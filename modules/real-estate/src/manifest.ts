@@ -1,4 +1,7 @@
 // real_estate manifest (docs/08-MODULES/real-estate.md §10, 09 §2.1). Record scope by project.
+// P5-01..P5-04, P5-06: projects, buildings, floors and units with the unit status service, land
+// parcels and landowner agreements (features), price lists with premiums, the availability grid
+// and unit holds with their expiry job.
 import {
   CRUD_ACTIONS,
   defineModule,
@@ -6,12 +9,68 @@ import {
   menuPermissions,
 } from '@nexus/core-metadata';
 
+import {
+  building,
+  floor,
+  forms,
+  hold,
+  landownerAgreement,
+  landownerAllocation,
+  landownerParty,
+  landParcel,
+  priceList,
+  priceListRate,
+  priceRule,
+  project,
+  settings,
+  unit,
+  views,
+} from './metadata.js';
+
+/** Key of the hold expiry job (erp-worker). */
+export const HOLD_EXPIRY_JOB = 'real_estate.hold_expiry';
+
 export const manifest = defineModule({
   key: 'real_estate',
   permissionPrefix: 're',
   label: { en: 'Real estate', bn: 'রিয়েল এস্টেট' },
   dependsOn: ['core_admin', 'accounting'],
+  routePrefix: '/real-estate',
   features: [
+    {
+      key: 'real_estate.land_acquisition',
+      label: { en: 'Land acquisition', bn: 'জমি অধিগ্রহণ' },
+      description: {
+        en: 'Land parcels by mouza, dag and khatian, deeds, mutation and purchase cost.',
+        bn: 'মৌজা, দাগ ও খতিয়ানভিত্তিক জমি, দলিল, নামজারি ও ক্রয়মূল্য।',
+      },
+      owns: {
+        permissions: ['re.land.*', 'menu.re.land'],
+        entities: ['real_estate.land_parcel'],
+        forms: ['land_parcel.default'],
+        views: ['land_parcel.list'],
+        menus: ['re.land'],
+      },
+    },
+    {
+      key: 'real_estate.landowner',
+      label: { en: 'Landowner agreements', bn: 'জমির মালিকের চুক্তি' },
+      description: {
+        en: 'Joint-venture agreements with landowners and their share of units (not for sale).',
+        bn: 'জমির মালিকদের সাথে যৌথ চুক্তি ও তাঁদের ইউনিটের অংশ (বিক্রয়ের জন্য নয়)।',
+      },
+      owns: {
+        permissions: ['re.landowner.*', 'menu.re.landowners'],
+        entities: [
+          'real_estate.landowner_agreement',
+          'real_estate.landowner_party',
+          'real_estate.landowner_allocation',
+        ],
+        forms: ['landowner_agreement.default'],
+        views: ['landowner_agreement.list'],
+        menus: ['re.landowners'],
+      },
+    },
     {
       key: 'real_estate.rental',
       label: { en: 'Rental & lease', bn: 'ভাড়া ও লিজ' },
@@ -35,7 +94,15 @@ export const manifest = defineModule({
       },
       'export',
     ]),
+    ...entityPermissions('re.land', { en: 'land parcels', bn: 'জমির দাগ' }, CRUD_ACTIONS),
+    ...entityPermissions(
+      're.landowner',
+      { en: 'landowner agreements', bn: 'জমির মালিকের চুক্তি' },
+      CRUD_ACTIONS,
+    ),
+    ...entityPermissions('re.price_list', { en: 'price lists', bn: 'মূল্য তালিকা' }, CRUD_ACTIONS),
     ...entityPermissions('re.hold', { en: 'unit holds', bn: 'ইউনিট হোল্ড' }, [
+      'read',
       'create',
       { action: 'release', label: { en: 'Release unit holds', bn: 'ইউনিট হোল্ড ছেড়ে দেওয়া' } },
     ]),
@@ -109,6 +176,10 @@ export const manifest = defineModule({
     ...menuPermissions([
       { key: 're.projects', label: { en: 'Projects', bn: 'প্রকল্প' } },
       { key: 're.units', label: { en: 'Units', bn: 'ইউনিট' } },
+      { key: 're.price_lists', label: { en: 'Price lists', bn: 'মূল্য তালিকা' } },
+      { key: 're.holds', label: { en: 'Unit holds', bn: 'ইউনিট হোল্ড' } },
+      { key: 're.land', label: { en: 'Land parcels', bn: 'জমির দাগ' } },
+      { key: 're.landowners', label: { en: 'Landowner agreements', bn: 'জমির মালিকের চুক্তি' } },
       { key: 're.bookings', label: { en: 'Bookings', bn: 'বুকিং' } },
       { key: 're.sales', label: { en: 'Sales', bn: 'বিক্রয়' } },
       { key: 're.collections', label: { en: 'Collections', bn: 'আদায়' } },
@@ -254,6 +325,23 @@ export const manifest = defineModule({
   ],
   // Menu groups (served by /meta/bootstrap, P2-11; visible per `menu.<item>`).
   metadata: {
+    entities: [
+      project,
+      building,
+      floor,
+      unit,
+      landParcel,
+      landownerAgreement,
+      landownerParty,
+      landownerAllocation,
+      priceList,
+      priceListRate,
+      priceRule,
+      hold,
+    ],
+    forms,
+    views,
+    settings,
     menus: [
       {
         key: 're',
@@ -269,7 +357,7 @@ export const manifest = defineModule({
               bn: 'প্রকল্প',
             },
             icon: 'project',
-            path: '/real-estate/projects',
+            path: '/e/real_estate/project',
           },
           {
             key: 're.units',
@@ -278,7 +366,31 @@ export const manifest = defineModule({
               bn: 'ইউনিট',
             },
             icon: 'unit',
-            path: '/real-estate/units',
+            path: '/real-estate/availability',
+          },
+          {
+            key: 're.price_lists',
+            label: { en: 'Price lists', bn: 'মূল্য তালিকা' },
+            icon: 'cash',
+            path: '/e/real_estate/price_list',
+          },
+          {
+            key: 're.holds',
+            label: { en: 'Unit holds', bn: 'ইউনিট হোল্ড' },
+            icon: 'lock',
+            path: '/e/real_estate/hold',
+          },
+          {
+            key: 're.land',
+            label: { en: 'Land parcels', bn: 'জমির দাগ' },
+            icon: 'land',
+            path: '/e/real_estate/land_parcel',
+          },
+          {
+            key: 're.landowners',
+            label: { en: 'Landowner agreements', bn: 'জমির মালিকের চুক্তি' },
+            icon: 'landowner',
+            path: '/e/real_estate/landowner_agreement',
           },
           {
             key: 're.bookings',

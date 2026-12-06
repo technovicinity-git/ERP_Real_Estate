@@ -51,6 +51,7 @@ import { installModuleRuntimes } from './modules/runtime.js';
 import { NumberSeriesAdmin } from './numbering/number-series-admin.js';
 import { PrintService } from './print/service.js';
 import { RbacAdminService } from './rbac/admin-service.js';
+import { AssignmentTargetRegistry } from './rbac/assignment-targets.js';
 import { ValkeyPermissionCache } from './rbac/cache.js';
 import { createCatalog, moduleLabels } from './rbac/catalog.js';
 import { PermissionService } from './rbac/permission-service.js';
@@ -160,12 +161,15 @@ const fileStorage = new LocalStorageDriver(config.files.dir);
 // Coded transition actions (`serviceHook`), registered by modules as they are built (P2-12).
 const workflowHooks = new WorkflowHookRegistry();
 // Licensed modules' coded parts: hooks, action routes, public services (P4-01..P4-03).
+const assignmentTargets = new AssignmentTargetRegistry();
 const runtimes = installModuleRuntimes({
   db: database.db,
   modules,
   entityHooks,
   workflowHooks,
   numbering,
+  settings: (tenantId) => settingsService.values(tenantId),
+  targets: assignmentTargets,
 });
 // Attachments on any metadata record: the entity's own read/update keys and row scope (P2-07).
 const recordAccess = createRecordAccess().setFallback((entity) =>
@@ -219,6 +223,7 @@ const app = createApp({
       license.limit('namedUsers'),
     ),
     audit: new AuditQueries(database.db),
+    targets: assignmentTargets,
     jobs: new JobsAdmin(
       database.db,
       createJobCatalog([

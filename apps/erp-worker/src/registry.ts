@@ -33,6 +33,7 @@ import {
   webhookRequested,
 } from '@nexus/engine';
 import { depreciationJob, type DepreciationJobDeps } from '@nexus/module-accounting';
+import { holdExpiryJob, type HoldExpiryJobDeps } from '@nexus/module-real-estate';
 
 /**
  * Event handlers. Messages (P1-10): `core.deliver_message` sends each queued e-mail/SMS.
@@ -74,6 +75,8 @@ export function createCatalog(
   reports?: ScheduledReportDeps,
   /** Monthly depreciation (accounting.fixed_assets, P4-08) when accounting is licensed. */
   depreciation?: DepreciationJobDeps,
+  /** Release of expired unit holds (real_estate, P5-06) when real estate is licensed. */
+  holdExpiry?: HoldExpiryJobDeps,
 ): JobCatalog {
   return createJobCatalog([
     ...SYSTEM_JOBS,
@@ -82,5 +85,6 @@ export function createCatalog(
     automationScheduleJob(automations ?? null),
     scheduledReportsJob(reports ?? null),
     ...(depreciation ? [defineScheduledJob(depreciationJob(depreciation))] : []),
+    ...(holdExpiry ? [defineScheduledJob(holdExpiryJob(holdExpiry))] : []),
   ]);
 }

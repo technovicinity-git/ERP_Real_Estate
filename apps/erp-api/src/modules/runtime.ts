@@ -16,11 +16,20 @@ import {
   PeriodEndService,
   type RouteKit,
 } from '@nexus/module-accounting';
+import { coreAdminPublic } from '@nexus/module-core-admin';
+import {
+  projectAssignmentTargets,
+  realEstateHooks,
+  realEstateRoutes,
+  RealEstateService,
+  type RouteKit as RealEstateRouteKit,
+} from '@nexus/module-real-estate';
 import { eq } from 'drizzle-orm';
 import { type RequestHandler, Router } from 'express';
 
 import type { EntityHookRegistry } from '../entities/hooks.js';
 import { validated } from '../middleware/validate.js';
+import type { AssignmentTargetRegistry } from '../rbac/assignment-targets.js';
 import { requirePermission } from '../rbac/http.js';
 import { inTransaction } from '../repo-context.js';
 import type { WorkflowHookRegistry } from '../workflow/service.js';
@@ -31,6 +40,10 @@ export interface ModuleRuntimeDeps {
   entityHooks: EntityHookRegistry;
   workflowHooks: WorkflowHookRegistry;
   numbering: NumberIssuer;
+  /** Settings in force for a tenant (module settings such as the hold length). */
+  settings?: (tenantId: string) => Promise<Record<string, unknown>>;
+  /** Data-assignment targets the modules provide (real_estate: projects). */
+  targets?: AssignmentTargetRegistry;
 }
 
 export interface ModuleRuntimes {
@@ -39,6 +52,7 @@ export interface ModuleRuntimes {
   accounting: AccountingService | null;
   banking: BankingService | null;
   periodEnd: PeriodEndService | null;
+  realEstate: RealEstateService | null;
 }
 
 function requireAnyPermission(keys: readonly string[]): RequestHandler {
@@ -48,7 +62,7 @@ function requireAnyPermission(keys: readonly string[]): RequestHandler {
   };
 }
 
-export function routeKit(db: Database): RouteKit {
+export function routeKit(db: Database): RouteKit & RealEstateRouteKit {
   return {
     requirePermission: (key) => requirePermission(key),
     requireAnyPermission,
@@ -70,6 +84,7 @@ export function routeKit(db: Database): RouteKit {
       if (!row) throw new AppError('NOT_FOUND', 'Company not found');
       return row.m;
     },
+    can: (req, key) => req.ctx.can(key),
   };
 }
 
@@ -78,6 +93,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let accounting: AccountingService | null = null;
   let banking: BankingService | null = null;
   let periodEnd: PeriodEndService | null = null;
+  let realEstate: RealEstateService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -110,5 +126,16 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     router.use(periodEndRoutes(periodEnd, kit));
   }
 
-  return { router, accounting, banking, periodEnd };
+  if (loaded.has('real_estate')) {
+    realEstate = new RealEstateService({
+      coreAdmin: coreAdminPublic,
+      ...(deps.settings ? { settings: deps.settings } : {}),
+    });
+    for (const [key, hook] of Object.entries(realEstateHooks(realEstate)))
+      deps.entityHooks.register(key, hook);
+    router.use(realEstateRoutes(realEstate, routeKit(deps.db)));
+    deps.targets?.register(projectAssignmentTargets);
+  }
+
+  return { router, accounting, banking, periodEnd, realEstate };
 }

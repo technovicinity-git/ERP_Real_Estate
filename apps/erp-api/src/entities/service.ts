@@ -721,14 +721,22 @@ export class EntityService {
             })
           ).rows;
       const byId = new Map(existing.map((r) => [r.id, r]));
-      const kept = new Set<string>();
+      // Dropped rows go first, so a re-sent row (no id) can take a unique value they held
+      // (e.g. one landowner allocation per unit).
+      const kept = new Set(
+        rows
+          .map((r) => (r as { id?: string }).id)
+          .filter((id): id is string => !!id && byId.has(id)),
+      );
+      for (const r of existing) {
+        if (!kept.has(r.id)) await child.repo.softDelete(sys, r.id, r.version);
+      }
       for (const row of rows) {
         const { id, version, ...fields } = row as { id?: string; version?: number } & Record<
           string,
           unknown
         >;
         if (id && byId.has(id)) {
-          kept.add(id);
           const current = byId.get(id)!;
           await child.repo.update(
             sys,
@@ -739,9 +747,6 @@ export class EntityService {
         } else {
           await child.repo.insert(sys, toStorage(child, { ...fields, [parentField]: parentId }));
         }
-      }
-      for (const r of existing) {
-        if (!kept.has(r.id)) await child.repo.softDelete(sys, r.id, r.version);
       }
       void model;
     }

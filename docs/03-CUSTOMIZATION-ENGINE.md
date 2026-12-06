@@ -89,8 +89,14 @@ type EntityDefinition = {
   auditLevel: 'none' | 'changes' | 'full';
   permissionsKey: string;      // "real_estate.unit"
   hooks?: string[];            // registered server hooks by key (code)
+  scopeFields?: {              // row-scope columns (built P5-01): which field holds the record's
+    project?: string;          // project / branch for the `project` and `branch` data scopes;
+    branch?: string;           // 'id' = the record itself (e.g. real_estate.project)
+  };
 };
 ```
+
+`scopeFields` is checked by the entity validator (the field must exist, or be `id`). The generic CRUD passes it to the repository as its scope columns, so a role granted with scope `project` sees only the records of the projects the user is assigned to (09 §2.5; projects become assignable when `real_estate` is loaded, which registers the project assignment provider).
 
 ## 4. Field definition
 

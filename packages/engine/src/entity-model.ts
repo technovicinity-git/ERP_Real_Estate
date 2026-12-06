@@ -67,6 +67,14 @@ export class EntityModel {
       companyScoped: def.scope === 'company',
       columns: columns.map((f) => f.key),
       jsonColumns: columns.filter((f) => JSON_TYPES.has(f.type)).map((f) => f.key),
+      ...(def.scopeFields
+        ? {
+            scopeColumns: {
+              ...(def.scopeFields.project ? { project: def.scopeFields.project } : {}),
+              ...(def.scopeFields.branch ? { branch: def.scopeFields.branch } : {}),
+            },
+          }
+        : {}),
     });
   }
 

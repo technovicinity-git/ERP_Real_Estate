@@ -2,7 +2,7 @@
   "name": "@nexus/erp-api",
   "version": "0.0.0",
   "private": true,
-  "description": "Express — client runtime backend",
+  "description": "Express \u2014 client runtime backend",
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

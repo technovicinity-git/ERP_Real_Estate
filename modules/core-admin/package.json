@@ -18,6 +18,8 @@
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@nexus/core-metadata": "workspace:*"
+    "@nexus/core-metadata": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "drizzle-orm": "0.45.4"
   }
 }

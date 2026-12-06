@@ -273,6 +273,13 @@ export const EntityDefinitionObjectSchema = z.object({
   /** Permission prefix of this entity, e.g. `re.unit` → `re.unit.read` (09 §2.1). */
   permissionsKey: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/),
   hooks: z.array(CodeRefSchema).default([]),
+  /**
+   * Row-scope columns (09 §2.3): the field a `project` / `branch` data scope filters on (`id` for
+   * the project entity itself). Without it those scopes can't reach the entity's rows.
+   */
+  scopeFields: z
+    .object({ project: FieldKeySchema.optional(), branch: FieldKeySchema.optional() })
+    .optional(),
 });
 
 export const EntityDefinitionSchema = EntityDefinitionObjectSchema.superRefine((e, ctx) => {
@@ -280,6 +287,14 @@ export const EntityDefinitionSchema = EntityDefinitionObjectSchema.superRefine((
   const keys = new Set(e.fields.map((f) => f.key));
   if (!keys.has(e.titleField)) {
     ctx.addIssue({ code: 'custom', path: ['titleField'], message: `No field "${e.titleField}"` });
+  }
+  for (const [scope, field] of Object.entries(e.scopeFields ?? {})) {
+    if (field && field !== 'id' && !keys.has(field))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['scopeFields', scope],
+        message: `No field "${field}"`,
+      });
   }
   e.searchFields.forEach((k, i) => {
     if (!keys.has(k))
