@@ -19,6 +19,7 @@ import {
 } from '@nexus/engine';
 import { AccountingService, PeriodEndService } from '@nexus/module-accounting';
 import { coreAdminPublic } from '@nexus/module-core-admin';
+import { CrmService } from '@nexus/module-crm';
 import { RealEstateService } from '@nexus/module-real-estate';
 import { sql } from 'drizzle-orm';
 
@@ -143,6 +144,10 @@ const depreciation = modules.loaded.some((m) => m.key === 'accounting')
     }
   : undefined;
 // Unit holds that ran out (P5-06): released every 5 minutes, units back on offer.
+const crm =
+  modules.loaded.some((m) => m.key === 'crm') && modules.loaded.some((m) => m.key === 'real_estate')
+    ? new CrmService({ coreAdmin: coreAdminPublic })
+    : undefined;
 const holdExpiry = modules.loaded.some((m) => m.key === 'real_estate')
   ? { service: new RealEstateService({ coreAdmin: coreAdminPublic }) }
   : undefined;
@@ -170,6 +175,7 @@ const worker = await startWorker({
       loadFile: importFileLoader(database.db, storage),
       issueNumber: (tx, input) => numbering.next(tx, input),
     },
+    crm,
   ),
   // Same storage as erp-api (FILES_DIR): the orphan purge deletes their bytes (P1-08).
   catalog: createCatalog(

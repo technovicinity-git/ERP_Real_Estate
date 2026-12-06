@@ -33,6 +33,7 @@ import {
   Textarea,
   toast,
 } from '@nexus/ui';
+import Link from 'next/link';
 import { type FormEvent, Fragment, type ReactNode, useId, useState } from 'react';
 
 import { facingText, statusKey, statusTone } from './availability-model';
@@ -62,6 +63,7 @@ export function UnitPanel({
   const canHold = useCan('re.hold.create');
   const canRelease = useCan('re.hold.release');
   const canBlock = useCan('re.unit.block');
+  const canBook = useCan('re.booking.create');
   const release = useReleaseHold();
   const unblock = useUnblockUnit();
   const [dialog, setDialog] = useState<'hold' | 'block' | null>(null);
@@ -81,9 +83,37 @@ export function UnitPanel({
   );
   const money = (amount: string) => <MoneyText amount={amount} locale={locale} />;
   const actions: ReactNode[] = [];
+  // Book: an available unit, or one held for a customer (the hold becomes the booking's);
+  // a unit held by a booking draft resumes that draft.
+  if (canBook && u.status === 'available')
+    actions.push(
+      <Button key="book" size="sm" asChild>
+        <Link href={`/real-estate/bookings/new?unit=${u.id}`}>{t('re.panel.book')}</Link>
+      </Button>,
+    );
+  if (canBook && u.status === 'held' && u.hold)
+    actions.push(
+      <Button key="book" size="sm" asChild>
+        <Link
+          href={
+            u.hold.draft && u.hold.bookingId
+              ? `/real-estate/bookings/${u.hold.bookingId}`
+              : `/real-estate/bookings/new?unit=${u.id}`
+          }
+        >
+          {u.hold.draft ? t('re.panel.resumeBooking') : t('re.panel.book')}
+        </Link>
+      </Button>,
+    );
   if (u.status === 'available' && canHold)
     actions.push(
-      <Button key="hold" size="sm" disabled={!online} onClick={() => setDialog('hold')}>
+      <Button
+        key="hold"
+        size="sm"
+        variant={canBook ? 'outline' : 'default'}
+        disabled={!online}
+        onClick={() => setDialog('hold')}
+      >
         {t('re.panel.hold', { hours: formatNumber(holdHours, { locale }) })}
       </Button>,
     );
@@ -206,7 +236,8 @@ export function UnitPanel({
 
       {u.hold ? (
         <p className="rounded-md bg-status-held-subtle px-3 py-2 text-sm text-status-held-subtle-foreground">
-          {u.hold.holderName
+          {u.hold.draft ? `${t('re.panel.heldDraft')} · ` : null}
+          {u.hold.holderName && !u.hold.draft
             ? t('re.panel.heldFor', {
                 name: u.hold.holderName,
                 until: formatDateTime(u.hold.expiresAt, { locale }),

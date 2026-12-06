@@ -32,9 +32,19 @@ export interface CoreAdminPublic {
    * id. A cost centre keeps its own name once created (the client may rename it).
    */
   ensureCostCenter(repo: RepoContext, input: CostCenterInput): Promise<string>;
+  /**
+   * Creates a party (customer by default) with the next `CUS-000001` style code. The caller
+   * checked the permission (`core.party.create`) and writes the audit entry.
+   */
+  createParty(repo: RepoContext, input: PartyInput): Promise<{ id: string; code: string }>;
+  /** Live parties with the same phone (last 10 digits) or NID (digits): the duplicate check. */
+  findParties(
+    repo: RepoContext,
+    input: { phone?: string | null; nid?: string | null },
+  ): Promise<PartyMatch[]>;
 }
 
-export const coreAdminPublic: CoreAdminPublic = {
+const costCenterHelpers = {
   async ensureCostCenter(repo, input) {
     if (!repo.companyId) throw new Error('ensureCostCenter needs a company');
     const [found] = await repo.tx
@@ -66,4 +76,108 @@ export const coreAdminPublic: CoreAdminPublic = {
     });
     return id;
   },
-};
+} satisfies Pick<CoreAdminPublic, 'ensureCostCenter'>;
+
+const parties = pgTable('parties', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  createdBy: uuid('created_by'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  updatedBy: uuid('updated_by'),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  nameBn: text('name_bn'),
+  partyType: text('party_type').notNull(),
+  phone: text('phone'),
+  email: text('email'),
+  nid: text('nid'),
+  address: text('address'),
+});
+
+export interface PartyInput {
+  name: string;
+  nameBn?: string | null;
+  partyType?: 'customer' | 'landowner' | 'agent' | 'member' | 'other';
+  phone?: string | null;
+  email?: string | null;
+  nid?: string | null;
+  address?: string | null;
+}
+
+export interface PartyMatch {
+  id: string;
+  code: string;
+  name: string;
+  phone: string | null;
+  nid: string | null;
+  matchedOn: 'phone' | 'nid';
+}
+
+/** Digits of a phone number for comparison (`+880 1711-000000` → `8801711000000`). */
+const digits = (v: string) => v.replace(/\D/g, '');
+/** A Bangladesh mobile number's last 10 digits identify it (`01711…` = `+8801711…`). */
+const phoneTail = (v: string) => digits(v).slice(-10);
+
+const partyHelpers = {
+  async createParty(repo: RepoContext, input: PartyInput): Promise<{ id: string; code: string }> {
+    const type = input.partyType ?? 'customer';
+    const prefix = type === 'customer' ? 'CUS' : type.slice(0, 3).toUpperCase();
+    const rows = await repo.tx.execute<{ n: number | null }>(
+      sql`select max(substring(code from ${`^${prefix}-([0-9]+)$`})::int) as n from parties where code ~ ${`^${prefix}-[0-9]+$`}`,
+    );
+    const code = `${prefix}-${String((rows.rows[0]?.n ?? 0) + 1).padStart(6, '0')}`;
+    const id = newId();
+    const now = new Date();
+    await repo.tx.insert(parties).values({
+      id,
+      tenantId: repo.tenantId,
+      createdAt: now,
+      createdBy: repo.userId,
+      updatedAt: now,
+      updatedBy: repo.userId,
+      code,
+      name: input.name,
+      nameBn: input.nameBn ?? null,
+      partyType: type,
+      phone: input.phone ?? null,
+      email: input.email ?? null,
+      nid: input.nid ?? null,
+      address: input.address ?? null,
+    });
+    return { id, code };
+  },
+
+  async findParties(
+    repo: RepoContext,
+    input: { phone?: string | null; nid?: string | null },
+  ): Promise<PartyMatch[]> {
+    const phone = input.phone ? phoneTail(input.phone) : '';
+    const nid = input.nid ? digits(input.nid) : '';
+    if (phone.length < 10 && nid.length < 10) return [];
+    const rows = await repo.tx
+      .select({
+        id: parties.id,
+        code: parties.code,
+        name: parties.name,
+        phone: parties.phone,
+        nid: parties.nid,
+      })
+      .from(parties)
+      .where(
+        and(
+          isNull(parties.deletedAt),
+          sql`(${phone.length >= 10} and right(regexp_replace(coalesce(${parties.phone}, ''), '[^0-9]', '', 'g'), 10) = ${phone})
+           or (${nid.length >= 10} and regexp_replace(coalesce(${parties.nid}, ''), '[^0-9]', '', 'g') = ${nid})`,
+        ),
+      )
+      .limit(10);
+    return rows.map((r) => ({
+      ...r,
+      matchedOn: nid.length >= 10 && r.nid && digits(r.nid) === nid ? 'nid' : 'phone',
+    }));
+  },
+} satisfies Pick<CoreAdminPublic, 'createParty' | 'findParties'>;
+
+export const coreAdminPublic: CoreAdminPublic = { ...costCenterHelpers, ...partyHelpers };

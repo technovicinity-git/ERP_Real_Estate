@@ -8,6 +8,7 @@ import { meFixture } from '../test/fixtures/me';
 import { FakeNotifications } from '../test/fixtures/notifications';
 import { MockAccounting } from './mock-accounting';
 import { MockAdmin } from './mock-admin';
+import { MockCrm } from './mock-crm';
 import { MockMessaging } from './mock-messaging';
 import { MockMeta } from './mock-meta';
 import { MockNumbering } from './mock-numbering';
@@ -46,7 +47,9 @@ export class MockApi {
   readonly meta = new MockMeta();
   /** Accounting: vouchers, account picker, masters (P4-03). */
   readonly accounting = new MockAccounting(this.meta.approvals);
-  readonly realEstate = new MockRealEstate();
+  readonly realEstate = new MockRealEstate(this.meta.approvals);
+  /** CRM leads: the pipeline kanban (P5-05). */
+  readonly crm = new MockCrm();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
   useAdminModel = false;
 
@@ -303,6 +306,14 @@ export class MockApi {
             request.method(),
             path,
             request.postDataJSON() as unknown,
+          );
+        }
+        if (this.crm.claims(path)) {
+          return this.crm.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
           );
         }
         if (this.realEstate.claims(path)) {

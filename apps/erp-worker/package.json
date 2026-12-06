@@ -26,6 +26,7 @@
     "@nexus/engine": "workspace:*",
     "@nexus/module-accounting": "workspace:*",
     "@nexus/module-core-admin": "workspace:*",
+    "@nexus/module-crm": "workspace:*",
     "@nexus/module-real-estate": "workspace:*",
     "bullmq": "6.7.6",
     "drizzle-orm": "0.45.4",

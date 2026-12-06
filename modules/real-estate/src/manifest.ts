@@ -26,6 +26,16 @@ import {
   unit,
   views,
 } from './metadata.js';
+import {
+  booking,
+  bookingForms,
+  bookingSettings,
+  bookingViews,
+  bookingWorkflow,
+  paymentPlan,
+  paymentPlanItem,
+  projectMilestone,
+} from './metadata-bookings.js';
 
 /** Key of the hold expiry job (erp-worker). */
 export const HOLD_EXPIRY_JOB = 'real_estate.hold_expiry';
@@ -109,10 +119,20 @@ export const manifest = defineModule({
     ...entityPermissions('re.booking', { en: 'bookings', bn: 'বুকিং' }, [
       'read',
       'create',
-      'approve',
+      {
+        action: 'approve',
+        label: { en: 'Approve booking discounts', bn: 'বুকিংয়ের ছাড় অনুমোদন' },
+        risk: 'medium',
+        supportsLimit: true,
+      },
       'cancel',
       'print',
     ]),
+    ...entityPermissions(
+      're.payment_plan',
+      { en: 'payment plans', bn: 'পেমেন্ট প্ল্যান' },
+      CRUD_ACTIONS,
+    ),
     ...entityPermissions('re.sale', { en: 'sales', bn: 'বিক্রয়' }, [
       'read',
       { action: 'write', label: { en: 'Create and edit sales', bn: 'বিক্রয় তৈরি ও সম্পাদনা' } },
@@ -181,6 +201,7 @@ export const manifest = defineModule({
       { key: 're.land', label: { en: 'Land parcels', bn: 'জমির দাগ' } },
       { key: 're.landowners', label: { en: 'Landowner agreements', bn: 'জমির মালিকের চুক্তি' } },
       { key: 're.bookings', label: { en: 'Bookings', bn: 'বুকিং' } },
+      { key: 're.payment_plans', label: { en: 'Payment plans', bn: 'পেমেন্ট প্ল্যান' } },
       { key: 're.sales', label: { en: 'Sales', bn: 'বিক্রয়' } },
       { key: 're.collections', label: { en: 'Collections', bn: 'আদায়' } },
     ]),
@@ -243,6 +264,24 @@ export const manifest = defineModule({
       key: 're.commission_expense',
       label: { en: 'Sales commission', bn: 'বিক্রয় কমিশন' },
       accountType: 'expense',
+    },
+  ],
+  hooks: [
+    {
+      key: 'real_estate.booking.confirm',
+      label: {
+        en: 'Book the unit, number the booking and write its schedule',
+        bn: 'ইউনিট বুক, বুকিং নম্বর ও কিস্তির সূচি',
+      },
+      entity: 'real_estate.booking',
+    },
+    {
+      key: 'real_estate.booking.cancel',
+      label: {
+        en: 'Offer the unit again and cancel open dues',
+        bn: 'ইউনিট আবার বিক্রয়ে ও বকেয়া কিস্তি বাতিল',
+      },
+      entity: 'real_estate.booking',
     },
   ],
   documentTypes: [
@@ -338,10 +377,15 @@ export const manifest = defineModule({
       priceListRate,
       priceRule,
       hold,
+      projectMilestone,
+      booking,
+      paymentPlan,
+      paymentPlanItem,
     ],
-    forms,
-    views,
-    settings,
+    forms: [...forms, ...bookingForms],
+    views: [...views, ...bookingViews],
+    settings: [...settings, ...bookingSettings],
+    workflows: [bookingWorkflow],
     menus: [
       {
         key: 're',
@@ -400,6 +444,12 @@ export const manifest = defineModule({
             },
             icon: 'booking',
             path: '/real-estate/bookings',
+          },
+          {
+            key: 're.payment_plans',
+            label: { en: 'Payment plans', bn: 'পেমেন্ট প্ল্যান' },
+            icon: 'installment',
+            path: '/e/real_estate/payment_plan',
           },
           {
             key: 're.sales',

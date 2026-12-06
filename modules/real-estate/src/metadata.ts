@@ -79,6 +79,9 @@ export const project = {
   scopeFields: { project: 'id' },
   auditLevel: 'changes',
   hooks: [HOOK_KEYS.project],
+  children: [
+    { key: 'milestones', entity: 'real_estate.project_milestone', parentField: 'project_id' },
+  ],
   fields: [
     f('code', 'text', t('Code', 'কোড'), {
       required: true,
@@ -144,6 +147,13 @@ export const project = {
     f('launch_date', 'date', t('Launch date', 'চালুর তারিখ')),
     f('expected_handover_date', 'date', t('Expected handover', 'প্রত্যাশিত হস্তান্তর')),
     f('description', 'textarea', t('Description', 'বিবরণ'), { validation: { maxLength: 4000 } }),
+    f('milestones', 'table', t('Milestones', 'মাইলফলক'), {
+      help: t(
+        'Construction milestones that milestone dues wait for.',
+        'নির্মাণের মাইলফলক, যার জন্য মাইলফলক কিস্তি অপেক্ষা করে।',
+      ),
+      table: { entity: 'real_estate.project_milestone', parentField: 'project_id' },
+    }),
   ],
 } satisfies EntityDefinitionInput;
 
@@ -706,6 +716,7 @@ export const forms: FormDefinitionInput[] = [
       'expected_handover_date',
       { field: 'description', colSpan: 2 },
     ]),
+    section('milestones', [{ field: 'milestones', colSpan: 2 }]),
   ]),
   form('building.default', 'real_estate.building', t('Building', 'ভবন'), [
     section('main', [

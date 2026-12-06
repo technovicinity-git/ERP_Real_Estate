@@ -261,6 +261,15 @@ export async function buildAuthApp(
     settings: (tenantId) => settings.values(tenantId),
     // A test that brings its own registry (fake providers) keeps it; otherwise the modules'.
     ...(options.targets ? {} : { targets: moduleTargets }),
+    publicKit: {
+      inTenant: (fn) => service.inTenant(fn),
+      hit: async (key, windowSeconds) => (await counters.hit(key, windowSeconds)).count,
+      meta: (req) => ({
+        ip: req.ip ?? 'unknown',
+        userAgent: req.get('user-agent')?.slice(0, 512) ?? null,
+        requestId: req.ctx?.requestId ?? null,
+      }),
+    },
   });
   const entities = new EntityService({
     db: world.app.db,
@@ -348,6 +357,7 @@ export async function buildAuthApp(
             ),
         }),
     trustProxy: 'loopback', // supertest connects from 127.0.0.1; X-Forwarded-For sets req.ip
+    publicRoutes: runtimes.publicRouter,
     registerRoutes: (router) => {
       router.get('/probe', (req, res) => {
         res.json({ user: req.ctx.user, companyId: req.ctx.companyId });

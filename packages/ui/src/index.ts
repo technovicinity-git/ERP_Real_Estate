@@ -111,6 +111,12 @@ export {
   type InlineAlertProps,
   type InlineAlertTone,
 } from './composites/InlineAlert.js';
+export {
+  KanbanBoard,
+  type KanbanBoardProps,
+  type KanbanCard,
+  type KanbanLane,
+} from './composites/KanbanBoard.js';
 export { MoneyText, type MoneyTextProps } from './composites/MoneyText.js';
 export { OfflineBanner, type OfflineBannerProps } from './composites/OfflineBanner.js';
 export { PageHeader, type PageHeaderProps } from './composites/PageHeader.js';

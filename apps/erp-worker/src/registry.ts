@@ -15,7 +15,7 @@ import {
   messageQueued,
 } from '@nexus/core-messaging';
 import { workflowEscalationJob } from '@nexus/core-workflow';
-import type { Database } from '@nexus/db';
+import { type Database, withTenant } from '@nexus/db';
 import {
   type AutomationEngine,
   automationScheduleJob,
@@ -33,7 +33,8 @@ import {
   webhookRequested,
 } from '@nexus/engine';
 import { depreciationJob, type DepreciationJobDeps } from '@nexus/module-accounting';
-import { holdExpiryJob, type HoldExpiryJobDeps } from '@nexus/module-real-estate';
+import type { CrmService } from '@nexus/module-crm';
+import { bookingConfirmed, holdExpiryJob, type HoldExpiryJobDeps } from '@nexus/module-real-estate';
 
 /**
  * Event handlers. Messages (P1-10): `core.deliver_message` sends each queued e-mail/SMS.
@@ -45,6 +46,8 @@ export function createRegistry(
   automations?: AutomationEngine,
   print?: Parameters<typeof printJobHandler>[0],
   imports?: ImportDeps,
+  /** CRM with real estate: a confirmed booking wins its lead (P5-05). */
+  crm?: CrmService,
 ): EventRegistry {
   const registry = new EventRegistry().subscribe(
     messageQueued,
@@ -66,7 +69,31 @@ export function createRegistry(
   }
   // File imports into any entity (P2-17).
   if (imports) registry.subscribe(importRequested, 'core.import', importJobHandler(imports));
+  if (crm) registry.subscribe(bookingConfirmed, 'crm.lead_won', leadWonHandler(db, crm));
   return registry;
+}
+
+/** `real_estate.booking.confirmed` → the booking's lead is won (idempotent: once per lead). */
+export function leadWonHandler(db: Database, crm: CrmService) {
+  return async (
+    payload: { bookingId: string; partyId: string; leadId: string | null; companyId: string },
+    envelope: { tenantId: string; actorId: string | null },
+  ) => {
+    const leadId = payload.leadId;
+    if (!leadId) return;
+    await withTenant({ db, tenantId: envelope.tenantId }, (tx) =>
+      crm.markWon(
+        {
+          tx,
+          tenantId: envelope.tenantId,
+          companyId: payload.companyId,
+          companyIds: [payload.companyId],
+          userId: envelope.actorId,
+        },
+        { leadId, bookingId: payload.bookingId, partyId: payload.partyId },
+      ),
+    );
+  };
 }
 
 export function createCatalog(

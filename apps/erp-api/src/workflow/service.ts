@@ -278,9 +278,10 @@ export class WorkflowService {
         })
         .returning();
       await this.log(repo, created!, 'submitted', comment);
+      if (t.pendingState) await this.setState(repo, model, wf, row.id, t.pendingState);
       return {
         outcome: 'pending' as const,
-        state: from,
+        state: t.pendingState ?? from,
         request: (await this.views(repo, [created!], req, access))[0]!,
       };
     });
@@ -485,8 +486,12 @@ export class WorkflowService {
         .where(eq(workflowRequests.id, row.id))
         .returning();
       await this.log(repo, updated!, decision, comment);
+      const state = stateOf(wf, record);
+      if (outcome.status === 'rejected' && t.pendingState && state === t.pendingState) {
+        await this.setState(repo, model, wf, row.recordId, row.fromState);
+      }
       if (outcome.status === 'approved') {
-        if (stateOf(wf, record) !== row.fromState) {
+        if (state !== row.fromState && state !== t.pendingState) {
           throw new AppError(
             'INVALID_STATE',
             'The record changed state since the request; ask again',
@@ -512,6 +517,8 @@ export class WorkflowService {
 
   async cancel(req: Request, requestId: string) {
     const userId = req.ctx.user?.id;
+    if (!userId || !req.ctx.tenantId) throw new AppError('UNAUTHENTICATED', 'Sign in to continue');
+    const models = await this.deps.entities.models(req.ctx.tenantId);
     return inTransaction(req, this.deps.entities.db, {}, async (repo) => {
       const [row] = await repo.tx
         .select()
@@ -529,11 +536,45 @@ export class WorkflowService {
         .where(eq(workflowRequests.id, row.id))
         .returning();
       await this.log(repo, updated!, 'cancelled', null);
+      await this.restorePending(repo, models, row);
       return (await this.views(repo, [updated!], req, await req.ctx.access()))[0]!;
     });
   }
 
   // ---------------------------------------------------------------- helpers
+
+  /** Writes the state field directly (pending state of an approval; entity hooks don't run). */
+  private async setState(
+    repo: RepoContext,
+    model: EntityModel,
+    wf: WorkflowDefinition,
+    recordId: string,
+    state: string,
+  ) {
+    const sys = systemRepo(repo);
+    const current = await model.repo.getById(sys, recordId);
+    await model.repo.update(
+      sys,
+      recordId,
+      current.version,
+      toStorage(model, { [wf.stateField]: state }, true),
+    );
+  }
+
+  /** A cancelled request of a transition with a pending state puts the record back. */
+  private async restorePending(
+    repo: RepoContext,
+    models: Awaited<ReturnType<WorkflowServiceDeps['entities']['models']>>,
+    row: RequestRow,
+  ) {
+    const wf = models.metadata.workflows.find((w) => w.key === row.workflow);
+    const t = wf?.transitions.find((x) => x.key === row.transition);
+    if (!wf || !t?.pendingState) return;
+    const model = models.get(row.entity);
+    const record = flatValues(model, await model.repo.getById(systemRepo(repo), row.recordId));
+    if (stateOf(wf, record) === t.pendingState)
+      await this.setState(repo, model, wf, row.recordId, row.fromState);
+  }
 
   private identity(
     access: EffectivePermissions | null,

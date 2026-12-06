@@ -145,6 +145,9 @@ In addition to role-level SoD rules (§2.7), record-level checks:
 - Backups encrypted (age/gpg) when sent offsite.
 - Data export for client always available (their right).
 
+### 4.1 Public lead capture keys (P5-05)
+`POST /public/crm/leads` has no session: it takes an `X-Api-Key` created on CRM ▸ Lead capture keys (`crm.capture_key.create`). The key (`nxl_<8-char prefix>_<43 random base64url chars>`, 256 bits) is shown once; only its SHA-256 hash and prefix are stored, so a lost key is replaced and switched off, never recovered. Requests are rate-limited per IP (10/min) and per key (120/min) through the shared counters; a key can only create leads in its own company, and a lead created by a capture is audited with the key prefix (a duplicate becomes an activity on the existing lead).
+
 ## 5. Application security checklist
 - Zod validation on all inputs; output serialization through schemas.
 - Parameterized SQL only; identifier whitelist for dynamic metadata SQL.

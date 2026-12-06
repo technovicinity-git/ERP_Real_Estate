@@ -305,6 +305,34 @@ describe('forms, views, workflows, automations', () => {
     expect(transitionPermission('booking.approval', 'confirm')).toBe('wf.booking.approval.confirm');
   });
 
+  it('workflows: a pending state is declared, not final, and needs approval steps', () => {
+    const wf = structuredClone(s.bookingWorkflow);
+    const withApproval = wf.transitions.findIndex((t) => t.approval);
+    const pending = (t: object) => ({
+      ...wf,
+      transitions: wf.transitions.map((x, i) => (i === withApproval ? { ...x, ...t } : x)),
+    });
+    expect(WorkflowDefinitionSchema.safeParse(pending({ pendingState: 'pending' })).success).toBe(
+      true,
+    );
+    expect(issues(WorkflowDefinitionSchema, pending({ pendingState: 'limbo' }))).toEqual([
+      `transitions.${withApproval}.pendingState: No state "limbo"`,
+    ]);
+    expect(issues(WorkflowDefinitionSchema, pending({ pendingState: 'rejected' }))).toEqual([
+      `transitions.${withApproval}.pendingState: "rejected" is final: it can't wait for an approval`,
+    ]);
+    const noApproval = wf.transitions.findIndex((t) => !t.approval);
+    const bad = {
+      ...wf,
+      transitions: wf.transitions.map((x, i) =>
+        i === noApproval ? { ...x, pendingState: 'pending' } : x,
+      ),
+    };
+    expect(issues(WorkflowDefinitionSchema, bad)).toEqual([
+      `transitions.${noApproval}.pendingState: A pending state needs approval steps`,
+    ]);
+  });
+
   it('automations: cron, transition name, https webhooks with a secret reference', () => {
     expect(isValidCron('0 9 * * *')).toBe(true);
     expect(isValidCron('*/15 8-18 * * 1-5')).toBe(true);

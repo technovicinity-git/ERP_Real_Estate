@@ -114,6 +114,16 @@ export class RealEstateService {
     this.now = deps.now ?? (() => new Date());
   }
 
+  /** core_admin's public service (parties, cost centres). */
+  get coreAdmin(): CoreAdminPublic {
+    return this.deps.coreAdmin;
+  }
+
+  /** Default hold length in hours (settings). */
+  async defaultHoldHours(tenantId: string) {
+    return (await this.holdSettings(tenantId)).hours;
+  }
+
   async audit(
     repo: RepoContext,
     action: AuditAction,
@@ -137,7 +147,8 @@ export class RealEstateService {
     });
   }
 
-  private stamp(repo: RepoContext) {
+  /** Standard columns of a new row (id, tenant, company, who/when). */
+  stamp(repo: RepoContext) {
     const now = this.now();
     return {
       id: newId(),
@@ -162,7 +173,7 @@ export class RealEstateService {
   }
 
   /** The project if the user's row scope reaches it, else 404. */
-  private async project(repo: RepoContext, projectId: string) {
+  async project(repo: RepoContext, projectId: string) {
     const [p] = await repo.tx
       .select()
       .from(reProjects)
@@ -794,6 +805,8 @@ export class RealEstateService {
           eq(reHolds.status, 'active'),
           lt(reHolds.expiresAt, this.now()),
           isNull(reHolds.deletedAt),
+          // A booking waiting for its discount approval keeps its unit.
+          sql`not exists (select 1 from re_bookings b where b.hold_id = ${reHolds.id} and b.status = 'pending_approval')`,
         ),
       )
       .orderBy(asc(reHolds.expiresAt))
@@ -947,6 +960,8 @@ export class RealEstateService {
         holdId: reHolds.id,
         holdExpiresAt: reHolds.expiresAt,
         holderName: reHolds.customerName,
+        holdKind: reHolds.kind,
+        holdBookingId: reHolds.bookingId,
       })
       .from(reUnits)
       .leftJoin(reFloors, eq(reFloors.id, reUnits.floorId))
@@ -1000,6 +1015,8 @@ export class RealEstateService {
               id: u.holdId,
               expiresAt: u.holdExpiresAt!.toISOString(),
               holderName: options.showNames ? u.holderName : null,
+              draft: u.holdKind === 'draft',
+              bookingId: u.holdBookingId,
             }
           : null,
       })),

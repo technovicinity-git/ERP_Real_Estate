@@ -8,6 +8,7 @@ import { EmptyState } from '../../src/composites/EmptyState.js';
 import { ErrorState } from '../../src/composites/ErrorState.js';
 import { FormField } from '../../src/composites/FormField.js';
 import { InlineAlert } from '../../src/composites/InlineAlert.js';
+import { KanbanBoard } from '../../src/composites/KanbanBoard.js';
 import { MoneyText } from '../../src/composites/MoneyText.js';
 import { OfflineBanner } from '../../src/composites/OfflineBanner.js';
 import { PageHeader } from '../../src/composites/PageHeader.js';
@@ -347,5 +348,61 @@ describe('SaveBar', () => {
     render(<SaveBar {...props} dirty saving onSave={vi.fn()} onDiscard={vi.fn()} />);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Saving…' }).disabled).toBe(true);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Discard' }).disabled).toBe(true);
+  });
+});
+
+describe('KanbanBoard', () => {
+  const lanes = [
+    { value: 'new', label: 'New', color: 'info' },
+    { value: 'won', label: 'Won', color: 'success' },
+  ];
+  const cards = [
+    { id: 'a', lane: 'new', name: 'Nusrat', title: 'Nusrat', meta: '01711-222333' },
+    { id: 'b', lane: 'new', name: 'Tanvir', title: 'Tanvir' },
+  ];
+  const labels = {
+    moveTo: (name: string) => `Move ${name} to`,
+    empty: 'Nothing here',
+    count: (n: number) => String(n),
+  };
+
+  it('shows a lane per value with its count, cards and an empty lane', () => {
+    render(<KanbanBoard lanes={lanes} cards={cards} onMove={() => undefined} labels={labels} />);
+    const lane = screen.getByRole('region', { name: /^New/ });
+    expect(lane.textContent).toContain('Nusrat');
+    expect(lane.textContent).toContain('01711-222333');
+    expect(screen.getByRole('region', { name: /^Won/ }).textContent).toContain('Nothing here');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('moves a card with its "Move to" select (keyboard path)', async () => {
+    const onMove = vi.fn();
+    render(<KanbanBoard lanes={lanes} cards={cards} onMove={onMove} labels={labels} />);
+    await user().selectOptions(screen.getByLabelText('Move Nusrat to'), 'won');
+    expect(onMove).toHaveBeenCalledWith('a', 'won');
+  });
+
+  it('has no move controls when moving is off, and busy cards are disabled', () => {
+    const { rerender } = render(
+      <KanbanBoard
+        lanes={lanes}
+        cards={cards}
+        onMove={() => undefined}
+        labels={labels}
+        canMove={false}
+      />,
+    );
+    expect(screen.queryByLabelText('Move Nusrat to')).toBeNull();
+    rerender(
+      <KanbanBoard
+        lanes={lanes}
+        cards={cards}
+        onMove={() => undefined}
+        labels={labels}
+        busyIds={new Set(['a'])}
+        renderLink={(href, children) => <a href={href}>{children}</a>}
+      />,
+    );
+    expect(screen.getByLabelText<HTMLSelectElement>('Move Nusrat to').disabled).toBe(true);
   });
 });

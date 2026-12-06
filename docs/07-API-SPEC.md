@@ -330,7 +330,9 @@ GET  /accounting/reports/:key              # built P4-07, see §4.z (ledger and 
 POST /public/payments/sslcommerz/ipn       (IPN; validate with SSLCommerz validation API; idempotent)
 GET  /public/payments/sslcommerz/success|fail|cancel  (redirect handlers)
 GET  /public/pay/:token                    customer payment page (no login)
+POST /public/crm/leads                     web lead capture (built P5-05; header X-Api-Key)
 ```
+`POST /public/crm/leads {name, phone, email?, message?, project?, unitType?, source?}` with `X-Api-Key: nxl_…` → 201 `{leadId, duplicate: false}`, or 200 `{leadId, duplicate: true}` when the phone is already a lead (the enquiry is added to it as a `web` activity). Unknown or inactive key → 401; more than 10 requests a minute from one IP or 120 from one key → 429 `RATE_LIMITED`. The key's company and source are used; no session, no CSRF.
 
 ### 4.9 System (internal)
 `/healthz` and `/readyz` are served at the **root** (not under `/api/v1`), never logged in the access log, and don't depend on request headers. Check failure details go to the log, not the response. Checks today: `db`; `valkey` and `license` are added by P1-07 and P3-05.
@@ -454,6 +456,30 @@ Bank accounts and cheque books use the generic entity API (`/e/accounting.bank_a
 | `POST /real-estate/buildings/:id/generate-units {positions, fromLevel, toLevel, unitType, sizeSft?, bedrooms?, facingByPosition?}` → 201 `{created, skipped}` (codes `A-5`, `P-B1`; existing codes skipped) | `re.unit.write` or `re.unit.create` |
 
 Projects, buildings, floors (read-only), units, land parcels, landowner agreements (children `parties`, `allocations`), price lists (children `rates`, `rules`) and holds (read; only `note` editable) use the generic entity API under `/e/real_estate.*`. A unit's `status`, `ownership`, `landowner_agreement_id` and `block_reason` can't be written there (400 `via_service`); its price fields and place are fixed once it is held or later. Saving a signed agreement makes its allocated units `not_for_sale` / `landowner` (422 `unit_not_available` for a held/booked/sold unit, `unit_other_project`); dropping a unit or terminating the agreement puts it back on offer. The scheduled job `real_estate.hold_expiry` (every 5 minutes, Auto) expires overdue holds (`FOR UPDATE SKIP LOCKED`) and frees their units.
+
+### 4.s Bookings and schedules (built P5-07, P5-08)
+| Route | Key |
+|---|---|
+| `GET /real-estate/payment-plans?projectId=` → `{items: [{id, code, name, nameBn, projectId}]}` (active; the project's and company-wide) | `re.booking.create` or `re.booking.read` |
+| `POST /real-estate/bookings {unitId, version?, partyId?, leadId?}` → 201 `{id, resumed: false}` (the unit is held for the draft, `kind = draft`) or 200 `{id, resumed: true}` (the unit's open draft); not available → 409 `UNIT_NOT_AVAILABLE` | `re.booking.create` |
+| `GET /real-estate/bookings/:id` → booking detail: unit, hold, applicants, nominees, frozen price + `priceChanged`/`currentTotal`, discount, `amount` (net), `amountInWords {en, bn}`, `bookingMoney`, `discountApprovalAbove`, plan, `scheduleCustom`, `schedule` (preview while a draft) with due status, `scheduleError`, `issues [{step, path, code, message}]`, `needsApproval`, `approvalRequestId`, `revisions`, `cancelReason` | `re.booking.read` |
+| `PATCH /real-estate/bookings/:id {version, step?, bookingDate?, applicants?, nominees?, discountKind?, discountValue?, discountReason?, planId?, schedule? (custom rows or null), documentsMissing?, note?, acceptPrice?}` → detail (drafts only; 409 `VERSION_CONFLICT`) | `re.booking.create` |
+| `POST /real-estate/bookings/:id/ready {version}` → detail; problems → 400 `VALIDATION_FAILED` with the issues as details (freezes the price) | `re.booking.create` |
+| `POST /e/real_estate.booking/:id/transition {transition: confirm}` → 200 confirmed (number `re.booking`, unit `booked`, schedule saved, revision 1) or 202 `pending` with state `pending_approval` when the discount is above `real_estate.discount_approval_above` (default 100,000) or the schedule was edited and `real_estate.custom_schedule_needs_approval` is on; `cancel` needs a comment (unit back on offer, open dues cancelled) | `wf.booking.confirm` / `wf.booking.cancel`; approvers `re.booking.approve` |
+| `POST /real-estate/bookings/:id/reschedule {reason, rows: [{dueType, label?, dueDate, milestoneKey?, amount}]}` → detail; rows must add up to the booking amount exactly, none below what was paid, paid dues can't be dropped (400 with details); the old schedule is kept as a revision | `re.schedule.reschedule` |
+| `POST /real-estate/projects/:id/milestones/:key/reach {date}` → `{milestoneKey, date, dated}` — dates the waiting milestone dues of the project's bookings (revision `milestone`) | `re.schedule.edit` |
+| `GET /real-estate/applicants/duplicates?phone=&nid=` → `{items: [{id, code, name, phone, nid, matchedOn phone \| nid}]}` | `re.booking.create` |
+| `POST /real-estate/applicants {name, phone, nid?, …profile, duplicateReason?}` → 201 `{id, code, name, phone, nid}` (a customer party `CUS-000001`; a phone/NID match without `duplicateReason` → 409 `DUPLICATE`) | `re.booking.create` + `core.party.create` |
+
+Payment plans (`/e/real_estate.payment_plan`, child `items`; saving checks the plan — percent lines add up to 100) and project milestones (project child `milestones`) use the generic entity API. Generic writes to `real_estate.booking` are refused (the routes above own it). Events: `real_estate.booking.confirmed` (erp-worker marks the lead won) and `real_estate.booking.cancelled`.
+
+### 4.t CRM (built P5-05)
+| Route | Key |
+|---|---|
+| `POST /crm/leads/:id/convert` → `{leadId, partyId, created}` — a customer party from the lead (an existing party with the same phone is linked instead) | `crm.lead.convert` |
+| `POST /crm/capture-keys {label, sourceId?}` → 201 `{id, key, prefix}` — the key is returned once | `crm.capture_key.create` |
+
+Leads, activities, site visits, sources, lost reasons and capture keys (read, label/source/active) use the generic entity API under `/e/crm.*`. A lead whose phone is already another lead's → 409 `DUPLICATE` (rule `duplicate_phone`), any spelling of the number; a `lost` lead needs a lost reason. Views: `lead.list`, `lead.pipeline` (kanban on `status`), `lead.follow_up`.
 
 Budgets and assets use the generic entity API (`/e/accounting.budget` with child `lines`, `/e/accounting.asset`); budget transitions `approve` / `reopen` (`wf.budget.<t>`, hooks also require `acc.budget.approve`). With a block-mode budget, voucher `submit` and `post` answer 422 `BUSINESS_RULE` / `budget_exceeded`. The scheduled job `accounting.depreciation` (daily, Auto by default, Manual in platform settings) posts last month for every company, once.
 

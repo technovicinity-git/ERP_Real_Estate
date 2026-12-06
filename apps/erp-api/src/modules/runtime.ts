@@ -4,6 +4,7 @@
 // whose code loads (licensed, active or read-only) are installed.
 import { AppError } from '@nexus/contracts';
 import type { ModuleSet } from '@nexus/core-metadata';
+import { amountInWords } from '@nexus/core-print';
 import { companies, type Database, withTenant } from '@nexus/db';
 import {
   accountingHooks,
@@ -18,6 +19,14 @@ import {
 } from '@nexus/module-accounting';
 import { coreAdminPublic } from '@nexus/module-core-admin';
 import {
+  crmHooks,
+  crmPublicRoutes,
+  crmRoutes,
+  CrmService,
+  type PublicKit,
+} from '@nexus/module-crm';
+import {
+  BookingService,
   projectAssignmentTargets,
   realEstateHooks,
   realEstateRoutes,
@@ -44,15 +53,21 @@ export interface ModuleRuntimeDeps {
   settings?: (tenantId: string) => Promise<Record<string, unknown>>;
   /** Data-assignment targets the modules provide (real_estate: projects). */
   targets?: AssignmentTargetRegistry;
+  /** Plumbing of the sessionless endpoints under /api/v1/public (crm web capture). */
+  publicKit?: PublicKit;
 }
 
 export interface ModuleRuntimes {
   /** Mount under /api/v1 (`registerRoutes`). */
   router: Router;
+  /** Mount under /api/v1/public, before session auth and CSRF (`publicRoutes`). */
+  publicRouter: Router;
   accounting: AccountingService | null;
   banking: BankingService | null;
   periodEnd: PeriodEndService | null;
   realEstate: RealEstateService | null;
+  bookings: BookingService | null;
+  crm: CrmService | null;
 }
 
 function requireAnyPermission(keys: readonly string[]): RequestHandler {
@@ -90,10 +105,13 @@ export function routeKit(db: Database): RouteKit & RealEstateRouteKit {
 
 export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   const router = Router();
+  const publicRouter = Router();
+  let crm: CrmService | null = null;
   let accounting: AccountingService | null = null;
   let banking: BankingService | null = null;
   let periodEnd: PeriodEndService | null = null;
   let realEstate: RealEstateService | null = null;
+  let bookings: BookingService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -131,11 +149,26 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
       coreAdmin: coreAdminPublic,
       ...(deps.settings ? { settings: deps.settings } : {}),
     });
-    for (const [key, hook] of Object.entries(realEstateHooks(realEstate)))
+    bookings = new BookingService(realEstate, {
+      numbering: deps.numbering,
+      amountInWords,
+      ...(deps.settings ? { settings: deps.settings } : {}),
+    });
+    const bk = bookings;
+    for (const [key, hook] of Object.entries(realEstateHooks(realEstate, bk)))
       deps.entityHooks.register(key, hook);
-    router.use(realEstateRoutes(realEstate, routeKit(deps.db)));
+    deps.workflowHooks.register('real_estate.booking.confirm', (ctx) => bk.onConfirm(ctx));
+    deps.workflowHooks.register('real_estate.booking.cancel', (ctx) => bk.onCancel(ctx));
+    router.use(realEstateRoutes(realEstate, routeKit(deps.db), bk));
     deps.targets?.register(projectAssignmentTargets);
   }
 
-  return { router, accounting, banking, periodEnd, realEstate };
+  if (loaded.has('crm')) {
+    crm = new CrmService({ coreAdmin: coreAdminPublic });
+    for (const [key, hook] of Object.entries(crmHooks(crm))) deps.entityHooks.register(key, hook);
+    router.use(crmRoutes(crm, routeKit(deps.db)));
+    if (deps.publicKit) publicRouter.use(crmPublicRoutes(crm, deps.publicKit));
+  }
+
+  return { router, publicRouter, accounting, banking, periodEnd, realEstate, bookings, crm };
 }

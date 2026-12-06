@@ -67,6 +67,11 @@ export const TransitionSchema = z.object({
   effects: z.array(ActionSchema).max(20).default([]),
   /** Coded business action registered by a module (`real_estate.booking.confirm`). */
   serviceHook: CodeRefSchema.optional(),
+  /**
+   * While the approval is pending the record shows this state (`pending_approval`); approval
+   * applies the transition from it, rejection or cancellation restores the `from` state.
+   */
+  pendingState: LocalKey.optional(),
 });
 
 export const WorkflowDefinitionSchema = z
@@ -108,6 +113,18 @@ export const WorkflowDefinitionSchema = z
           path: ['transitions', i, 'to'],
           message: `No state "${t.to}"`,
         });
+      if (t.pendingState !== undefined) {
+        const p = states.get(t.pendingState);
+        const message = !p
+          ? `No state "${t.pendingState}"`
+          : p.final
+            ? `"${t.pendingState}" is final: it can't wait for an approval`
+            : !t.approval
+              ? 'A pending state needs approval steps'
+              : null;
+        if (message)
+          ctx.addIssue({ code: 'custom', path: ['transitions', i, 'pendingState'], message });
+      }
     });
     // Reachability from the initial state.
     const reached = new Set([wf.initial]);
@@ -115,9 +132,12 @@ export const WorkflowDefinitionSchema = z
     while (grew) {
       grew = false;
       for (const t of wf.transitions) {
-        if (t.from.some((f) => reached.has(f)) && !reached.has(t.to)) {
-          reached.add(t.to);
-          grew = true;
+        if (!t.from.some((f) => reached.has(f))) continue;
+        for (const s of [t.to, t.pendingState]) {
+          if (s !== undefined && !reached.has(s)) {
+            reached.add(s);
+            grew = true;
+          }
         }
       }
     }

@@ -170,6 +170,15 @@ const runtimes = installModuleRuntimes({
   numbering,
   settings: (tenantId) => settingsService.values(tenantId),
   targets: assignmentTargets,
+  publicKit: {
+    inTenant: (fn) => auth.inTenant(fn),
+    hit: async (key, windowSeconds) => (await counters.hit(key, windowSeconds)).count,
+    meta: (req) => ({
+      ip: req.ip ?? 'unknown',
+      userAgent: req.get('user-agent')?.slice(0, 512) ?? null,
+      requestId: req.ctx?.requestId ?? null,
+    }),
+  },
 });
 // Attachments on any metadata record: the entity's own read/update keys and row scope (P2-07).
 const recordAccess = createRecordAccess().setFallback((entity) =>
@@ -204,6 +213,7 @@ const app = createApp({
   logger,
   readiness,
   registerRoutes: (api) => api.use(runtimes.router),
+  publicRoutes: runtimes.publicRouter,
   license,
   auth: {
     service: auth,

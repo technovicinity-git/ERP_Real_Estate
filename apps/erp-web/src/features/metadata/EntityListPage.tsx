@@ -11,6 +11,7 @@ import {
   useMetaEntity,
   useMetaViews,
   useRecordList,
+  useSaveRecord,
   useSaveView,
 } from '@nexus/api-client';
 import type { Filter, SavedView } from '@nexus/contracts';
@@ -30,6 +31,8 @@ import {
   EmptyState,
   InlineAlert,
   Input,
+  KanbanBoard,
+  NativeSelect,
   PageHeader,
   quickFilterToFilter,
   type SortState,
@@ -66,7 +69,14 @@ function useDebounced<T>(value: T, ms = 300): T {
   return debounced;
 }
 
-export function EntityListPage({ entityKey }: { entityKey: string }) {
+export interface EntityListLinks {
+  /** "New" goes here instead of the generic form (e.g. a wizard). */
+  newHref?: string;
+  /** Row links go here instead of the generic record page. */
+  rowHref?: (id: string) => string;
+}
+
+export function EntityListPage({ entityKey, ...links }: { entityKey: string } & EntityListLinks) {
   const { t, locale } = useI18n();
   const meta = useMetaEntity(entityKey);
   const views = useMetaViews(entityKey);
@@ -90,6 +100,7 @@ export function EntityListPage({ entityKey }: { entityKey: string }) {
           saved={views.data.saved}
           t={t}
           locale={locale}
+          links={links}
         />
       ) : null}
     </QueryState>
@@ -105,7 +116,9 @@ function ListBody({
   saved,
   t,
   locale,
+  links,
 }: {
+  links: EntityListLinks;
   entityKey: string;
   entity: EntityDefinition;
   can: { create: boolean; delete: boolean; export: boolean; import: boolean };
@@ -172,7 +185,7 @@ function ListBody({
   const newButton =
     can.create && !readonly ? (
       <Button asChild>
-        <Link href={`${entityHref(entityKey)}/new`}>
+        <Link href={links.newHref ?? `${entityHref(entityKey)}/new`}>
           <PlusIcon size={16} />
           {t('entity.new')}
         </Link>
@@ -213,115 +226,135 @@ function ListBody({
         />
       ) : null}
       {readonly ? <InlineAlert tone="info">{t('entity.readonly')}</InlineAlert> : null}
-      <DataGrid
-        entity={entity}
-        view={baseView}
-        rows={list.data?.data ?? []}
-        total={list.data?.meta.total ?? 0}
-        page={page}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={(s) => {
-          setPageSize(s);
-          setPage(1);
-        }}
-        sort={sort}
-        onSortChange={(s) => {
-          setSort(s);
-          setPage(1);
-        }}
-        quickFilters={quick}
-        onQuickFiltersChange={(v) => {
-          setQuick(v);
-          setPage(1);
-        }}
-        search={searchText}
-        onSearchChange={(v) => {
-          setSearchText(v);
-          setPage(1);
-        }}
-        {...(columns ? { visibleColumns: columns } : {})}
-        onVisibleColumnsChange={setColumns}
-        titles={list.data?.titles ?? {}}
-        loading={list.isPending}
-        error={
-          list.error ? (
-            <InlineAlert tone="danger">
-              {isApiError(list.error) ? list.error.message : t('errors.network')}
-            </InlineAlert>
-          ) : undefined
-        }
-        empty={
-          <EmptyState
-            title={
-              filtered ? t('entity.empty.filtered') : t('entity.empty.title', { entities: title })
-            }
-            {...(filtered ? {} : { description: t('entity.empty.description') })}
-            {...(!filtered && newButton ? { action: newButton } : {})}
-          />
-        }
-        renderRowLink={(row, children) => (
-          <Link
-            href={entityHref(entityKey, String(row['id']))}
-            className="font-medium text-primary underline-offset-4 hover:underline"
-          >
-            {children}
-          </Link>
-        )}
-        bulkActions={
-          can.delete && !readonly
-            ? [
-                {
-                  key: 'delete',
-                  label: t('grid.deleteSelected'),
-                  tone: 'destructive',
-                  run: (ids) => {
-                    const rows = (list.data?.data ?? []).filter((r) => ids.includes(r.id));
-                    void Promise.allSettled(
-                      rows.map((r) => remove.mutateAsync({ id: r.id, version: r.version })),
-                    ).then((results) =>
-                      toast.success(
-                        t('grid.deletedCount', {
-                          count: results.filter((x) => x.status === 'fulfilled').length,
-                        }),
-                      ),
-                    );
-                  },
-                },
-              ]
-            : []
-        }
-        {...(can.export
-          ? {
-              onExport: (format: 'csv' | 'xlsx') => {
-                toast(t('grid.exporting'));
-                void http
-                  .get(`/e/${encodeURIComponent(entityKey)}/export`, {
-                    query: {
-                      format,
-                      filter,
-                      sort:
-                        sort.map((s) => `${s.dir === 'desc' ? '-' : ''}${s.field}`).join(',') ||
-                        undefined,
-                      q: q || undefined,
+      {baseView.type === 'kanban' && baseView.kanbanField ? (
+        <KanbanView
+          entityKey={entityKey}
+          entity={entity}
+          view={baseView}
+          rows={list.data?.data ?? []}
+          titles={list.data?.titles ?? {}}
+          loading={list.isPending}
+          error={list.error}
+          canMove={!readonly}
+          views={viewOptions}
+          currentView={current}
+          onViewChange={switchView}
+          search={searchText}
+          onSearchChange={setSearchText}
+          rowHref={(id) => links.rowHref?.(id) ?? entityHref(entityKey, id)}
+          locale={locale}
+        />
+      ) : (
+        <DataGrid
+          entity={entity}
+          view={baseView}
+          rows={list.data?.data ?? []}
+          total={list.data?.meta.total ?? 0}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(s) => {
+            setPageSize(s);
+            setPage(1);
+          }}
+          sort={sort}
+          onSortChange={(s) => {
+            setSort(s);
+            setPage(1);
+          }}
+          quickFilters={quick}
+          onQuickFiltersChange={(v) => {
+            setQuick(v);
+            setPage(1);
+          }}
+          search={searchText}
+          onSearchChange={(v) => {
+            setSearchText(v);
+            setPage(1);
+          }}
+          {...(columns ? { visibleColumns: columns } : {})}
+          onVisibleColumnsChange={setColumns}
+          titles={list.data?.titles ?? {}}
+          loading={list.isPending}
+          error={
+            list.error ? (
+              <InlineAlert tone="danger">
+                {isApiError(list.error) ? list.error.message : t('errors.network')}
+              </InlineAlert>
+            ) : undefined
+          }
+          empty={
+            <EmptyState
+              title={
+                filtered ? t('entity.empty.filtered') : t('entity.empty.title', { entities: title })
+              }
+              {...(filtered ? {} : { description: t('entity.empty.description') })}
+              {...(!filtered && newButton ? { action: newButton } : {})}
+            />
+          }
+          renderRowLink={(row, children) => (
+            <Link
+              href={links.rowHref?.(String(row['id'])) ?? entityHref(entityKey, String(row['id']))}
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {children}
+            </Link>
+          )}
+          bulkActions={
+            can.delete && !readonly
+              ? [
+                  {
+                    key: 'delete',
+                    label: t('grid.deleteSelected'),
+                    tone: 'destructive',
+                    run: (ids) => {
+                      const rows = (list.data?.data ?? []).filter((r) => ids.includes(r.id));
+                      void Promise.allSettled(
+                        rows.map((r) => remove.mutateAsync({ id: r.id, version: r.version })),
+                      ).then((results) =>
+                        toast.success(
+                          t('grid.deletedCount', {
+                            count: results.filter((x) => x.status === 'fulfilled').length,
+                          }),
+                        ),
+                      );
                     },
-                    responseType: 'blob',
-                  })
-                  .then((blob) =>
-                    saveBlob(blob as Blob, `${entityKey.replace('.', '-')}.${format}`),
-                  );
-              },
-            }
-          : {})}
-        views={viewOptions}
-        currentView={current}
-        onViewChange={switchView}
-        onSaveView={() => setSaveOpen(true)}
-        lookupSearch={search}
-        locale={locale}
-        labels={gridLabels}
-        formLabels={formLabels}
-      />
+                  },
+                ]
+              : []
+          }
+          {...(can.export
+            ? {
+                onExport: (format: 'csv' | 'xlsx') => {
+                  toast(t('grid.exporting'));
+                  void http
+                    .get(`/e/${encodeURIComponent(entityKey)}/export`, {
+                      query: {
+                        format,
+                        filter,
+                        sort:
+                          sort.map((s) => `${s.dir === 'desc' ? '-' : ''}${s.field}`).join(',') ||
+                          undefined,
+                        q: q || undefined,
+                      },
+                      responseType: 'blob',
+                    })
+                    .then((blob) =>
+                      saveBlob(blob as Blob, `${entityKey.replace('.', '-')}.${format}`),
+                    );
+                },
+              }
+            : {})}
+          views={viewOptions}
+          currentView={current}
+          onViewChange={switchView}
+          onSaveView={() => setSaveOpen(true)}
+          lookupSearch={search}
+          locale={locale}
+          labels={gridLabels}
+          formLabels={formLabels}
+        />
+      )}
       <SaveViewDialog
         open={saveOpen}
         onOpenChange={setSaveOpen}
@@ -419,5 +452,150 @@ function SaveViewDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+type Row = Record<string, unknown> & { id: string; version: number };
+
+/**
+ * A metadata view of type `kanban`: lanes are the options of `kanbanField`; a card shows the
+ * view's columns; moving a card saves the field (409/422 → toast, the card stays).
+ */
+function KanbanView({
+  entityKey,
+  entity,
+  view,
+  rows,
+  titles,
+  loading,
+  error,
+  canMove,
+  views,
+  currentView,
+  onViewChange,
+  search,
+  onSearchChange,
+  rowHref,
+  locale,
+}: {
+  entityKey: string;
+  entity: EntityDefinition;
+  view: ViewDefinition;
+  rows: Row[];
+  titles: Record<string, Record<string, string>>;
+  loading: boolean;
+  error: unknown;
+  canMove: boolean;
+  views: { key: string; label: string }[];
+  currentView: string;
+  onViewChange: (key: string) => void;
+  search: string;
+  onSearchChange: (v: string) => void;
+  rowHref: (id: string) => string;
+  locale: ReturnType<typeof useI18n>['locale'];
+}) {
+  const { t } = useI18n();
+  const save = useSaveRecord(entityKey);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const field = entity.fields.find((f) => f.key === view.kanbanField);
+  const lanes = (field?.options ?? []).map((o) => ({
+    value: o.value,
+    label: resolveText(o.label, locale),
+    color: o.color,
+  }));
+  const titleField = entity.titleField;
+  const scalar = (v: unknown) =>
+    typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+  const text = (row: Row, key: string) => {
+    const v = scalar(row[key]);
+    if (!v) return null;
+    const f = entity.fields.find((x) => x.key === key);
+    if (f?.type === 'lookup') return titles[key]?.[v] ?? null;
+    if (f?.options) {
+      const o = f.options.find((x) => x.value === v);
+      return o ? resolveText(o.label, locale) : v;
+    }
+    return v;
+  };
+  const cards = rows.map((row) => {
+    const name = text(row, titleField) ?? row.id;
+    const meta = view.columns
+      .map((c) => c.field)
+      .filter((k) => k !== titleField && k !== view.kanbanField)
+      .map((k) => text(row, k))
+      .filter(Boolean)
+      .join(' · ');
+    return {
+      id: row.id,
+      lane: scalar(row[view.kanbanField!]),
+      name,
+      title: name,
+      meta,
+      href: rowHref(row.id),
+    };
+  });
+  const move = (id: string, lane: string) => {
+    const row = rows.find((r) => r.id === id);
+    if (!row) return;
+    setBusy((b) => new Set(b).add(id));
+    save.mutate(
+      { id, version: row.version, values: { [view.kanbanField!]: lane } },
+      {
+        onError: (e) => toast.error(isApiError(e) ? e.message : t('errors.network')),
+        onSettled: () =>
+          setBusy((b) => {
+            const next = new Set(b);
+            next.delete(id);
+            return next;
+          }),
+      },
+    );
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium">{t('grid.views')}</span>
+          <NativeSelect value={currentView} onChange={(e) => onViewChange(e.target.value)}>
+            {views.map((v) => (
+              <option key={v.key} value={v.key}>
+                {v.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium">{t('grid.search')}</span>
+          <Input type="search" value={search} onChange={(e) => onSearchChange(e.target.value)} />
+        </label>
+      </div>
+      {error ? (
+        <InlineAlert tone="danger">
+          {isApiError(error) ? error.message : t('errors.network')}
+        </InlineAlert>
+      ) : loading ? (
+        <p aria-busy="true" className="text-sm text-muted-foreground">
+          {t('state.loading')}
+        </p>
+      ) : (
+        <KanbanBoard
+          lanes={lanes}
+          cards={cards}
+          onMove={move}
+          busyIds={busy}
+          canMove={canMove}
+          labels={{
+            moveTo: (name) => t('kanban.moveTo', { name }),
+            empty: t('kanban.empty'),
+            count: (count) => t('kanban.count', { count }),
+          }}
+          renderLink={(href, children) => (
+            <Link href={href} className="text-primary underline-offset-4 hover:underline">
+              {children}
+            </Link>
+          )}
+        />
+      )}
+    </div>
   );
 }

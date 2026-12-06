@@ -83,7 +83,7 @@ describe('draft and validation (P3-07)', () => {
         entity: 'hr_payroll.employee',
         field: { key: 'x_col', type: 'text', storage: 'column', label: t('X') },
       },
-      { op: 'hideField', entity: 'crm.lead', field: 'name' },
+      { op: 'hideField', entity: 'crm.no_such_entity', field: 'name' },
       { op: 'nonsense' },
     ];
     const res = await owner.post(`/studio/${instanceId}/validate`, { operations: bad });

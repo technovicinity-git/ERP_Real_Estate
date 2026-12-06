@@ -4,11 +4,13 @@
 // moves are checked against its status machine; erp-api's test/api/real-estate.test.ts covers the
 // database side (row locks, the trigger, the expiry job).
 import type {
+  ApprovalRequestView,
   AvailabilityResponse,
   AvailabilityUnit,
   Facing,
   Hold,
   ProjectPickerItem,
+  UnitPrice,
   UnitStatus,
 } from '@nexus/contracts';
 import {
@@ -19,6 +21,8 @@ import {
   type PriceRule,
 } from '@nexus/module-real-estate';
 import type { Route } from '@playwright/test';
+
+import { MockBookings } from './mock-bookings';
 
 const uuid = (n: number) => `0190f5a2-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 let seq = 0x10000;
@@ -99,6 +103,8 @@ function building(code: string, name: string, floors: number, positions: string[
 }
 
 export class MockRealEstate {
+  /** Bookings, applicants and payment plans (P5-07, P5-08). */
+  readonly bookings: MockBookings;
   /** Set by a test: the next hold loses the race (someone else held the unit first). */
   stealNextHold = false;
   holds: Hold[] = [];
@@ -122,7 +128,14 @@ export class MockRealEstate {
   ];
   private data = new Map<string, AvailabilityResponse>();
 
-  constructor() {
+  constructor(approvals: ApprovalRequestView[] = []) {
+    this.bookings = new MockBookings(approvals, {
+      unit: (id) => this.unit(id),
+      projectOf: (u) =>
+        [...this.data.entries()].find(([, d]) => d.units.includes(u))?.[0] ?? PROJECT_ID,
+      price: (u) => this.unitPrice(u),
+      move: (u, to) => this.move(u, to),
+    });
     this.data.set(
       PROJECT_ID,
       this.project(PROJECT_ID, [
@@ -179,6 +192,8 @@ export class MockRealEstate {
                     id: nextId(),
                     expiresAt: new Date(Date.now() + 22 * 3_600_000).toISOString(),
                     holderName: 'Rahim Uddin',
+                    draft: false,
+                    bookingId: null,
                   }
                 : null,
             blockReason: status === 'blocked' ? 'Site office' : null,
@@ -231,6 +246,25 @@ export class MockRealEstate {
     );
   }
 
+  private unitPrice(u: AvailabilityUnit): UnitPrice {
+    const p = this.price(u);
+    return {
+      unitId: u.id,
+      date: LIST.effectiveFrom,
+      priceList: { id: LIST.id, name: LIST.name, effectiveFrom: LIST.effectiveFrom },
+      rateSource: p.rateSource,
+      ratePerSft: p.ratePerSft,
+      area: p.area,
+      base: p.base,
+      premiums: p.premiums,
+      premiumTotal: p.premiumTotal,
+      parking: p.parking,
+      utility: p.utility,
+      other: p.other,
+      total: p.total,
+    };
+  }
+
   private unit(id: string): AvailabilityUnit | undefined {
     for (const d of this.data.values()) {
       const u = d.units.find((x) => x.id === id);
@@ -251,10 +285,11 @@ export class MockRealEstate {
   }
 
   claims(path: string) {
-    return path.startsWith('/real-estate/');
+    return path.startsWith('/real-estate/') || this.bookings.claims(path);
   }
 
   handle(route: Route, method: string, path: string, body: unknown, query: URLSearchParams) {
+    if (this.bookings.claims(path)) return this.bookings.handle(route, method, path, body, query);
     if (method === 'GET' && path === '/real-estate/projects')
       return json(route, 200, { items: this.projects });
     if (method === 'GET' && path === '/real-estate/availability') {
@@ -266,22 +301,7 @@ export class MockRealEstate {
     if (method === 'GET' && m) {
       const u = this.unit(m[1]!);
       if (!u) return error(route, 404, 'NOT_FOUND', 'Unit not found');
-      const p = this.price(u);
-      return json(route, 200, {
-        unitId: u.id,
-        date: LIST.effectiveFrom,
-        priceList: { id: LIST.id, name: LIST.name, effectiveFrom: LIST.effectiveFrom },
-        rateSource: p.rateSource,
-        ratePerSft: p.ratePerSft,
-        area: p.area,
-        base: p.base,
-        premiums: p.premiums,
-        premiumTotal: p.premiumTotal,
-        parking: p.parking,
-        utility: p.utility,
-        other: p.other,
-        total: p.total,
-      });
+      return json(route, 200, this.unitPrice(u));
     }
     if (method === 'POST' && path === '/real-estate/holds') {
       const b = body as { unitId: string; customerName?: string; hours?: number; version?: number };
@@ -295,6 +315,8 @@ export class MockRealEstate {
           id: nextId(),
           expiresAt: new Date(Date.now() + 48 * 3_600_000).toISOString(),
           holderName: 'Another customer',
+          draft: false,
+          bookingId: null,
         };
       }
       if (u.status !== 'available')
@@ -314,7 +336,13 @@ export class MockRealEstate {
         note: null,
       };
       this.move(u, 'held');
-      u.hold = { id: hold.id, expiresAt: hold.expiresAt, holderName: hold.customerName };
+      u.hold = {
+        id: hold.id,
+        expiresAt: hold.expiresAt,
+        holderName: hold.customerName,
+        draft: false,
+        bookingId: null,
+      };
       this.holds.push(hold);
       return json(route, 201, { hold, unitVersion: u.version });
     }

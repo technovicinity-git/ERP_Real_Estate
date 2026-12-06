@@ -249,3 +249,286 @@ export function settingHours(value: unknown, fallback: number): number {
   const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
   return Number.isFinite(n) && n >= 1 ? Math.trunc(n) : fallback;
 }
+
+// ---------------------------------------------------------------- payment plans (P5-08)
+
+export const PLAN_ITEM_TYPES = [
+  'booking_money',
+  'down_payment',
+  'installment',
+  'milestone',
+  'charge',
+] as const;
+export type PlanItemType = (typeof PLAN_ITEM_TYPES)[number];
+export const PLAN_FREQUENCIES = ['monthly', 'quarterly', 'half_yearly', 'yearly'] as const;
+export type PlanFrequency = (typeof PLAN_FREQUENCIES)[number];
+export const PLAN_ROUNDINGS = [
+  'none',
+  'nearest_1',
+  'nearest_10',
+  'nearest_100',
+  'nearest_1000',
+] as const;
+export type PlanRounding = (typeof PLAN_ROUNDINGS)[number];
+
+export interface PlanItem {
+  itemType: PlanItemType;
+  /** `percent` of the price net of fixed/actual lines, a `fixed` amount, or the `actual` charge. */
+  basis: 'percent' | 'fixed' | 'actual';
+  value: string;
+  count?: number | null;
+  frequency?: PlanFrequency | null;
+  /** Days after the booking date (installments: of the first one). */
+  offsetDays?: number | null;
+  milestoneKey?: string | null;
+  /** `parking`, `utility` or `other`: the price line an `actual` charge takes. */
+  chargeKey?: string | null;
+  label?: string | null;
+}
+
+export interface PlanDef {
+  rounding: PlanRounding;
+  remainderTo: 'first' | 'last';
+  items: readonly PlanItem[];
+}
+
+export interface ScheduleLine {
+  seq: number;
+  dueType: PlanItemType;
+  /** Installment `3` of `36` (1 of 1 for single lines). */
+  partNo: number;
+  partCount: number;
+  label: string | null;
+  /** Null for a milestone until the milestone is reached. */
+  dueDate: string | null;
+  milestoneKey: string | null;
+  chargeKey: string | null;
+  amount: string;
+}
+
+export class PlanError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const MONTHS: Record<PlanFrequency, number> = {
+  monthly: 1,
+  quarterly: 3,
+  half_yearly: 6,
+  yearly: 12,
+};
+
+/** `2026-01-31` + 1 month = `2026-02-28` (the day is clamped to the month's last day). */
+export function addMonths(date: string, months: number): string {
+  const [y, mo, d] = date.split('-').map(Number) as [number, number, number];
+  const idx = y * 12 + (mo - 1) + months;
+  const ny = Math.floor(idx / 12);
+  const nm = idx - ny * 12;
+  const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+  return `${String(ny).padStart(4, '0')}-${String(nm + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+
+export function addDays(date: string, days: number): string {
+  const [y, mo, d] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, mo - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** Rounds half-up to the plan's step (`nearest_100`: 12,345.50 → 12,300). */
+export function roundPlan(v: Decimal, rounding: PlanRounding): Decimal {
+  if (rounding === 'none') return v.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  const step = new Decimal(rounding.slice('nearest_'.length));
+  return v.div(step).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).times(step);
+}
+
+/**
+ * The schedule of a booking from its plan (real-estate §2.6). Fixed and actual lines take their
+ * amounts; percent lines share the rest (`total` − those lines), which must total 100%; each
+ * percent amount is rounded per the plan and the rounding remainder goes to the first or last
+ * percent line, so the lines sum to `total` exactly. Installments split their share over
+ * `count` dues `frequency` apart; milestone lines have no due date until the milestone is
+ * reached.
+ */
+export function generateSchedule(
+  plan: PlanDef,
+  input: { total: string; bookingDate: string; charges?: Partial<Record<string, string>> },
+): ScheduleLine[] {
+  const total = D(input.total);
+  if (total.lte(0)) throw new PlanError('total_positive', 'The price must be more than zero');
+  if (!plan.items.length) throw new PlanError('plan_empty', 'The plan has no lines');
+  const lines: (ScheduleLine & { percent: boolean })[] = [];
+  let seq = 0;
+  const push = (
+    item: PlanItem,
+    amount: Decimal,
+    dueDate: string | null,
+    partNo = 1,
+    partCount = 1,
+    percent = false,
+  ) =>
+    lines.push({
+      seq: ++seq,
+      dueType: item.itemType,
+      partNo,
+      partCount,
+      label: item.label ?? null,
+      dueDate,
+      milestoneKey: item.itemType === 'milestone' ? (item.milestoneKey ?? null) : null,
+      chargeKey: item.itemType === 'charge' ? (item.chargeKey ?? null) : null,
+      amount: m(amount),
+      percent,
+    });
+
+  let fixed = new Decimal(0);
+  let percentSum = new Decimal(0);
+  for (const it of plan.items) {
+    if (it.basis === 'percent') percentSum = percentSum.plus(D(it.value));
+    else if (it.basis === 'fixed') fixed = fixed.plus(D(it.value));
+    else fixed = fixed.plus(D(input.charges?.[it.chargeKey ?? ''] ?? '0'));
+  }
+  const hasPercent = plan.items.some((i) => i.basis === 'percent');
+  if (hasPercent && !percentSum.eq(100))
+    throw new PlanError(
+      'percent_total',
+      `The percent lines add up to ${percentSum.toString()}%, not 100%`,
+    );
+  const base = total.minus(fixed);
+  if (base.lt(0) || (!hasPercent && !base.eq(0)))
+    throw new PlanError('fixed_total', 'The fixed lines don’t match the price');
+
+  for (const it of plan.items) {
+    const due = (offset: number) => addDays(input.bookingDate, offset);
+    const offset = it.offsetDays ?? 0;
+    const amountOf = (v: Decimal) =>
+      it.basis === 'percent'
+        ? roundPlan(base.times(v).div(100), plan.rounding)
+        : it.basis === 'fixed'
+          ? v
+          : D(input.charges?.[it.chargeKey ?? ''] ?? '0');
+    if (it.itemType === 'installment') {
+      const count = Math.max(1, it.count ?? 1);
+      const start = due(offset);
+      const step = MONTHS[it.frequency ?? 'monthly'];
+      const each = D(it.value).div(count);
+      for (let i = 0; i < count; i++) {
+        const amount =
+          it.basis === 'percent'
+            ? roundPlan(base.times(each).div(100), plan.rounding)
+            : roundPlan(each, plan.rounding);
+        push(it, amount, addMonths(start, i * step), i + 1, count, it.basis === 'percent');
+      }
+      if (it.basis !== 'percent') {
+        // Fixed installments: the split's own remainder stays on its last due.
+        const got = lines.slice(-count).reduce((s, l) => s.plus(l.amount), new Decimal(0));
+        const last = lines[lines.length - 1]!;
+        last.amount = m(D(last.amount).plus(D(it.value).minus(got)));
+      }
+      continue;
+    }
+    const amount = amountOf(D(it.value));
+    if (amount.isZero() && it.basis === 'actual') continue; // no such charge on this unit
+    push(
+      it,
+      amount,
+      it.itemType === 'milestone' ? null : due(offset),
+      1,
+      1,
+      it.basis === 'percent',
+    );
+  }
+
+  const sum = lines.reduce((s, l) => s.plus(l.amount), new Decimal(0));
+  const remainder = total.minus(sum);
+  if (!remainder.isZero()) {
+    const pool = lines.filter((l) => l.percent);
+    const target = plan.remainderTo === 'first' ? pool[0] : pool[pool.length - 1];
+    if (!target) throw new PlanError('fixed_total', 'The fixed lines don’t match the price');
+    target.amount = m(D(target.amount).plus(remainder));
+    if (D(target.amount).lt(0))
+      throw new PlanError('rounding', 'The rounding is too coarse for this price');
+  }
+  return lines.map((l): ScheduleLine => ({
+    seq: l.seq,
+    dueType: l.dueType,
+    partNo: l.partNo,
+    partCount: l.partCount,
+    label: l.label,
+    dueDate: l.dueDate,
+    milestoneKey: l.milestoneKey,
+    chargeKey: l.chargeKey,
+    amount: l.amount,
+  }));
+}
+
+/** Display status of a due (derived on read; never stored stale). */
+export type DueStatus = 'paid' | 'waived' | 'awaiting_milestone' | 'overdue' | 'due' | 'upcoming';
+
+export function dueStatus(
+  row: { amount: string; paidAmount: string; waivedAmount: string; dueDate: string | null },
+  today: string,
+): DueStatus {
+  const settled = D(row.paidAmount).plus(row.waivedAmount);
+  if (settled.gte(row.amount))
+    return D(row.waivedAmount).gt(0) && D(row.paidAmount).isZero() ? 'waived' : 'paid';
+  if (row.dueDate === null) return 'awaiting_milestone';
+  if (row.dueDate < today) return 'overdue';
+  if (row.dueDate === today) return 'due';
+  return 'upcoming';
+}
+
+export interface RescheduleRow {
+  dueType: PlanItemType;
+  label?: string | null;
+  dueDate: string | null;
+  milestoneKey?: string | null;
+  amount: string;
+  paidAmount?: string;
+  waivedAmount?: string;
+}
+
+/**
+ * A rescheduled (or hand-edited) schedule: every due is more than zero and not less than what was
+ * paid on it, only milestone dues may lack a date, and the dues add up to `total` exactly.
+ * Returns problems as `{ path, code, message }`.
+ */
+export function checkSchedule(rows: readonly RescheduleRow[], total: string) {
+  const issues: { path: string; code: string; message: string }[] = [];
+  if (!rows.length)
+    issues.push({ path: 'rows', code: 'required', message: 'Add at least one due' });
+  let sum = new Decimal(0);
+  rows.forEach((r, i) => {
+    const a = D(r.amount);
+    sum = sum.plus(a);
+    if (a.lte(0))
+      issues.push({ path: `rows.${i}.amount`, code: 'too_small', message: 'More than zero' });
+    else if (a.lt(D(r.paidAmount).plus(D(r.waivedAmount))))
+      issues.push({
+        path: `rows.${i}.amount`,
+        code: 'below_paid',
+        message: 'Less than what was paid on it',
+      });
+    if (r.dueDate === null && r.dueType !== 'milestone')
+      issues.push({ path: `rows.${i}.dueDate`, code: 'required', message: 'Required' });
+  });
+  if (rows.length && !sum.eq(D(total)))
+    issues.push({
+      path: 'rows',
+      code: 'sum_mismatch',
+      message: `The dues add up to ${m(sum)}, not ${m(D(total))}`,
+    });
+  return issues;
+}
+
+/** Discount amount of a booking: none, a fixed amount, or a percent of the price. */
+export function discountAmount(
+  price: string,
+  kind: 'none' | 'amount' | 'percent',
+  value: string | null,
+): string {
+  if (kind === 'none' || !value) return '0.00';
+  const v = D(value);
+  return m(kind === 'percent' ? D(price).times(v).div(100) : v);
+}

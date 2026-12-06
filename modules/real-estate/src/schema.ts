@@ -7,6 +7,7 @@ import {
   boolean,
   date,
   integer,
+  jsonb,
   numeric,
   pgTable,
   smallint,
@@ -165,13 +166,149 @@ export const reHolds = pgTable('re_holds', {
   releasedBy: uuid('released_by'),
   releaseReason: text('release_reason'),
   note: text('note'),
+  /** `customer` (Hold dialog) or `draft` (a booking being filled in). */
+  kind: text('kind').notNull().default('customer'),
+  bookingId: uuid('booking_id'),
+});
+
+export const rePaymentPlans = pgTable('re_payment_plans', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id'),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  nameBn: text('name_bn'),
+  rounding: text('rounding').notNull().default('nearest_100'),
+  remainderTo: text('remainder_to').notNull().default('last'),
+  active: boolean('active').notNull().default(true),
+  description: text('description'),
+});
+
+export const rePaymentPlanItems = pgTable('re_payment_plan_items', {
+  ...standardColumns({ companyScoped: true }),
+  planId: uuid('plan_id').notNull(),
+  seq: integer('seq').notNull().default(0),
+  itemType: text('item_type').notNull(),
+  basis: text('basis').notNull().default('percent'),
+  value: qty('value').notNull().default('0'),
+  count: integer('count'),
+  frequency: text('frequency'),
+  offsetDays: integer('offset_days').notNull().default(0),
+  milestoneKey: text('milestone_key'),
+  chargeKey: text('charge_key'),
+  label: text('label'),
+});
+
+export const reProjectMilestones = pgTable('re_project_milestones', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  key: text('key').notNull(),
+  name: text('name').notNull(),
+  nameBn: text('name_bn'),
+  expectedOn: date('expected_on'),
+  reachedOn: date('reached_on'),
+});
+
+export const reBookings = pgTable('re_bookings', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no'),
+  projectId: uuid('project_id').notNull(),
+  unitId: uuid('unit_id').notNull(),
+  bookingDate: date('booking_date').notNull(),
+  status: text('status').notNull().default('draft'),
+  partyId: uuid('party_id'),
+  leadId: uuid('lead_id'),
+  holdId: uuid('hold_id'),
+  salespersonId: uuid('salesperson_id'),
+  priceListId: uuid('price_list_id'),
+  priceSnapshot: jsonb('price_snapshot'),
+  unitPrice: money('unit_price').notNull().default('0'),
+  discountKind: text('discount_kind').notNull().default('none'),
+  discountValue: qty('discount_value'),
+  discountAmount: money('discount_amount').notNull().default('0'),
+  discountReason: text('discount_reason'),
+  amount: money('amount').notNull().default('0'),
+  bookingMoney: money('booking_money').notNull().default('0'),
+  planId: uuid('plan_id'),
+  scheduleCustom: boolean('schedule_custom').notNull().default(false),
+  scheduleDraft: jsonb('schedule_draft'),
+  documentsMissing: boolean('documents_missing').notNull().default(false),
+  step: smallint('step').notNull().default(1),
+  ready: boolean('ready').notNull().default(false),
+  note: text('note'),
+  confirmedAt: tz('confirmed_at'),
+  confirmedBy: uuid('confirmed_by'),
+  cancelledAt: tz('cancelled_at'),
+  cancelReason: text('cancel_reason'),
+});
+
+export const reBookingApplicants = pgTable('re_booking_applicants', {
+  ...standardColumns({ companyScoped: true }),
+  bookingId: uuid('booking_id').notNull(),
+  partyId: uuid('party_id').notNull(),
+  role: text('role').notNull().default('co_applicant'),
+  seq: integer('seq').notNull().default(0),
+});
+
+export const reBookingNominees = pgTable('re_booking_nominees', {
+  ...standardColumns({ companyScoped: true }),
+  bookingId: uuid('booking_id').notNull(),
+  name: text('name').notNull(),
+  relation: text('relation').notNull(),
+  sharePercent: numeric('share_percent', { precision: 5, scale: 2 }).notNull().default('100'),
+  phone: text('phone'),
+  nid: text('nid'),
+});
+
+export const reApplicantProfiles = pgTable('re_applicant_profiles', {
+  ...standardColumns({ companyScoped: true }),
+  partyId: uuid('party_id').notNull(),
+  fatherName: text('father_name'),
+  motherName: text('mother_name'),
+  spouseName: text('spouse_name'),
+  dateOfBirth: date('date_of_birth'),
+  profession: text('profession'),
+  passportNo: text('passport_no'),
+  presentAddress: text('present_address'),
+  permanentAddress: text('permanent_address'),
+  nrb: boolean('nrb').notNull().default(false),
+});
+
+export const reSchedules = pgTable('re_schedules', {
+  ...standardColumns({ companyScoped: true }),
+  bookingId: uuid('booking_id').notNull(),
+  saleId: uuid('sale_id'),
+  projectId: uuid('project_id').notNull(),
+  seq: integer('seq').notNull(),
+  dueType: text('due_type').notNull(),
+  partNo: integer('part_no').notNull().default(1),
+  partCount: integer('part_count').notNull().default(1),
+  label: text('label'),
+  dueDate: date('due_date'),
+  milestoneKey: text('milestone_key'),
+  chargeKey: text('charge_key'),
+  amount: money('amount').notNull(),
+  paidAmount: money('paid_amount').notNull().default('0'),
+  waivedAmount: money('waived_amount').notNull().default('0'),
+  status: text('status').notNull().default('open'),
+});
+
+export const reScheduleRevisions = pgTable('re_schedule_revisions', {
+  ...standardColumns({ companyScoped: true }),
+  bookingId: uuid('booking_id').notNull(),
+  revision: integer('revision').notNull(),
+  kind: text('kind').notNull(),
+  reason: text('reason'),
+  total: money('total').notNull(),
+  rows: jsonb('rows').notNull(),
 });
 
 /** core_admin's shared master (read here; written only through core_admin's public helper). */
 export const coreParties = pgTable('parties', {
   id: uuid('id').primaryKey(),
   tenantId: uuid('tenant_id').notNull(),
+  code: text('code').notNull(),
   name: text('name').notNull(),
   phone: text('phone'),
+  nid: text('nid'),
   deletedAt: tz('deleted_at'),
 });

@@ -18,7 +18,7 @@ import {
   manifest as coreAdmin,
   migrationsFolder as coreAdminMigrations,
 } from '@nexus/module-core-admin';
-import { manifest as crm } from '@nexus/module-crm';
+import { manifest as crm, migrationsFolder as crmMigrations } from '@nexus/module-crm';
 import { manifest as groupHousing } from '@nexus/module-group-housing';
 import {
   manifest as hrPayroll,
@@ -42,7 +42,7 @@ export const SHIPPED_MODULES: readonly ShippedModule[] = [
   { manifest: accounting, migrationsFolder: accountingMigrations },
   { manifest: realEstate, migrationsFolder: realEstateMigrations },
   { manifest: groupHousing },
-  { manifest: crm },
+  { manifest: crm, migrationsFolder: crmMigrations },
   { manifest: hrPayroll, migrationsFolder: hrPayrollMigrations },
 ];
 

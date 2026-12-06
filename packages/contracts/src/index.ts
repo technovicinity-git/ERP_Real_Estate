@@ -3,6 +3,7 @@ export * from './accounting.js';
 export * from './accounting-reports.js';
 export * from './admin.js';
 export * from './auth.js';
+export * from './crm.js';
 export * from './dashboards.js';
 export * from './dates.js';
 export * from './entities.js';

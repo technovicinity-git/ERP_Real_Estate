@@ -82,6 +82,11 @@ export interface AppDeps {
   readiness: Readiness;
   /** Mounts routes under /api/v1 — the hook module manifests use (02 §2 `routes`). */
   registerRoutes?: (router: Router) => void;
+  /**
+   * Sessionless endpoints under /api/v1/public (crm web lead capture): mounted before session
+   * auth and CSRF; each authenticates itself (API key) and rate-limits.
+   */
+  publicRoutes?: Router;
   /** Sessions, CSRF and /auth routes (P1-02). Without it, /api/v1 is unauthenticated (tests). */
   auth?: {
     service: AuthService;
@@ -168,6 +173,7 @@ export function createApp(deps: AppDeps): Express {
     api.use(moduleRouteGuard(deps.modules));
   }
   deps.registerRoutes?.(api);
+  if (deps.publicRoutes) app.use(`${API_PREFIX}/public`, deps.publicRoutes);
   app.use(API_PREFIX, api);
 
   app.use(notFound());

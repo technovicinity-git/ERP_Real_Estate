@@ -4,24 +4,37 @@
 // hands in its plumbing (`RouteKit`) so the module never imports the app.
 import {
   AppError,
+  ApplicantDuplicatesQuerySchema,
+  ApplicantMatchesResponseSchema,
   ApplyPriceListResponseSchema,
   AvailabilityQuerySchema,
   AvailabilityResponseSchema,
   BlockUnitRequestSchema,
+  BookingDetailSchema,
+  BookingVersionRequestSchema,
+  CreateApplicantRequestSchema,
+  CreateApplicantResponseSchema,
+  CreateBookingRequestSchema,
   CreateHoldRequestSchema,
   HoldSchema,
+  PaymentPlanOptionsResponseSchema,
   ProjectPickerResponseSchema,
+  ReachMilestoneRequestSchema,
+  ReachMilestoneResponseSchema,
   ReleaseHoldRequestSchema,
+  RescheduleRequestSchema,
   UnblockUnitRequestSchema,
   UNIT_TYPES,
   UnitPriceQuerySchema,
   UnitPriceSchema,
   UnitStatusChangeResponseSchema,
+  UpdateBookingRequestSchema,
 } from '@nexus/contracts';
 import type { RepoContext } from '@nexus/db';
 import { type Request, type RequestHandler, type Response, Router } from 'express';
 import { z } from 'zod';
 
+import type { BookingService } from './booking-service.js';
 import type { RealEstateService } from './service.js';
 
 /** erp-api's plumbing (structural; the same shape the accounting module uses). */
@@ -87,8 +100,19 @@ function parseQuery<T extends z.ZodType>(schema: T, req: Request): z.infer<T> {
   return out.data;
 }
 
-export function realEstateRoutes(service: RealEstateService, kit: RouteKit): Router {
+const PlansQuery = z.object({ projectId: z.uuid().optional() });
+const MilestoneParams = z.object({
+  id: z.uuid(),
+  key: z.string().regex(/^[a-z][a-z0-9_]{0,59}$/),
+});
+
+export function realEstateRoutes(
+  service: RealEstateService,
+  kit: RouteKit,
+  bookings?: BookingService,
+): Router {
   const r = Router();
+  if (bookings) bookingRoutes(r, bookings, kit);
 
   r.get(
     '/real-estate/projects',
@@ -205,4 +229,124 @@ export function realEstateRoutes(service: RealEstateService, kit: RouteKit): Rou
   );
 
   return r;
+}
+
+/** Bookings, applicants, payment plans and schedules (P5-07, P5-08). */
+function bookingRoutes(r: Router, bookings: BookingService, kit: RouteKit) {
+  r.get(
+    '/real-estate/payment-plans',
+    kit.requireAnyPermission(['re.booking.create', 're.booking.read']),
+    async (req, res) => {
+      const { projectId } = parseQuery(PlansQuery, req);
+      const out = await kit.transaction(req, null, (repo) =>
+        bookings.plans(repo, projectId ?? null),
+      );
+      res.json(PaymentPlanOptionsResponseSchema.parse(out));
+    },
+  );
+
+  r.post(
+    '/real-estate/bookings',
+    kit.requirePermission('re.booking.create'),
+    kit.validated({ body: CreateBookingRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, 're.booking.create', (repo) =>
+        bookings.createDraft(repo, body),
+      );
+      res.status(out.resumed ? 200 : 201).json(out);
+    }),
+  );
+
+  r.get(
+    '/real-estate/bookings/:id',
+    kit.requirePermission('re.booking.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 're.booking.read', (repo) =>
+        bookings.detail(repo, params.id),
+      );
+      res.json(BookingDetailSchema.parse(out));
+    }),
+  );
+
+  r.patch(
+    '/real-estate/bookings/:id',
+    kit.requirePermission('re.booking.create'),
+    kit.validated(
+      { params: Id, body: UpdateBookingRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.booking.create', (repo) =>
+          bookings.update(repo, params.id, body),
+        );
+        res.json(BookingDetailSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/real-estate/bookings/:id/ready',
+    kit.requirePermission('re.booking.create'),
+    kit.validated(
+      { params: Id, body: BookingVersionRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.booking.create', (repo) =>
+          bookings.markReady(repo, params.id, body.version),
+        );
+        res.json(BookingDetailSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/real-estate/bookings/:id/reschedule',
+    kit.requirePermission('re.schedule.reschedule'),
+    kit.validated(
+      { params: Id, body: RescheduleRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.schedule.reschedule', (repo) =>
+          bookings.reschedule(repo, params.id, body),
+        );
+        res.json(BookingDetailSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/real-estate/projects/:id/milestones/:key/reach',
+    kit.requirePermission('re.schedule.edit'),
+    kit.validated(
+      { params: MilestoneParams, body: ReachMilestoneRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.schedule.edit', (repo) =>
+          bookings.reachMilestone(repo, params.id, params.key, body.date),
+        );
+        res.json(ReachMilestoneResponseSchema.parse(out));
+      },
+    ),
+  );
+
+  r.get(
+    '/real-estate/applicants/duplicates',
+    kit.requirePermission('re.booking.create'),
+    async (req, res) => {
+      const q = parseQuery(ApplicantDuplicatesQuerySchema, req);
+      const out = await kit.transaction(req, null, (repo) =>
+        bookings.duplicates(repo, {
+          ...(q.phone ? { phone: q.phone } : {}),
+          ...(q.nid ? { nid: q.nid } : {}),
+        }),
+      );
+      res.json(ApplicantMatchesResponseSchema.parse(out));
+    },
+  );
+
+  r.post(
+    '/real-estate/applicants',
+    kit.requirePermission('re.booking.create'),
+    kit.requirePermission('core.party.create'),
+    kit.validated({ body: CreateApplicantRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, 'core.party.create', (repo) =>
+        bookings.createApplicant(repo, body),
+      );
+      res.status(201).json(CreateApplicantResponseSchema.parse(out));
+    }),
+  );
 }

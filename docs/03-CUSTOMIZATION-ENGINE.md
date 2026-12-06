@@ -250,6 +250,7 @@ type WorkflowDefinition = {
     // permission is implicit: `wf.<workflow key>.<transition key>` (09 §2.1)
     condition?: Expr;
     requireComment?: boolean;
+    pendingState?: string;          // shown while the approval waits (P5-07): declared, not final; needs approval steps
     approval?: {
       steps: {
         name: I18nText;
@@ -272,6 +273,8 @@ type WorkflowDefinition = {
   - **Approvals**: the steps whose `condition` holds are fixed at submission (so a later edit can't skip the director). `any` = one approver; `all` = every approver entry (a permission entry is satisfied by any holder). Approvers: `permission` (holders within scope, with their amount limits — "approve up to 500,000"), `user`, `field` (the user in a record field), `manager_of` (needs the HR reporting line; no match until then). The requester never approves their own request (403); one decision per user per step; reject needs a reason. The last approval applies the transition as requested (the record must still be in `fromState`, else 409); a rejection ends the request, the record stays. The requester can withdraw (`/approvals/:id/cancel`).
   - **SLA**: each step's deadline (`slaHours`) is stored; the worker job `workflow.escalate` (every 15 min, Auto/Manual in platform settings) adds the step's `escalateTo` as an approver of overdue steps and logs it. Approval levels named by permission in Studio become grantable keys (`metadataPermissions`).
   - **Inbox** `GET /approvals?status=pending|mine|decided` (pending: only what the user can decide now, deadline first, `overdue` flagged by the server), `POST /approvals/:id/approve|reject {comment}`; `GET /e/:entity/:id/workflow` → state, the transitions the user may take, the pending request with its steps and decisions, history. UI: the workflow bar on the record page and the `/approvals` page (menu `home.approvals`).
+
+**Pending state (P5-07).** A transition with approval steps may name a `pendingState` (e.g. booking `confirm` → `pending_approval`). When the request is created the record moves to that state, so lists and the grid show it is waiting; approval applies the transition when the record is in `from` **or** the pending state; rejection or cancellation puts the record back to the `from` state it left. The schema checks the state is declared, not final, and that the transition has approval steps; the reachability check counts it as reachable.
 
 ## 9. Automations
 ```ts

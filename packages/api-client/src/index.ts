@@ -23,6 +23,7 @@ export {
   useSwitchDefaultCompany,
   useVerifyMfa,
 } from './hooks/auth/index.js';
+export * from './hooks/crm/index.js';
 export { type CreateRecordOptions, useCreateRecord } from './hooks/entity/useCreateRecord.js';
 export { useEntityList } from './hooks/entity/useEntityList.js';
 export { useEntityRecord } from './hooks/entity/useEntityRecord.js';

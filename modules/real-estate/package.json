@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@nexus/contracts": "workspace:*",
+    "@nexus/core-events": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
     "@nexus/db": "workspace:*",
     "@nexus/module-core-admin": "workspace:*",

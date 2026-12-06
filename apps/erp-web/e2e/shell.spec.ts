@@ -162,7 +162,8 @@ test.describe('navigation drawer (< 1024px)', () => {
 
     await menuButton.click();
     await drawer.getByRole('link', { name: 'Bookings' }).click();
-    await expect(heading(page)).toHaveText('Page not found');
+    // The bookings page exists (P5-07); this user lacks re.booking.read.
+    await expect(heading(page)).toHaveText('You don’t have access to this');
     await expect(drawer).toBeHidden();
   });
 });

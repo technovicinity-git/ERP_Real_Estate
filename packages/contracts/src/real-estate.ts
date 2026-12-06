@@ -105,6 +105,10 @@ export const AvailabilityHoldSchema = z.object({
   expiresAt: z.string(),
   /** Customer name; null without `re.sale.read` (privacy, wireframe §3). */
   holderName: z.string().nullable(),
+  /** Held by a booking being filled in (wizard draft): "Held (draft)". */
+  draft: z.boolean(),
+  /** The booking of a draft hold (resume link). */
+  bookingId: z.uuid().nullable(),
 });
 
 export const AvailabilityUnitSchema = z.object({
@@ -217,4 +221,273 @@ export const UnitStatusChangeResponseSchema = z.object({
   unitId: z.uuid(),
   status: z.enum(UNIT_STATUSES),
   version: z.number().int(),
+});
+
+// ---------------------------------------------------------------- payment plans & schedules (P5-08)
+
+export const DUE_TYPES = [
+  'booking_money',
+  'down_payment',
+  'installment',
+  'milestone',
+  'charge',
+] as const;
+export type DueType = (typeof DUE_TYPES)[number];
+export const DUE_STATUSES = [
+  'paid',
+  'waived',
+  'awaiting_milestone',
+  'overdue',
+  'due',
+  'upcoming',
+] as const;
+export type DueStatus = (typeof DUE_STATUSES)[number];
+
+export const ScheduleLineSchema = z.object({
+  /** Null in a preview (not saved yet). */
+  id: z.uuid().nullable(),
+  seq: z.number().int(),
+  dueType: z.enum(DUE_TYPES),
+  partNo: z.number().int(),
+  partCount: z.number().int(),
+  label: z.string().nullable(),
+  dueDate: BusinessDate.nullable(),
+  milestoneKey: z.string().nullable(),
+  chargeKey: z.string().nullable(),
+  amount: Money,
+  paidAmount: Money,
+  waivedAmount: Money,
+  status: z.enum(DUE_STATUSES),
+});
+export type ScheduleLine = z.infer<typeof ScheduleLineSchema>;
+
+/** A due as the user edits it (custom schedule in the wizard, reschedule dialog). */
+export const ScheduleRowInputSchema = z.object({
+  dueType: z.enum(DUE_TYPES),
+  label: z.string().trim().max(120).nullish(),
+  dueDate: BusinessDate.nullable(),
+  milestoneKey: z.string().trim().max(60).nullish(),
+  amount: MoneyString,
+});
+export type ScheduleRowInput = z.input<typeof ScheduleRowInputSchema>;
+
+export const PaymentPlanOptionSchema = z.object({
+  id: z.uuid(),
+  code: z.string(),
+  name: z.string(),
+  nameBn: z.string().nullable(),
+  projectId: z.uuid().nullable(),
+});
+export const PaymentPlanOptionsResponseSchema = z.object({
+  items: z.array(PaymentPlanOptionSchema),
+});
+export type PaymentPlanOption = z.infer<typeof PaymentPlanOptionSchema>;
+
+export const ScheduleRevisionSchema = z.object({
+  revision: z.number().int(),
+  kind: z.enum(['generated', 'rescheduled', 'milestone']),
+  reason: z.string().nullable(),
+  total: Money,
+  at: z.string(),
+  byName: z.string().nullable(),
+  rows: z.number().int(),
+});
+export type ScheduleRevision = z.infer<typeof ScheduleRevisionSchema>;
+
+export const RescheduleRequestSchema = z.object({
+  reason: z.string().trim().min(1, 'Say why').max(500),
+  rows: z.array(ScheduleRowInputSchema).min(1).max(400),
+});
+export type RescheduleRequest = z.input<typeof RescheduleRequestSchema>;
+
+export const ReachMilestoneRequestSchema = z.object({ date: BusinessDate });
+export const ReachMilestoneResponseSchema = z.object({
+  milestoneKey: z.string(),
+  date: BusinessDate,
+  /** Dues that got their due date. */
+  dated: z.number().int(),
+});
+
+// ---------------------------------------------------------------- bookings (P5-07)
+
+export const BOOKING_STATUSES = [
+  'draft',
+  'pending_approval',
+  'confirmed',
+  'converted',
+  'cancelled',
+] as const;
+export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+export const DISCOUNT_KINDS = ['none', 'amount', 'percent'] as const;
+export const APPLICANT_ROLES = ['primary', 'co_applicant'] as const;
+
+export const BookingApplicantSchema = z.object({
+  partyId: z.uuid(),
+  role: z.enum(APPLICANT_ROLES),
+  code: z.string(),
+  name: z.string(),
+  phone: z.string().nullable(),
+  nid: z.string().nullable(),
+});
+export type BookingApplicant = z.infer<typeof BookingApplicantSchema>;
+
+export const NomineeSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  relation: z.string().trim().min(1).max(60),
+  sharePercent: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/, 'A percent like 50 or 33.33'),
+  phone: z.string().trim().max(20).nullish(),
+  nid: z.string().trim().max(20).nullish(),
+});
+export type Nominee = z.input<typeof NomineeSchema>;
+
+/** A problem that keeps a draft from being confirmed (`path` = the wizard field). */
+export const BookingIssueSchema = z.object({
+  step: z.number().int().min(1).max(6),
+  path: z.string(),
+  code: z.string(),
+  message: z.string(),
+});
+export type BookingIssue = z.infer<typeof BookingIssueSchema>;
+
+export const BookingDetailSchema = z.object({
+  id: z.uuid(),
+  docNo: z.string().nullable(),
+  status: z.enum(BOOKING_STATUSES),
+  version: z.number().int(),
+  step: z.number().int(),
+  ready: z.boolean(),
+  bookingDate: BusinessDate,
+  project: z.object({ id: z.uuid(), code: z.string(), name: z.string() }),
+  unit: z.object({
+    id: z.uuid(),
+    code: z.string(),
+    status: z.enum(UNIT_STATUSES),
+    unitType: z.enum(UNIT_TYPES),
+    sizeSft: z.string().nullable(),
+    floorLabel: z.string().nullable(),
+    facing: z.string().nullable(),
+  }),
+  hold: z.object({ id: z.uuid(), expiresAt: z.string(), status: z.enum(HOLD_STATUSES) }).nullable(),
+  leadId: z.uuid().nullable(),
+  applicants: z.array(BookingApplicantSchema),
+  nominees: z.array(NomineeSchema),
+  /** The price the booking uses (frozen when it was made ready), with its breakdown. */
+  price: UnitPriceSchema,
+  /** Today's price differs from the frozen one (review banner: accept the new price). */
+  priceChanged: z.boolean(),
+  currentTotal: Money,
+  discountKind: z.enum(DISCOUNT_KINDS),
+  discountValue: z.string().nullable(),
+  discountAmount: Money,
+  discountReason: z.string().nullable(),
+  /** Price after discount: what the schedule adds up to. */
+  amount: Money,
+  amountInWords: z.object({ en: z.string(), bn: z.string() }),
+  bookingMoney: Money,
+  /** Discount above this needs approval (`real_estate.discount_approval_above`). */
+  discountApprovalAbove: Money,
+  planId: z.uuid().nullable(),
+  scheduleCustom: z.boolean(),
+  schedule: z.array(ScheduleLineSchema),
+  /** A plan or custom schedule that doesn't work (percent total, sum) — shown on step 4. */
+  scheduleError: z.string().nullable(),
+  documentsMissing: z.boolean(),
+  note: z.string().nullable(),
+  issues: z.array(BookingIssueSchema),
+  /** Confirming will ask for approval (discount above the limit or an edited schedule). */
+  needsApproval: z.boolean(),
+  /** Open approval request while pending. */
+  approvalRequestId: z.uuid().nullable(),
+  revisions: z.array(ScheduleRevisionSchema),
+  cancelReason: z.string().nullable(),
+});
+export type BookingDetail = z.infer<typeof BookingDetailSchema>;
+
+export const CreateBookingRequestSchema = z.object({
+  unitId: z.uuid(),
+  /** The unit version the user saw (stale → 409). */
+  version: z.number().int().optional(),
+  partyId: z.uuid().nullish(),
+  leadId: z.uuid().nullish(),
+});
+export type CreateBookingRequest = z.input<typeof CreateBookingRequestSchema>;
+
+export const UpdateBookingRequestSchema = z.object({
+  version: z.number().int(),
+  step: z.number().int().min(1).max(6).optional(),
+  bookingDate: BusinessDate.optional(),
+  applicants: z
+    .array(z.object({ partyId: z.uuid(), role: z.enum(APPLICANT_ROLES) }))
+    .max(6)
+    .optional(),
+  nominees: z.array(NomineeSchema).max(6).optional(),
+  discountKind: z.enum(DISCOUNT_KINDS).optional(),
+  discountValue: z
+    .string()
+    .regex(/^\d{1,14}(\.\d{1,4})?$/, 'Enter an amount like 50000')
+    .nullish(),
+  discountReason: z.string().trim().max(500).nullish(),
+  planId: z.uuid().nullish(),
+  /** A hand-edited schedule (needs approval), or null to go back to the plan's. */
+  schedule: z.array(ScheduleRowInputSchema).max(400).nullish(),
+  documentsMissing: z.boolean().optional(),
+  note: z.string().trim().max(2000).nullish(),
+  /** Take today's price (after the review banner). */
+  acceptPrice: z.literal(true).optional(),
+});
+export type UpdateBookingRequest = z.input<typeof UpdateBookingRequestSchema>;
+
+export const BookingVersionRequestSchema = z.object({ version: z.number().int() });
+
+// ---------------------------------------------------------------- applicants (P5-07)
+
+export const ApplicantMatchSchema = z.object({
+  id: z.uuid(),
+  code: z.string(),
+  name: z.string(),
+  phone: z.string().nullable(),
+  nid: z.string().nullable(),
+  matchedOn: z.enum(['phone', 'nid']),
+});
+export const ApplicantMatchesResponseSchema = z.object({ items: z.array(ApplicantMatchSchema) });
+export type ApplicantMatch = z.infer<typeof ApplicantMatchSchema>;
+export const ApplicantDuplicatesQuerySchema = z.object({
+  phone: z.string().max(20).optional(),
+  nid: z.string().max(20).optional(),
+});
+
+const BdPhone = z
+  .string()
+  .trim()
+  .regex(/^\+?[0-9 -]{6,20}$/, 'Enter a phone number like 01711-000000');
+const Nid = z
+  .string()
+  .trim()
+  .regex(/^[0-9]{10}$|^[0-9]{13}$|^[0-9]{17}$/, 'An NID has 10, 13 or 17 digits');
+
+export const CreateApplicantRequestSchema = z.object({
+  name: z.string().trim().min(1, 'Required').max(160),
+  nameBn: z.string().trim().max(160).nullish(),
+  phone: BdPhone,
+  email: z.email().nullish().or(z.literal('')),
+  nid: Nid.nullish().or(z.literal('')),
+  fatherName: z.string().trim().max(160).nullish(),
+  motherName: z.string().trim().max(160).nullish(),
+  spouseName: z.string().trim().max(160).nullish(),
+  dateOfBirth: BusinessDate.nullish(),
+  profession: z.string().trim().max(120).nullish(),
+  passportNo: z.string().trim().max(20).nullish(),
+  presentAddress: z.string().trim().max(500).nullish(),
+  permanentAddress: z.string().trim().max(500).nullish(),
+  nrb: z.boolean().optional(),
+  /** Create anyway although the phone or NID matches someone (audited). */
+  duplicateReason: z.string().trim().max(500).nullish(),
+});
+export type CreateApplicantRequest = z.input<typeof CreateApplicantRequestSchema>;
+export const CreateApplicantResponseSchema = z.object({
+  id: z.uuid(),
+  code: z.string(),
+  name: z.string(),
+  phone: z.string().nullable(),
+  nid: z.string().nullable(),
 });

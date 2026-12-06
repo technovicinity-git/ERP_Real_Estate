@@ -11,11 +11,14 @@
 //   - real_estate.landowner_agreement: shares add up to 100; its allocated units become
 //     landowner units, not for sale (and go back on offer when dropped or terminated);
 //   - real_estate.price_list: rate rows and rules point at this project's buildings;
-//   - real_estate.hold: holds are made and ended only through the hold actions.
+//   - real_estate.hold: holds are made and ended only through the hold actions;
+//   - real_estate.booking: written only by the booking wizard's endpoints and its workflow;
+//   - real_estate.payment_plan: its lines must make a schedule (percent lines total 100%).
 import { AppError, Decimal } from '@nexus/contracts';
 import type { RepoContext } from '@nexus/db';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
+import type { BookingService } from './booking-service.js';
 import {
   reBuildings,
   reFloors,
@@ -51,6 +54,8 @@ export const HOOK_KEYS = {
   landownerAgreement: 'real_estate.landowner_agreement',
   priceList: 'real_estate.price_list',
   hold: 'real_estate.hold',
+  booking: 'real_estate.booking',
+  paymentPlan: 'real_estate.payment_plan',
 } as const;
 
 const fieldError = (path: string, code: string, message: string) =>
@@ -84,7 +89,10 @@ const PRICE_FIELDS = [
   'unit_type',
 ] as const;
 
-export function realEstateHooks(service: RealEstateService): Record<string, EntityHookSet> {
+export function realEstateHooks(
+  service: RealEstateService,
+  bookings?: BookingService,
+): Record<string, EntityHookSet> {
   const project: EntityHookSet = {
     async afterCreate(ctx) {
       await service.ensureProjectCostCenter(ctx.repo, idOf(ctx));
@@ -345,6 +353,26 @@ export function realEstateHooks(service: RealEstateService): Record<string, Enti
     },
   };
 
+  const viaWizard = () =>
+    rule('booking_via_wizard', 'Bookings are made and changed in the booking wizard');
+  const booking: EntityHookSet = {
+    beforeCreate() {
+      throw viaWizard();
+    },
+    beforeUpdate() {
+      throw viaWizard();
+    },
+    beforeDelete() {
+      throw viaWizard();
+    },
+  };
+
+  async function checkPlan(ctx: EntityHookContext) {
+    if (!bookings) return;
+    bookings.checkPlan(await bookings.planDef(ctx.repo, idOf(ctx)));
+  }
+  const paymentPlan: EntityHookSet = { afterCreate: checkPlan, afterUpdate: checkPlan };
+
   return {
     [HOOK_KEYS.project]: project,
     [HOOK_KEYS.building]: building,
@@ -352,5 +380,11 @@ export function realEstateHooks(service: RealEstateService): Record<string, Enti
     [HOOK_KEYS.landownerAgreement]: landownerAgreement,
     [HOOK_KEYS.priceList]: priceList,
     [HOOK_KEYS.hold]: hold,
+    ...(bookings
+      ? {
+          [HOOK_KEYS.booking]: booking,
+          [HOOK_KEYS.paymentPlan]: paymentPlan,
+        }
+      : {}),
   };
 }
