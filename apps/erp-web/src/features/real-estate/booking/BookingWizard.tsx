@@ -703,7 +703,7 @@ function PlanStep({ b, pending, edit, save }: StepProps & { save: SaveFn }) {
       ) : (
         <div className="flex flex-col gap-2">
           <InlineAlert tone="info">{t('re.wizard.editedNeedsApproval')}</InlineAlert>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <caption className="sr-only">{t('re.wizard.editSchedule')}</caption>
               <thead>

@@ -473,6 +473,23 @@ Projects, buildings, floors (read-only), units, land parcels, landowner agreemen
 
 Payment plans (`/e/real_estate.payment_plan`, child `items`; saving checks the plan — percent lines add up to 100) and project milestones (project child `milestones`) use the generic entity API. Generic writes to `real_estate.booking` are refused (the routes above own it). Events: `real_estate.booking.confirmed` (erp-worker marks the lead won) and `real_estate.booking.cancelled`.
 
+### 4.u Sales and money receipts (built P5-09, P5-10)
+| Route | Key |
+|---|---|
+| `POST /e/real_estate.booking/:id/transition {transition: convert}` → the sale is made (unit sold, number `re.sale`) | `wf.booking.convert` |
+| `GET /real-estate/bookings/:id/sale` → `{sale: {id, docNo} \| null}` | `re.booking.read` or `re.sale.read` |
+| `GET /real-estate/sales/:id` → Sale 360°: header, `summary {total, paid, paidPercent, pendingClearance, waived, outstanding, overdue, overdueCount, nextDue, settled}`, `schedule` (with `partial`), `collections`, `revisions`, `bounced {chequeNo, date} \| null` | `re.sale.read` |
+| `PATCH /real-estate/sales/:id {version, agreementNo?, agreementDate?, note?}` (409 `VERSION_CONFLICT`) | `re.sale.write` |
+| `GET /real-estate/sales/:id/timeline` → `{items: [{at, entity, recordId, action, details, actorName}]}` | `re.sale.read` |
+| `GET /real-estate/collections/search?q=` → `{items: [{bookingId, saleId, docNo, unitCode, projectName, customerName, phone, status, summary, dueNow, canReceive, reason}]}` (unit code, sale/booking no., name, phone digits, booking id) | `re.collection.create` |
+| `POST /real-estate/collections/preview {bookingId, amount, receiptDate?}` → `{lines: [{id, dueType, partNo, partCount, label, dueDate, amount, full}], allocated, advance, amountInWords {en, bn}, openDues, nextDue}` | `re.collection.create` |
+| `GET /real-estate/collections/deposit-accounts` → cash and bank accounts · `GET …/recent` → today's receipts of the user | `re.collection.create` |
+| `POST /real-estate/collections {bookingId, amount, receiptDate, mode, depositAccountId?, chequeNo?, chequeDate?, bankName?, branch?, referenceNo?, provider?, senderNo?, payerPartyId?, remarks?, allocations?, locale?}` with **`Idempotency-Key`** → 201 receipt (`allocations`, `overdueAfter`, `nextDue`); a replay → 200 with `Idempotent-Replayed: true`; same key, other request → 409 `DUPLICATE`; manual `allocations` need `re.collection.allocate` (403); future date or back-dating while off → 400; a closed sale → 422 `cannot_receive` | `re.collection.create` |
+| `GET /real-estate/collections/:id` | `re.collection.read` |
+| `POST /real-estate/collections/:id/cancel {reason, version}` | `re.collection.cancel` |
+
+Sales and receipts are read through the generic API (`/e/real_estate.sale`, `/e/real_estate.collection` with child `allocations`); generic writes are refused (422 `via_service`). The money receipt prints with template `money_receipt` (`/print/money_receipt/real_estate.collection/:id/preview?locale=`). Clearing/bouncing a receipt's cheque happens in the cheque register (`/accounting/cheques/:id/clear|bounce|cancel`). A voucher posted by a module can't be reversed through the voucher workflow (422 `reverse_at_source`). Events: `real_estate.sale.created`, `real_estate.collection.received`. Job `real_estate.advance_apply` (daily).
+
 ### 4.t CRM (built P5-05)
 | Route | Key |
 |---|---|

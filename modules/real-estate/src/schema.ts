@@ -302,6 +302,96 @@ export const reScheduleRevisions = pgTable('re_schedule_revisions', {
   rows: jsonb('rows').notNull(),
 });
 
+// ---------------------------------------------------------------- sales & collections (P5-09, P5-10)
+
+export const reSales = pgTable('re_sales', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no').notNull(),
+  bookingId: uuid('booking_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  unitId: uuid('unit_id').notNull(),
+  partyId: uuid('party_id').notNull(),
+  saleDate: date('sale_date').notNull(),
+  agreementNo: text('agreement_no'),
+  agreementDate: date('agreement_date'),
+  totalPrice: money('total_price').notNull(),
+  status: text('status').notNull().default('active'),
+  registrationStatus: text('registration_status').notNull().default('not_started'),
+  handoverStatus: text('handover_status').notNull().default('not_started'),
+  salespersonId: uuid('salesperson_id'),
+  note: text('note'),
+});
+
+export const reSaleApplicants = pgTable('re_sale_applicants', {
+  ...standardColumns({ companyScoped: true }),
+  saleId: uuid('sale_id').notNull(),
+  partyId: uuid('party_id').notNull(),
+  role: text('role').notNull().default('primary'),
+  sortOrder: integer('sort_order').notNull().default(0),
+});
+
+export const reSaleNominees = pgTable('re_sale_nominees', {
+  ...standardColumns({ companyScoped: true }),
+  saleId: uuid('sale_id').notNull(),
+  name: text('name').notNull(),
+  relation: text('relation').notNull(),
+  sharePercent: numeric('share_percent', { precision: 5, scale: 2 }).notNull(),
+  phone: text('phone'),
+  nid: text('nid'),
+  sortOrder: integer('sort_order').notNull().default(0),
+});
+
+export const reCollections = pgTable('re_collections', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no').notNull(),
+  receiptDate: date('receipt_date').notNull(),
+  bookingId: uuid('booking_id').notNull(),
+  saleId: uuid('sale_id'),
+  projectId: uuid('project_id').notNull(),
+  unitId: uuid('unit_id').notNull(),
+  payerPartyId: uuid('payer_party_id').notNull(),
+  amount: money('amount').notNull(),
+  allocatedAmount: money('allocated_amount').notNull().default('0'),
+  advanceAmount: money('advance_amount').notNull().default('0'),
+  mode: text('mode').notNull(),
+  depositAccountId: uuid('deposit_account_id'),
+  bankName: text('bank_name'),
+  branch: text('branch'),
+  chequeNo: text('cheque_no'),
+  chequeDate: date('cheque_date'),
+  referenceNo: text('reference_no'),
+  provider: text('provider'),
+  senderNo: text('sender_no'),
+  chequeId: uuid('cheque_id'),
+  voucherId: uuid('voucher_id'),
+  status: text('status').notNull().default('received'),
+  manual: boolean('manual').notNull().default(false),
+  remarks: text('remarks'),
+  locale: text('locale').notNull().default('en'),
+  idempotencyKey: text('idempotency_key'),
+  requestHash: text('request_hash'),
+  clearedOn: date('cleared_on'),
+  bouncedOn: date('bounced_on'),
+  cancelledOn: date('cancelled_on'),
+  cancelReason: text('cancel_reason'),
+});
+
+export const reCollectionAllocations = pgTable('re_collection_allocations', {
+  ...standardColumns({ companyScoped: true }),
+  collectionId: uuid('collection_id').notNull(),
+  scheduleId: uuid('schedule_id').notNull(),
+  bookingId: uuid('booking_id').notNull(),
+  amount: money('amount').notNull(),
+  dueType: text('due_type').notNull(),
+  partNo: integer('part_no').notNull().default(1),
+  partCount: integer('part_count').notNull().default(1),
+  dueDate: date('due_date'),
+  source: text('source').notNull().default('receipt'),
+  appliedOn: date('applied_on').notNull(),
+  reversedAt: tz('reversed_at'),
+  reversalReason: text('reversal_reason'),
+});
+
 /** core_admin's shared master (read here; written only through core_admin's public helper). */
 export const coreParties = pgTable('parties', {
   id: uuid('id').primaryKey(),

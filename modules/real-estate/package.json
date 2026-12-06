@@ -22,6 +22,7 @@
     "@nexus/core-events": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
     "@nexus/db": "workspace:*",
+    "@nexus/module-accounting": "workspace:*",
     "@nexus/module-core-admin": "workspace:*",
     "drizzle-orm": "0.45.4",
     "express": "5.3.0",

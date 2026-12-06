@@ -23,6 +23,7 @@ import {
 import type { Route } from '@playwright/test';
 
 import { MockBookings } from './mock-bookings';
+import { MockSales } from './mock-sales';
 
 const uuid = (n: number) => `0190f5a2-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 let seq = 0x10000;
@@ -105,6 +106,8 @@ function building(code: string, name: string, floors: number, positions: string[
 export class MockRealEstate {
   /** Bookings, applicants and payment plans (P5-07, P5-08). */
   readonly bookings: MockBookings;
+  /** Sales, Sale 360° and money receipts (P5-09, P5-10). */
+  readonly sales = new MockSales();
   /** Set by a test: the next hold loses the race (someone else held the unit first). */
   stealNextHold = false;
   holds: Hold[] = [];
@@ -285,10 +288,21 @@ export class MockRealEstate {
   }
 
   claims(path: string) {
-    return path.startsWith('/real-estate/') || this.bookings.claims(path);
+    return (
+      path.startsWith('/real-estate/') || this.bookings.claims(path) || this.sales.claims(path)
+    );
   }
 
-  handle(route: Route, method: string, path: string, body: unknown, query: URLSearchParams) {
+  handle(
+    route: Route,
+    method: string,
+    path: string,
+    body: unknown,
+    query: URLSearchParams,
+    headers: Record<string, string> = {},
+  ) {
+    if (this.sales.claims(path))
+      return this.sales.handle(route, method, path, body, query, headers);
     if (this.bookings.claims(path)) return this.bookings.handle(route, method, path, body, query);
     if (method === 'GET' && path === '/real-estate/projects')
       return json(route, 200, { items: this.projects });

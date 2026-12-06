@@ -148,6 +148,9 @@ In addition to role-level SoD rules (§2.7), record-level checks:
 ### 4.1 Public lead capture keys (P5-05)
 `POST /public/crm/leads` has no session: it takes an `X-Api-Key` created on CRM ▸ Lead capture keys (`crm.capture_key.create`). The key (`nxl_<8-char prefix>_<43 random base64url chars>`, 256 bits) is shown once; only its SHA-256 hash and prefix are stored, so a lost key is replaced and switched off, never recovered. Requests are rate-limited per IP (10/min) and per key (120/min) through the shared counters; a key can only create leads in its own company, and a lead created by a capture is audited with the key prefix (a duplicate becomes an activity on the existing lead).
 
+### 4.2 Money-posting requests (P5-10)
+Money receipts take an `Idempotency-Key` (07 §1): the key is stored with the receipt (unique per company) and a hash of the request; a retry returns the saved receipt, another request with the same key is refused, concurrent ones are serialised. Hand allocation of a receipt needs `re.collection.allocate`; cancelling one `re.collection.cancel`; clearing and bouncing cheques stay with the cheque register's own keys (`acc.cheque.*`). Vouchers posted by a module are reversed only from their document (`reverse_at_source`), so a receipt and its accounting can't drift apart.
+
 ## 5. Application security checklist
 - Zod validation on all inputs; output serialization through schemas.
 - Parameterized SQL only; identifier whitelist for dynamic metadata SQL.

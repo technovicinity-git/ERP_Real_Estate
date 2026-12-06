@@ -162,7 +162,7 @@ export class RealEstateService {
   }
 
   /** Project row scope (09 §2.3): the projects a user is assigned to, for project-keyed reads. */
-  private projectScope(repo: RepoContext, projectColumn: typeof reProjects.id) {
+  projectScope(repo: RepoContext, projectColumn: typeof reProjects.id) {
     return repo.scope
       ? scopeToSql(repo.scope, {
           project: projectColumn,

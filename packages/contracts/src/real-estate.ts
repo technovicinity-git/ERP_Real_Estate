@@ -238,6 +238,7 @@ export const DUE_STATUSES = [
   'waived',
   'awaiting_milestone',
   'overdue',
+  'partial',
   'due',
   'upcoming',
 ] as const;

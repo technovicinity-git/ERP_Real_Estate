@@ -19,7 +19,7 @@ import {
 import { ActionRunner, effectiveMessageTemplates } from '@nexus/engine';
 import type { RuntimeLicense } from '@nexus/licensing';
 import type { AccountingService, PeriodEndService } from '@nexus/module-accounting';
-import type { RealEstateService } from '@nexus/module-real-estate';
+import type { CollectionService, RealEstateService } from '@nexus/module-real-estate';
 import type { Express, Router } from 'express';
 import request, { type Response } from 'supertest';
 
@@ -202,6 +202,7 @@ export async function buildAuthApp(
   accounting: AccountingService | null;
   periodEnd: PeriodEndService | null;
   realEstate: RealEstateService | null;
+  collections: CollectionService | null;
 }> {
   const modules = loadModules(options.license);
   const counters = options.counters ?? new MemoryCounterStore(() => world.clock.now);
@@ -374,6 +375,7 @@ export async function buildAuthApp(
     accounting: runtimes.accounting,
     periodEnd: runtimes.periodEnd,
     realEstate: runtimes.realEstate,
+    collections: runtimes.collections,
     service,
     counters,
     mailer,

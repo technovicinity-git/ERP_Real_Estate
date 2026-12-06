@@ -249,7 +249,13 @@ export const bookingWorkflow: WorkflowDefinitionInput = {
       editable: false,
     },
     { key: 'confirmed', label: t('Confirmed', 'নিশ্চিত'), color: 'success', editable: false },
-    // `converted` (booking → sale) comes with the sale workflow (P5-09).
+    {
+      key: 'converted',
+      label: t('Sold', 'বিক্রীত'),
+      color: 'info',
+      editable: false,
+      final: true,
+    },
     {
       key: 'cancelled',
       label: t('Cancelled', 'বাতিল'),
@@ -294,6 +300,13 @@ export const bookingWorkflow: WorkflowDefinitionInput = {
           },
         ],
       },
+    },
+    {
+      key: 'convert',
+      from: ['confirmed'],
+      to: 'converted',
+      label: t('Make the sale', 'বিক্রয় করুন'),
+      serviceHook: 'real_estate.booking.convert',
     },
     {
       key: 'cancel',

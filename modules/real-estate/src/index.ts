@@ -13,17 +13,35 @@ export {
   type NumberIssuer,
   type TransitionHookContext,
 } from './booking-service.js';
-export { bookingCancelled, bookingConfirmed } from './events.js';
+export {
+  ADVANCE_MAPPING,
+  BACKDATE_SETTING,
+  type ChequePort,
+  COLLECTION_ENTITY,
+  type CollectionDeps,
+  CollectionService,
+  LATE_FEE_ORDER_SETTING,
+  MONEY_RECEIPT_DOC_TYPE,
+} from './collection-service.js';
+export { bookingCancelled, bookingConfirmed, collectionReceived, saleCreated } from './events.js';
 export { type EntityHookContext, type EntityHookSet, HOOK_KEYS, realEstateHooks } from './hooks.js';
-export { holdExpiryJob, type HoldExpiryJobDeps } from './jobs.js';
-export { HOLD_EXPIRY_JOB, manifest } from './manifest.js';
+export {
+  advanceApplyJob,
+  type AdvanceApplyJobDeps,
+  holdExpiryJob,
+  type HoldExpiryJobDeps,
+} from './jobs.js';
+export { ADVANCE_APPLY_JOB, HOLD_EXPIRY_JOB, manifest } from './manifest.js';
 export { UNIT_STATUS_OPTIONS } from './metadata.js';
 export { GenerateUnitsRequestSchema, realEstateRoutes, type RouteKit } from './routes.js';
 export {
   addDays,
   addMonths,
+  allocate,
+  type AllocationLine,
   buildingLevels,
   canTransition,
+  checkManualAllocation,
   checkSchedule,
   computePrice,
   DEFAULT_HOLD_HOURS,
@@ -34,8 +52,10 @@ export {
   generateSchedule,
   holdExpiry,
   holdHours,
+  isExtraDue,
   listInForce,
   matchRate,
+  type OpenDue,
   type PlanDef,
   PlanError,
   type PlanItem,
@@ -45,10 +65,12 @@ export {
   type PriceUnit,
   roundPlan,
   ruleApplies,
+  saleSummary,
   settingHours,
   UNIT_TRANSITIONS,
   unitCode,
 } from './rules.js';
+export { SALE_DOC_TYPE, SALE_ENTITY, type SaleDeps, SaleService } from './sale-service.js';
 export * as realEstateSchema from './schema.js';
 export {
   type GenerateUnitsInput,
@@ -62,6 +84,7 @@ export {
 /**
  * This module's migrations: projects, buildings, floors, units with the status guard and history,
  * land parcels, landowner agreements, price lists and unit holds (P5-01..P5-03, P5-06); payment
- * plans, milestones, bookings and schedules (P5-07, P5-08).
+ * plans, milestones, bookings and schedules (P5-07, P5-08); sales, money receipts and their
+ * allocations (P5-09, P5-10).
  */
 export const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));

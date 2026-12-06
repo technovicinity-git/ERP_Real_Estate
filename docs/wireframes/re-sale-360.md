@@ -135,3 +135,7 @@ schedule as cards ("Installment 8 · ৳ 1,48,700.00 · Overdue 48 days"). Stick
 1. Should the KPI "Paid" include uncleared cheques by default? Proposed: yes, with the "pending clearance" note (matches how officers talk).
 2. Is a per-sale "Call log" needed on this page (vs only on the due board)? Proposed: Timeline gets "Log a call" quick entry.
 3. Customer portal later reuses this layout read-only? (affects component split; no change now.)
+
+## 9. Build notes (P5-09, 2026-12-06)
+
+Built as specified, with these differences: *Send reminder* and *Print statement* come with P5-17 (SMS automations, statement template); *Waive late fee* with P5-11; *Transfer*, *Start registration / handover* and *Cancel sale* with P5-12 — until then they are not offered (the ⋯ menu shows only Reschedule) and the Transfers tab shows its empty state. "Log a call" on the Timeline is not built yet. Sample sales start from a booking (`convert`); a sale number uses the `re.sale` series (prefix SA, not SL).

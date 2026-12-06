@@ -464,7 +464,8 @@ export function generateSchedule(
 }
 
 /** Display status of a due (derived on read; never stored stale). */
-export type DueStatus = 'paid' | 'waived' | 'awaiting_milestone' | 'overdue' | 'due' | 'upcoming';
+export type DueStatus =
+  'paid' | 'waived' | 'awaiting_milestone' | 'overdue' | 'partial' | 'due' | 'upcoming';
 
 export function dueStatus(
   row: { amount: string; paidAmount: string; waivedAmount: string; dueDate: string | null },
@@ -475,6 +476,7 @@ export function dueStatus(
     return D(row.waivedAmount).gt(0) && D(row.paidAmount).isZero() ? 'waived' : 'paid';
   if (row.dueDate === null) return 'awaiting_milestone';
   if (row.dueDate < today) return 'overdue';
+  if (D(row.paidAmount).gt(0)) return 'partial';
   if (row.dueDate === today) return 'due';
   return 'upcoming';
 }
@@ -531,4 +533,158 @@ export function discountAmount(
   if (kind === 'none' || !value) return '0.00';
   const v = D(value);
   return m(kind === 'percent' ? D(price).times(v).div(100) : v);
+}
+
+// ---------------------------------------------------------------- collections (P5-10)
+
+/** An open due as allocation sees it. */
+export interface OpenDue {
+  id: string;
+  seq: number;
+  dueType: string;
+  chargeKey: string | null;
+  dueDate: string | null;
+  amount: string;
+  paidAmount: string;
+  waivedAmount: string;
+}
+
+export interface AllocationLine {
+  scheduleId: string;
+  amount: string;
+  /** The due is settled by this line. */
+  full: boolean;
+}
+
+/** Penalty-like dues (late fee, cheque bounce charge): Overdue counts them, Total doesn't. */
+export const isExtraDue = (d: { dueType: string; chargeKey: string | null }) =>
+  d.dueType === 'late_fee' ||
+  (d.dueType === 'charge' && (d.chargeKey === 'late_fee' || d.chargeKey === 'bounce'));
+
+const left = (d: OpenDue) => D(d.amount).minus(d.paidAmount).minus(d.waivedAmount);
+
+/**
+ * Automatic allocation (real-estate §3.5, wireframe re-receive-payment §5): dues already due
+ * (dated on or before `date`), oldest first (due date, then schedule order); late fees and
+ * other penalty dues first or last of all per the setting. What is left is advance, applied to
+ * later dues as they fall due.
+ */
+export function allocate(
+  dues: readonly OpenDue[],
+  amount: string,
+  date: string,
+  lateFees: 'first' | 'last' = 'last',
+): { lines: AllocationLine[]; allocated: string; advance: string } {
+  const total = D(amount);
+  if (total.lte(0)) throw new PlanError('amount_positive', 'The amount must be more than zero');
+  const due = dues
+    .filter((d) => d.dueDate !== null && d.dueDate <= date && left(d).gt(0))
+    .sort((a, b) => {
+      const ea = isExtraDue(a) ? 1 : 0;
+      const eb = isExtraDue(b) ? 1 : 0;
+      if (ea !== eb) return lateFees === 'first' ? eb - ea : ea - eb;
+      return a.dueDate! < b.dueDate! ? -1 : a.dueDate! > b.dueDate! ? 1 : a.seq - b.seq;
+    });
+  let rest = total;
+  const lines: AllocationLine[] = [];
+  for (const d of due) {
+    if (rest.lte(0)) break;
+    const open = left(d);
+    const take = Decimal.min(open, rest);
+    lines.push({ scheduleId: d.id, amount: m(take), full: take.eq(open) });
+    rest = rest.minus(take);
+  }
+  return { lines, allocated: m(total.minus(rest)), advance: m(rest) };
+}
+
+/**
+ * A hand allocation (`re.collection.allocate`): each line on an open due of this sale, more than
+ * zero and not above what is left on it; together not above the amount (the rest is advance).
+ */
+export function checkManualAllocation(
+  dues: readonly OpenDue[],
+  amount: string,
+  lines: readonly { scheduleId: string; amount: string }[],
+) {
+  const issues: { path: string; code: string; message: string }[] = [];
+  let sum = new Decimal(0);
+  const seen = new Set<string>();
+  lines.forEach((l, i) => {
+    const d = dues.find((x) => x.id === l.scheduleId);
+    const a = D(l.amount);
+    sum = sum.plus(a);
+    if (!d || seen.has(l.scheduleId)) {
+      issues.push({
+        path: `allocations.${i}.scheduleId`,
+        code: 'invalid',
+        message: 'Not an open due of this sale',
+      });
+      return;
+    }
+    seen.add(l.scheduleId);
+    if (a.lte(0))
+      issues.push({
+        path: `allocations.${i}.amount`,
+        code: 'too_small',
+        message: 'More than zero',
+      });
+    else if (a.gt(left(d)))
+      issues.push({
+        path: `allocations.${i}.amount`,
+        code: 'too_big',
+        message: `Only ${m(left(d))} is left on this due`,
+      });
+  });
+  if (sum.gt(D(amount)))
+    issues.push({
+      path: 'allocations',
+      code: 'over_amount',
+      message: `The allocations add up to ${m(sum)}, more than the amount ${m(D(amount))}`,
+    });
+  return { issues, allocated: m(sum), advance: m(Decimal.max(D(amount).minus(sum), 0)) };
+}
+
+/** Sale 360° cards (wireframe re-sale-360 §5), computed on the server from the schedule. */
+export function saleSummary(rows: readonly OpenDue[], today: string, pendingClearance = '0') {
+  let total = new Decimal(0);
+  let paid = new Decimal(0);
+  let paidMain = new Decimal(0);
+  let waived = new Decimal(0);
+  let outstanding = new Decimal(0);
+  let overdue = new Decimal(0);
+  let overdueCount = 0;
+  let next: OpenDue | null = null;
+  for (const r of rows) {
+    const open = left(r);
+    paid = paid.plus(r.paidAmount);
+    if (!isExtraDue(r)) {
+      total = total.plus(r.amount);
+      paidMain = paidMain.plus(r.paidAmount);
+      waived = waived.plus(r.waivedAmount);
+      outstanding = outstanding.plus(open);
+    }
+    if (open.lte(0) || r.dueDate === null) continue;
+    if (r.dueDate < today) {
+      overdue = overdue.plus(open);
+      overdueCount += 1;
+    } else if (
+      !next ||
+      r.dueDate < next.dueDate! ||
+      (r.dueDate === next.dueDate && r.seq < next.seq)
+    ) {
+      next = r;
+    }
+  }
+  return {
+    total: m(total),
+    paid: m(paid),
+    paidPercent: total.gt(0) ? paidMain.div(total).times(100).toFixed(0, Decimal.ROUND_DOWN) : '0',
+    pendingClearance: m(D(pendingClearance)),
+    waived: m(waived),
+    outstanding: m(outstanding),
+    overdue: m(overdue),
+    overdueCount,
+    nextDue: next ? { amount: m(left(next)), date: next.dueDate! } : null,
+    settled: outstanding.lte(0),
+  };
 }

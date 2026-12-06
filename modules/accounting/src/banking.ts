@@ -222,7 +222,11 @@ export async function registerVoucherCheques(
  * returns what to do afterwards (pending cheques of the voucher → cancelled; a reversed
  * clearing → the cheque is pending again).
  */
-export async function syncChequesOnReverse(repo: RepoContext, voucherId: string) {
+export async function syncChequesOnReverse(
+  accounting: AccountingService,
+  repo: RepoContext,
+  voucherId: string,
+) {
   const linked = await repo.tx
     .select()
     .from(accCheques)
@@ -256,6 +260,13 @@ export async function syncChequesOnReverse(repo: RepoContext, voucherId: string)
             version: sql`${accCheques.version} + 1`,
           })
           .where(eq(accCheques.id, c.id));
+        await accounting.notifyCheque(repo, {
+          chequeId: c.id,
+          status: 'cancelled',
+          date: done.date,
+          reason: done.reason,
+          charges: null,
+        });
       } else if (c.clearVoucherId === voucherId && c.status === 'cleared') {
         await repo.tx
           .update(accCheques)
@@ -269,6 +280,13 @@ export async function syncChequesOnReverse(repo: RepoContext, voucherId: string)
             version: sql`${accCheques.version} + 1`,
           })
           .where(eq(accCheques.id, c.id));
+        await accounting.notifyCheque(repo, {
+          chequeId: c.id,
+          status: 'pending',
+          date: done.date,
+          reason: done.reason,
+          charges: null,
+        });
       }
     }
   };
@@ -877,6 +895,13 @@ export class BankingService {
       chequeNo: c.chequeNo,
       date: input.date,
     });
+    await this.accounting.notifyCheque(repo, {
+      chequeId: c.id,
+      status: 'cleared',
+      date: input.date,
+      reason: null,
+      charges: null,
+    });
     return this.one(repo, c.id);
   }
 
@@ -963,6 +988,13 @@ export class BankingService {
       reason,
       charges: input.charges ?? null,
     });
+    await this.accounting.notifyCheque(repo, {
+      chequeId: c.id,
+      status: 'bounced',
+      date: input.date,
+      reason,
+      charges: input.charges ?? null,
+    });
     return this.one(repo, c.id);
   }
 
@@ -988,6 +1020,13 @@ export class BankingService {
       status: 'cancelled',
       chequeNo: c.chequeNo,
       reason,
+    });
+    await this.accounting.notifyCheque(repo, {
+      chequeId: c.id,
+      status: 'cancelled',
+      date,
+      reason,
+      charges: null,
     });
     return this.one(repo, c.id);
   }

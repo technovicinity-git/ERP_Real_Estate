@@ -66,6 +66,9 @@ export {
   type AccountingDeps,
   type AccountingPublic,
   AccountingService,
+  type CashBankAccount,
+  type ChequeChange,
+  type ChequeListener,
   type NumberIssuer,
   type VoucherDraft,
 } from './service.js';

@@ -3,6 +3,8 @@
 // `/e/:entity` API; these are the business operations and the availability grid's data. erp-api
 // hands in its plumbing (`RouteKit`) so the module never imports the app.
 import {
+  AllocationPreviewRequestSchema,
+  AllocationPreviewSchema,
   AppError,
   ApplicantDuplicatesQuerySchema,
   ApplicantMatchesResponseSchema,
@@ -12,29 +14,41 @@ import {
   BlockUnitRequestSchema,
   BookingDetailSchema,
   BookingVersionRequestSchema,
+  CancelCollectionRequestSchema,
+  CollectionDetailSchema,
+  CollectionSearchQuerySchema,
+  CollectionSearchResponseSchema,
   CreateApplicantRequestSchema,
   CreateApplicantResponseSchema,
   CreateBookingRequestSchema,
+  CreateCollectionRequestSchema,
   CreateHoldRequestSchema,
+  DepositAccountsResponseSchema,
   HoldSchema,
   PaymentPlanOptionsResponseSchema,
   ProjectPickerResponseSchema,
   ReachMilestoneRequestSchema,
   ReachMilestoneResponseSchema,
+  RecentCollectionsResponseSchema,
   ReleaseHoldRequestSchema,
   RescheduleRequestSchema,
+  SaleDetailSchema,
+  TimelineResponseSchema,
   UnblockUnitRequestSchema,
   UNIT_TYPES,
   UnitPriceQuerySchema,
   UnitPriceSchema,
   UnitStatusChangeResponseSchema,
   UpdateBookingRequestSchema,
+  UpdateSaleRequestSchema,
 } from '@nexus/contracts';
 import type { RepoContext } from '@nexus/db';
 import { type Request, type RequestHandler, type Response, Router } from 'express';
 import { z } from 'zod';
 
 import type { BookingService } from './booking-service.js';
+import type { CollectionService } from './collection-service.js';
+import type { SaleService } from './sale-service.js';
 import type { RealEstateService } from './service.js';
 
 /** erp-api's plumbing (structural; the same shape the accounting module uses). */
@@ -110,9 +124,11 @@ export function realEstateRoutes(
   service: RealEstateService,
   kit: RouteKit,
   bookings?: BookingService,
+  sales?: { sales: SaleService; collections: CollectionService },
 ): Router {
   const r = Router();
   if (bookings) bookingRoutes(r, bookings, kit);
+  if (sales) saleRoutes(r, sales.sales, sales.collections, kit);
 
   r.get(
     '/real-estate/projects',
@@ -348,5 +364,144 @@ function bookingRoutes(r: Router, bookings: BookingService, kit: RouteKit) {
       );
       res.status(201).json(CreateApplicantResponseSchema.parse(out));
     }),
+  );
+}
+
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{8,100}$/;
+
+/** Sales and money receipts (P5-09, P5-10). */
+function saleRoutes(r: Router, sales: SaleService, collections: CollectionService, kit: RouteKit) {
+  r.get(
+    '/real-estate/sales/:id',
+    kit.requirePermission('re.sale.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 're.sale.read', (repo) =>
+        sales.detail(repo, params.id),
+      );
+      res.json(SaleDetailSchema.parse(out));
+    }),
+  );
+
+  r.patch(
+    '/real-estate/sales/:id',
+    kit.requirePermission('re.sale.write'),
+    kit.validated(
+      { params: Id, body: UpdateSaleRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.sale.write', (repo) =>
+          sales.update(repo, params.id, body),
+        );
+        res.json(SaleDetailSchema.parse(out));
+      },
+    ),
+  );
+
+  r.get(
+    '/real-estate/sales/:id/timeline',
+    kit.requirePermission('re.sale.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const items = await kit.transaction(req, 're.sale.read', (repo) =>
+        sales.timeline(repo, params.id),
+      );
+      res.json(TimelineResponseSchema.parse({ items }));
+    }),
+  );
+
+  r.get(
+    '/real-estate/bookings/:id/sale',
+    kit.requireAnyPermission(['re.booking.read', 're.sale.read']),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, null, (repo) => sales.ofBooking(repo, params.id));
+      res.json({ sale: out });
+    }),
+  );
+
+  r.get(
+    '/real-estate/collections/search',
+    kit.requirePermission('re.collection.create'),
+    async (req, res) => {
+      const { q } = parseQuery(CollectionSearchQuerySchema, req);
+      const items = await kit.transaction(req, 're.collection.create', (repo) =>
+        collections.search(repo, q),
+      );
+      res.json(CollectionSearchResponseSchema.parse({ items }));
+    },
+  );
+
+  r.get(
+    '/real-estate/collections/deposit-accounts',
+    kit.requirePermission('re.collection.create'),
+    async (req, res) => {
+      const items = await kit.transaction(req, 're.collection.create', (repo) =>
+        collections.depositAccounts(repo),
+      );
+      res.json(DepositAccountsResponseSchema.parse({ items }));
+    },
+  );
+
+  r.get(
+    '/real-estate/collections/recent',
+    kit.requirePermission('re.collection.create'),
+    async (req, res) => {
+      const items = await kit.transaction(req, 're.collection.create', (repo) =>
+        collections.recent(repo),
+      );
+      res.json(RecentCollectionsResponseSchema.parse({ items }));
+    },
+  );
+
+  r.post(
+    '/real-estate/collections/preview',
+    kit.requirePermission('re.collection.create'),
+    kit.validated({ body: AllocationPreviewRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, 're.collection.create', (repo) =>
+        collections.preview(repo, body),
+      );
+      res.json(AllocationPreviewSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/real-estate/collections',
+    kit.requirePermission('re.collection.create'),
+    kit.validated({ body: CreateCollectionRequestSchema }, async ({ body }, req, res) => {
+      const key = req.get('Idempotency-Key') ?? null;
+      if (key !== null && !IDEMPOTENCY_KEY.test(key))
+        throw new AppError('BAD_REQUEST', 'Idempotency-Key: 8–100 letters, digits or - _ . :');
+      if (body.allocations && !(await kit.can(req, 're.collection.allocate')))
+        throw new AppError('FORBIDDEN', 'You may not allocate receipts by hand');
+      const out = await kit.transaction(req, 're.collection.create', (repo) =>
+        collections.receive(repo, body, key),
+      );
+      res
+        .status(out.replayed ? 200 : 201)
+        .set('Idempotent-Replayed', out.replayed ? 'true' : 'false')
+        .json(CollectionDetailSchema.parse(out.detail));
+    }),
+  );
+
+  r.get(
+    '/real-estate/collections/:id',
+    kit.requirePermission('re.collection.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 're.collection.read', (repo) =>
+        collections.detail(repo, params.id),
+      );
+      res.json(CollectionDetailSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/real-estate/collections/:id/cancel',
+    kit.requirePermission('re.collection.cancel'),
+    kit.validated(
+      { params: Id, body: CancelCollectionRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.collection.cancel', (repo) =>
+          collections.cancel(repo, params.id, body),
+        );
+        res.json(CollectionDetailSchema.parse(out));
+      },
+    ),
   );
 }

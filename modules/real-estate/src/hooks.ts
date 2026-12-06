@@ -56,6 +56,8 @@ export const HOOK_KEYS = {
   hold: 'real_estate.hold',
   booking: 'real_estate.booking',
   paymentPlan: 'real_estate.payment_plan',
+  sale: 'real_estate.sale',
+  collection: 'real_estate.collection',
 } as const;
 
 const fieldError = (path: string, code: string, message: string) =>
@@ -373,6 +375,32 @@ export function realEstateHooks(
   }
   const paymentPlan: EntityHookSet = { afterCreate: checkPlan, afterUpdate: checkPlan };
 
+  // Sales come from bookings (`convert`) and receipts from Receive payment: their own endpoints.
+  const viaService = (what: string) =>
+    rule('via_service', `${what} are changed through their own screen, not the generic API`);
+  const sale: EntityHookSet = {
+    beforeCreate: () => {
+      throw viaService('Sales');
+    },
+    beforeUpdate: () => {
+      throw viaService('Sales');
+    },
+    beforeDelete: () => {
+      throw viaService('Sales');
+    },
+  };
+  const collection: EntityHookSet = {
+    beforeCreate: () => {
+      throw viaService('Money receipts');
+    },
+    beforeUpdate: () => {
+      throw viaService('Money receipts');
+    },
+    beforeDelete: () => {
+      throw viaService('Money receipts');
+    },
+  };
+
   return {
     [HOOK_KEYS.project]: project,
     [HOOK_KEYS.building]: building,
@@ -384,6 +412,8 @@ export function realEstateHooks(
       ? {
           [HOOK_KEYS.booking]: booking,
           [HOOK_KEYS.paymentPlan]: paymentPlan,
+          [HOOK_KEYS.sale]: sale,
+          [HOOK_KEYS.collection]: collection,
         }
       : {}),
   };

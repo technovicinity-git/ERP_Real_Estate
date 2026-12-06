@@ -237,6 +237,12 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 - `re_schedule_revisions` (booking, `revision` unique per booking, `kind generated | rescheduled | milestone`, reason, total, `rows jsonb` = the schedule as it was); **insert-only** (trigger `re_schedule_revisions_no_change`).
 - `parties` (core-admin) are the applicants; core-admin's public `createParty` / `findParties` create them and find duplicates by the last 10 phone digits or the NID.
 
+### 3.4 Sales and money receipts (built P5-09, P5-10)
+`modules/real-estate/migrations/0002_real_estate_sales_collections.sql` (standard columns, RLS):
+- `re_sales` (`doc_no` unique per company, `booking_id` unique among live rows, project, unit, primary `party_id`, `sale_date`, `agreement_no`, `agreement_date`, `total_price numeric(18,2) > 0`, `status active | completed | cancelled | transferred`, `registration_status` and `handover_status` `not_started | in_progress | done` (independent), salesperson, note) with `re_sale_applicants` (party, role, order; one row per party) and `re_sale_nominees` (name, relation, share, phone, NID) — copied from the booking when the sale is made.
+- `re_collections` — money receipts (`doc_no` unique per company, `receipt_date`, booking and (later) sale, project, unit, payer party, `amount > 0`, `allocated_amount`, `advance_amount` (left to apply; allocated + advance ≤ amount), `mode cash | cheque | pay_order | bank_transfer | mobile_banking | online` (cheque and pay order need number and date), deposit account (cash/bank), bank, branch, cheque no./date, reference, provider, sender, `cheque_id` (accounting's cheque register), `voucher_id`, `status received | cleared | bounced | cancelled`, `manual`, remarks, `locale en | bn` (receipt language), `idempotency_key` (**unique per company**) with `request_hash`, cleared/bounced/cancelled dates, cancel reason).
+- `re_collection_allocations` (receipt, schedule row, booking, `amount > 0`, `due_type`/`part_no`/`part_count`/`due_date` as printed, `source receipt | advance`, `applied_on`, `reversed_at`, `reversal_reason`). Rows are never deleted and only a reversal (or the schedule row they point at, moved by a reschedule) may change them — trigger `re_collection_allocations_guard`. A due's `paid_amount` is the sum of its live allocations; `re_schedules.status` becomes `settled` when paid + waived reach the amount.
+
 ### 3.3 CRM (built P5-05)
 `modules/crm/migrations/0000_crm_leads.sql` (standard columns, RLS):
 - `crm_sources` (code unique per company), `crm_lost_reasons`.

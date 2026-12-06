@@ -323,6 +323,7 @@ export class MockApi {
             path,
             request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
             url.searchParams,
+            request.headers(),
           );
         }
         if (this.accounting.claims(path)) {

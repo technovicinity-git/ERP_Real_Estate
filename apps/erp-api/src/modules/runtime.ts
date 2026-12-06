@@ -27,11 +27,14 @@ import {
 } from '@nexus/module-crm';
 import {
   BookingService,
+  type ChequePort,
+  CollectionService,
   projectAssignmentTargets,
   realEstateHooks,
   realEstateRoutes,
   RealEstateService,
   type RouteKit as RealEstateRouteKit,
+  SaleService,
 } from '@nexus/module-real-estate';
 import { eq } from 'drizzle-orm';
 import { type RequestHandler, Router } from 'express';
@@ -67,7 +70,23 @@ export interface ModuleRuntimes {
   periodEnd: PeriodEndService | null;
   realEstate: RealEstateService | null;
   bookings: BookingService | null;
+  sales: SaleService | null;
+  collections: CollectionService | null;
   crm: CrmService | null;
+}
+
+/** Receipts' cheques go through accounting's cheque register (P5-10). */
+function chequePort(banking: BankingService): ChequePort {
+  return {
+    async receive(repo, input) {
+      const c = await banking.receive(repo, input);
+      return { id: c.id, voucherId: c.voucherId };
+    },
+    async cancel(repo, chequeId, reason, date) {
+      const c = await banking.one(repo, chequeId);
+      await banking.cancel(repo, chequeId, { reason, date, version: c.version });
+    },
+  };
 }
 
 function requireAnyPermission(keys: readonly string[]): RequestHandler {
@@ -112,6 +131,8 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let periodEnd: PeriodEndService | null = null;
   let realEstate: RealEstateService | null = null;
   let bookings: BookingService | null = null;
+  let sales: SaleService | null = null;
+  let collections: CollectionService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -159,7 +180,29 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
       deps.entityHooks.register(key, hook);
     deps.workflowHooks.register('real_estate.booking.confirm', (ctx) => bk.onConfirm(ctx));
     deps.workflowHooks.register('real_estate.booking.cancel', (ctx) => bk.onCancel(ctx));
-    router.use(realEstateRoutes(realEstate, routeKit(deps.db), bk));
+    if (accounting && banking) {
+      // Sales and money receipts post through accounting (real_estate depends on it).
+      const col = new CollectionService(realEstate, bk, {
+        accounting,
+        cheques: chequePort(banking),
+        numbering: deps.numbering,
+        amountInWords,
+        ...(deps.settings ? { settings: deps.settings } : {}),
+      });
+      const sl = new SaleService(realEstate, bk, col, { numbering: deps.numbering });
+      accounting.onChequeChange((repo, change) => col.onCheque(repo, change));
+      deps.workflowHooks.register('real_estate.booking.convert', (ctx) => sl.onConvert(ctx));
+      collections = col;
+      sales = sl;
+    }
+    router.use(
+      realEstateRoutes(
+        realEstate,
+        routeKit(deps.db),
+        bk,
+        sales && collections ? { sales, collections } : undefined,
+      ),
+    );
     deps.targets?.register(projectAssignmentTargets);
   }
 
@@ -170,5 +213,16 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     if (deps.publicKit) publicRouter.use(crmPublicRoutes(crm, deps.publicKit));
   }
 
-  return { router, publicRouter, accounting, banking, periodEnd, realEstate, bookings, crm };
+  return {
+    router,
+    publicRouter,
+    accounting,
+    banking,
+    periodEnd,
+    realEstate,
+    bookings,
+    sales,
+    collections,
+    crm,
+  };
 }

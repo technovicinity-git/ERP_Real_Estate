@@ -43,11 +43,14 @@ import {
   reBookingApplicants,
   reBookingNominees,
   reBookings,
+  reCollectionAllocations,
+  reCollections,
   reFloors,
   reHolds,
   rePaymentPlanItems,
   rePaymentPlans,
   reProjectMilestones,
+  reSales,
   reScheduleRevisions,
   reSchedules,
   reUnits,
@@ -200,7 +203,7 @@ export class BookingService {
 
   // ---------------------------------------------------------------- drafts
 
-  private async booking(repo: RepoContext, id: string, lock = false) {
+  async booking(repo: RepoContext, id: string, lock = false) {
     const q = repo.tx
       .select()
       .from(reBookings)
@@ -483,7 +486,7 @@ export class BookingService {
 
   // ---------------------------------------------------------------- detail
 
-  private async applicants(repo: RepoContext, bookingId: string) {
+  async applicants(repo: RepoContext, bookingId: string) {
     return repo.tx
       .select({
         partyId: reBookingApplicants.partyId,
@@ -738,7 +741,7 @@ export class BookingService {
     };
   }
 
-  private async scheduleRows(repo: RepoContext, bookingId: string, today: string) {
+  async scheduleRows(repo: RepoContext, bookingId: string, today: string) {
     const rows = await repo.tx
       .select()
       .from(reSchedules)
@@ -761,7 +764,7 @@ export class BookingService {
     }));
   }
 
-  private async revisions(repo: RepoContext, bookingId: string) {
+  async revisions(repo: RepoContext, bookingId: string) {
     const rows = await repo.tx.execute<{
       revision: number;
       kind: 'generated' | 'rescheduled' | 'milestone';
@@ -865,6 +868,23 @@ export class BookingService {
   async onCancel(ctx: TransitionHookContext) {
     const repo = ctx.repo;
     const b = await this.booking(repo, ctx.recordId, true);
+    const [paid] = await repo.tx
+      .select({ id: reCollections.id })
+      .from(reCollections)
+      .where(
+        and(
+          eq(reCollections.bookingId, b.id),
+          inArray(reCollections.status, ['received', 'cleared']),
+          isNull(reCollections.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (paid)
+      throw new AppError(
+        'BUSINESS_RULE',
+        'Money was received on this booking: cancel its receipts first, or cancel the sale with a refund',
+        { rule: 'has_collections' },
+      );
     const now = this.now();
     if (b.holdId) {
       const [hold] = await repo.tx.select().from(reHolds).where(eq(reHolds.id, b.holdId));
@@ -904,29 +924,34 @@ export class BookingService {
     b: Booking,
     lines: readonly PlanLine[],
     paid: readonly { paidAmount: string; waivedAmount: string }[] = [],
+    saleId: string | null = null,
   ) {
-    await repo.tx.insert(reSchedules).values(
-      lines.map((l, i) => ({
-        ...this.re.stamp(repo),
-        bookingId: b.id,
-        projectId: b.projectId,
-        seq: l.seq,
-        dueType: l.dueType,
-        partNo: l.partNo,
-        partCount: l.partCount,
-        label: l.label,
-        dueDate: l.dueDate,
-        milestoneKey: l.milestoneKey,
-        chargeKey: l.chargeKey,
-        amount: l.amount,
-        paidAmount: paid[i]?.paidAmount ?? '0',
-        waivedAmount: paid[i]?.waivedAmount ?? '0',
-        status:
-          paid[i] && new Decimal(paid[i].paidAmount).plus(paid[i].waivedAmount).gte(l.amount)
-            ? 'settled'
-            : 'open',
-      })),
-    );
+    return repo.tx
+      .insert(reSchedules)
+      .values(
+        lines.map((l, i) => ({
+          ...this.re.stamp(repo),
+          bookingId: b.id,
+          saleId,
+          projectId: b.projectId,
+          seq: l.seq,
+          dueType: l.dueType,
+          partNo: l.partNo,
+          partCount: l.partCount,
+          label: l.label,
+          dueDate: l.dueDate,
+          milestoneKey: l.milestoneKey,
+          chargeKey: l.chargeKey,
+          amount: l.amount,
+          paidAmount: paid[i]?.paidAmount ?? '0',
+          waivedAmount: paid[i]?.waivedAmount ?? '0',
+          status:
+            paid[i] && new Decimal(paid[i].paidAmount).plus(paid[i].waivedAmount).gte(l.amount)
+              ? 'settled'
+              : 'open',
+        })),
+      )
+      .returning({ id: reSchedules.id });
   }
 
   private async addRevision(
@@ -961,8 +986,14 @@ export class BookingService {
    */
   async reschedule(repo: RepoContext, bookingId: string, input: RescheduleRequest) {
     const b = await this.booking(repo, bookingId, true);
-    if (b.status !== 'confirmed')
-      throw new AppError('INVALID_STATE', 'Only a confirmed booking can be rescheduled');
+    if (b.status !== 'confirmed' && b.status !== 'converted')
+      throw new AppError('INVALID_STATE', 'Only a confirmed booking or a sale can be rescheduled');
+    const [sale] = await repo.tx
+      .select({ id: reSales.id, status: reSales.status })
+      .from(reSales)
+      .where(and(eq(reSales.bookingId, bookingId), isNull(reSales.deletedAt)));
+    if (sale && sale.status !== 'active')
+      throw new AppError('INVALID_STATE', 'This sale is closed: its schedule can’t change');
     const old = await repo.tx
       .select()
       .from(reSchedules)
@@ -995,7 +1026,16 @@ export class BookingService {
       .update(reSchedules)
       .set({ deletedAt: now, updatedAt: now, updatedBy: repo.userId })
       .where(and(eq(reSchedules.bookingId, bookingId), isNull(reSchedules.deletedAt)));
-    await this.writeSchedule(repo, b, this.customLines(rows), paid);
+    const fresh = await this.writeSchedule(repo, b, this.customLines(rows), paid, sale?.id ?? null);
+    // Receipts stay with the due in the same place (paid amounts were carried the same way).
+    for (const [i, o] of old.entries()) {
+      const to = fresh[i];
+      if (!to) continue;
+      await repo.tx
+        .update(reCollectionAllocations)
+        .set({ scheduleId: to.id, updatedAt: now, updatedBy: repo.userId })
+        .where(eq(reCollectionAllocations.scheduleId, o.id));
+    }
     await this.addRevision(
       repo,
       bookingId,

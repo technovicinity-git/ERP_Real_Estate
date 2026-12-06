@@ -142,3 +142,7 @@ Target path for the common case (cash, full due) — **5 keystroke groups**:
 1. Should officers be allowed manual allocation by default, or only with a permission (e.g. `re.collection.allocate`)? Proposed: permission-gated (new key, to add to real-estate §10).
 2. Back-dated receipts: allowed by default within the open period? Proposed: setting, default off.
 3. Print both copies (office + customer) on one A4, or two pages? Proposed: one A4 split in two (common in BD offices), configurable in the template.
+
+## 9. Build notes (P5-10, 2026-12-06)
+
+Built as specified, with these differences: the payer is the primary applicant (shown read-only; the API accepts another party in `payerPartyId`); "Send SMS" on the success panel comes with P5-17; "Save & print" opens the receipt's HTML print preview in a new tab at once (the print menu on the receipt page makes the PDF). The amount is pre-filled with what is due now (overdue + due today); an over-payment's advance is applied automatically when later dues fall due (daily job and before the next receipt).

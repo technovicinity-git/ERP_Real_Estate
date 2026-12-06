@@ -17,10 +17,10 @@ import {
   modulesForLicense,
   NotificationService,
 } from '@nexus/engine';
-import { AccountingService, PeriodEndService } from '@nexus/module-accounting';
+import { AccountingService, BankingService, PeriodEndService } from '@nexus/module-accounting';
 import { coreAdminPublic } from '@nexus/module-core-admin';
 import { CrmService } from '@nexus/module-crm';
-import { RealEstateService } from '@nexus/module-real-estate';
+import { BookingService, CollectionService, RealEstateService } from '@nexus/module-real-estate';
 import { sql } from 'drizzle-orm';
 
 import { loadWorkerConfig, type WorkerConfig } from './config.js';
@@ -129,17 +129,17 @@ const numbering = new NumberingService({
 });
 
 // Monthly depreciation (P4-08): the same accounting service as erp-api, numbering included.
-const depreciation = modules.loaded.some((m) => m.key === 'accounting')
+const accounting = modules.loaded.some((m) => m.key === 'accounting')
+  ? new AccountingService({
+      numbering,
+      mappingKeys: () =>
+        modules.loaded.flatMap((m) => m.accountMappings.map((a) => ({ ...a, module: m.key }))),
+      documentTypes: () => modules.catalog().documentTypes.filter((d) => d.module === 'accounting'),
+    })
+  : undefined;
+const depreciation = accounting
   ? {
-      periodEnd: new PeriodEndService(
-        new AccountingService({
-          numbering,
-          mappingKeys: () =>
-            modules.loaded.flatMap((m) => m.accountMappings.map((a) => ({ ...a, module: m.key }))),
-          documentTypes: () =>
-            modules.catalog().documentTypes.filter((d) => d.module === 'accounting'),
-        }),
-      ),
+      periodEnd: new PeriodEndService(accounting),
       enabled: () => modules.hasFeature('accounting.fixed_assets'),
     }
   : undefined;
@@ -148,9 +148,35 @@ const crm =
   modules.loaded.some((m) => m.key === 'crm') && modules.loaded.some((m) => m.key === 'real_estate')
     ? new CrmService({ coreAdmin: coreAdminPublic })
     : undefined;
-const holdExpiry = modules.loaded.some((m) => m.key === 'real_estate')
-  ? { service: new RealEstateService({ coreAdmin: coreAdminPublic }) }
+const realEstate = modules.loaded.some((m) => m.key === 'real_estate')
+  ? new RealEstateService({ coreAdmin: coreAdminPublic })
   : undefined;
+const holdExpiry = realEstate ? { service: realEstate } : undefined;
+// Customer advances applied to dues that fell due (P5-10), daily.
+const banking = accounting ? new BankingService(accounting) : undefined;
+const advanceApply =
+  realEstate && accounting && banking
+    ? {
+        collections: new CollectionService(
+          realEstate,
+          new BookingService(realEstate, { numbering }),
+          {
+            accounting,
+            numbering,
+            cheques: {
+              receive: async (repo, input) => {
+                const c = await banking.receive(repo, input);
+                return { id: c.id, voucherId: c.voucherId };
+              },
+              cancel: async (repo, chequeId, reason, date) => {
+                const c = await banking.one(repo, chequeId);
+                await banking.cancel(repo, chequeId, { reason, date, version: c.version });
+              },
+            },
+          },
+        ),
+      }
+    : undefined;
 
 const worker = await startWorker({
   license,
@@ -190,6 +216,7 @@ const worker = await startWorker({
     },
     depreciation,
     holdExpiry,
+    advanceApply,
   ),
   logger,
   concurrency: config.concurrency,

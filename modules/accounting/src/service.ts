@@ -53,6 +53,27 @@ export interface VoucherDraft {
   lines: DraftLine[];
 }
 
+/** A cheque of the register changed status (P5-10): told inside the same transaction. */
+export interface ChequeChange {
+  chequeId: string;
+  /** `pending` = its clearing was reversed. */
+  status: 'cleared' | 'bounced' | 'cancelled' | 'pending';
+  date: string;
+  reason: string | null;
+  /** Bank charges recorded with a bounce. */
+  charges: string | null;
+}
+export type ChequeListener = (repo: RepoContext, change: ChequeChange) => Promise<void>;
+
+/** A cash or bank account money can be received into (`acc_accounts.cash_bank`). */
+export interface CashBankAccount {
+  id: string;
+  code: string;
+  name: string;
+  nameBn: string | null;
+  kind: 'cash' | 'bank';
+}
+
 /** What other modules may call (08-MODULES/accounting.md §3). */
 export interface AccountingPublic {
   post(repo: RepoContext, draft: VoucherDraft): Promise<{ voucherId: string; docNo: string }>;
@@ -63,6 +84,10 @@ export interface AccountingPublic {
   ): Promise<{ reversalId: string; docNo: string }>;
   mapping(repo: RepoContext, key: string): Promise<string>;
   partyBalance(repo: RepoContext, partyId: string, asOf?: string): Promise<string>;
+  /** Active postable cash and bank accounts of the company (P5-10). */
+  cashBankAccounts(repo: RepoContext): Promise<CashBankAccount[]>;
+  /** Listens to cheque register changes (clear, bounce, cancel) of cheques a module recorded. */
+  onChequeChange(listener: ChequeListener): () => void;
 }
 
 export interface NumberIssuer {
@@ -100,8 +125,56 @@ function companyOf(repo: RepoContext): string {
 export class AccountingService implements AccountingPublic {
   private readonly now: () => Date;
 
+  private readonly chequeListeners = new Set<ChequeListener>();
+
   constructor(private readonly deps: AccountingDeps) {
     this.now = deps.now ?? (() => new Date());
+  }
+
+  onChequeChange(listener: ChequeListener) {
+    this.chequeListeners.add(listener);
+    return () => void this.chequeListeners.delete(listener);
+  }
+
+  /** @internal The banking service tells listeners after a cheque changed (same transaction). */
+  async notifyCheque(repo: RepoContext, change: ChequeChange) {
+    for (const l of this.chequeListeners) await l(repo, change);
+  }
+
+  async cashBankAccounts(repo: RepoContext): Promise<CashBankAccount[]> {
+    const rows = await repo.tx
+      .select({
+        id: accAccounts.id,
+        code: accAccounts.code,
+        name: accAccounts.name,
+        nameBn: accAccounts.nameBn,
+        kind: accAccounts.cashBank,
+      })
+      .from(accAccounts)
+      .where(
+        and(
+          eq(accAccounts.companyId, companyOf(repo)),
+          inArray(accAccounts.cashBank, ['cash', 'bank']),
+          eq(accAccounts.isGroup, false),
+          eq(accAccounts.active, true),
+          isNull(accAccounts.deletedAt),
+        ),
+      )
+      .orderBy(asc(accAccounts.code));
+    return rows.map((r) => ({ ...r, kind: r.kind as 'cash' | 'bank' }));
+  }
+
+  /**
+   * The voucher workflow's "reverse" works on accounting's own vouchers; a voucher another
+   * module posted (a money receipt…) is reversed from that document, which keeps it in step.
+   */
+  async assertReversibleHere(repo: RepoContext, voucherId: string) {
+    const v = await this.voucher(repo, voucherId);
+    if (v.sourceEntity && !v.sourceEntity.startsWith('acc.'))
+      throw rule(
+        'reverse_at_source',
+        `This voucher was posted by ${v.sourceEntity}: cancel that document instead`,
+      );
   }
 
   // ---------------------------------------------------------------- audit
@@ -473,7 +546,7 @@ export class AccountingService implements AccountingPublic {
     const lines = await this.lines(repo, voucherId);
     const date = options.date ?? todayIn();
     const id = newId();
-    const syncCheques = await syncChequesOnReverse(repo, original.id);
+    const syncCheques = await syncChequesOnReverse(this, repo, original.id);
     await repo.tx.insert(accVouchers).values({
       id,
       ...this.stamp(repo),

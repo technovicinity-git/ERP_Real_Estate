@@ -21,6 +21,7 @@ const STATUS_KEYS: Record<DueStatus, MessageKey> = {
   waived: 're.dueStatus.waived',
   awaiting_milestone: 're.dueStatus.awaitingMilestone',
   overdue: 're.dueStatus.overdue',
+  partial: 're.dueStatus.partial',
   due: 're.dueStatus.due',
   upcoming: 're.dueStatus.upcoming',
 };
@@ -29,6 +30,7 @@ const STATUS_TONE: Record<DueStatus, 'success' | 'neutral' | 'danger' | 'warning
   waived: 'neutral',
   awaiting_milestone: 'info',
   overdue: 'danger',
+  partial: 'warning',
   due: 'warning',
   upcoming: 'neutral',
 };
@@ -54,7 +56,7 @@ export function ScheduleTable({
       : base;
   };
   return (
-    <div className="overflow-x-auto rounded-card border">
+    <div className="relative overflow-x-auto rounded-card border">
       <table className="w-full text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead className="bg-muted/50 text-start text-xs text-muted-foreground">

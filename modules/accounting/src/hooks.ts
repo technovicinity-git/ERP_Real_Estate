@@ -473,6 +473,7 @@ export function accountingHooks(
     },
     [HOOK_KEYS.reverse]: async (ctx) => {
       await require(ctx, 'acc.voucher.reverse');
+      await service.assertReversibleHere(ctx.repo, ctx.recordId);
       await service.reverse(ctx.repo, ctx.recordId, ctx.comment ?? '');
     },
   };

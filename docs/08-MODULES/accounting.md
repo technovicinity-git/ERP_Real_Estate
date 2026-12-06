@@ -62,8 +62,11 @@ interface AccountingPublic {
   reverse(voucherId: string, reason: string, ctx): Promise<{ reversalId: string }>;
   mapping(company: string, key: string): Promise<AccountId>; // e.g. 're.customer_advance'
   partyBalance(partyId: string, asOf?: Date, ctx): Promise<Decimal>;
+  cashBankAccounts(ctx): Promise<CashBankAccount[]>;            // P5-10: receive-into accounts
+  onChequeChange(listener: (ctx, change: ChequeChange) => Promise<void>): () => void; // P5-10
 }
 ```
+**Built (P5-10):** `cashBankAccounts` lists active postable accounts with `cash_bank = cash | bank`. `onChequeChange` lets a module that recorded a cheque through the cheque register (`BankingService.receive`) follow it: after a clear, bounce, cancel, or a reversed clearing (`pending`), every listener runs **inside the same transaction** with `{chequeId, status, date, reason, charges}` (real estate re-opens a bounced receipt's dues). The voucher workflow's *reverse* refuses a voucher whose `source_entity` belongs to another module (422 `reverse_at_source`): it is reversed from that document (e.g. cancelling a money receipt), which keeps both sides in step.
 `VoucherDraft` includes `sourceEntity`, `sourceId`, `postingDate`, `lines[]`. Service validates balance, period open, accounts are ledger (not group), and party required on control accounts.
 
 ## 4. Workflow

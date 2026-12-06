@@ -36,9 +36,19 @@ import {
   paymentPlanItem,
   projectMilestone,
 } from './metadata-bookings.js';
+import {
+  collection,
+  collectionAllocation,
+  collectionSettings,
+  moneyReceiptTemplate,
+  sale,
+  saleTranslations,
+  saleViews,
+} from './metadata-sales.js';
 
 /** Key of the hold expiry job (erp-worker). */
 export const HOLD_EXPIRY_JOB = 'real_estate.hold_expiry';
+export const ADVANCE_APPLY_JOB = 'real_estate.advance_apply';
 
 export const manifest = defineModule({
   key: 'real_estate',
@@ -276,6 +286,14 @@ export const manifest = defineModule({
       entity: 'real_estate.booking',
     },
     {
+      key: 'real_estate.booking.convert',
+      label: {
+        en: 'Make the sale: unit sold, sale numbered, applicants copied',
+        bn: 'বিক্রয়: ইউনিট বিক্রীত, বিক্রয় নম্বর, আবেদনকারী কপি',
+      },
+      entity: 'real_estate.booking',
+    },
+    {
       key: 'real_estate.booking.cancel',
       label: {
         en: 'Offer the unit again and cancel open dues',
@@ -381,10 +399,15 @@ export const manifest = defineModule({
       booking,
       paymentPlan,
       paymentPlanItem,
+      sale,
+      collection,
+      collectionAllocation,
     ],
     forms: [...forms, ...bookingForms],
-    views: [...views, ...bookingViews],
-    settings: [...settings, ...bookingSettings],
+    views: [...views, ...bookingViews, ...saleViews],
+    settings: [...settings, ...bookingSettings, ...collectionSettings],
+    printTemplates: [moneyReceiptTemplate],
+    translations: saleTranslations,
     workflows: [bookingWorkflow],
     menus: [
       {

@@ -25,3 +25,35 @@ export const bookingCancelled = defineEvent(
     companyId: z.uuid(),
   }),
 );
+
+/** A sale was made from a booking (agents' commission, CRM, reports listen). */
+export const saleCreated = defineEvent(
+  'real_estate.sale.created',
+  z.object({
+    saleId: z.uuid(),
+    docNo: z.string(),
+    bookingId: z.uuid(),
+    unitId: z.uuid(),
+    projectId: z.uuid(),
+    partyId: z.uuid(),
+    totalPrice: z.string(),
+    companyId: z.uuid(),
+  }),
+);
+
+/** Money was received on a booking or sale (a money receipt was saved). */
+export const collectionReceived = defineEvent(
+  'real_estate.collection.received',
+  z.object({
+    collectionId: z.uuid(),
+    docNo: z.string(),
+    bookingId: z.uuid(),
+    saleId: z.uuid().nullable(),
+    payerPartyId: z.uuid(),
+    amount: z.string(),
+    mode: z.string(),
+    receiptDate: z.string(),
+    locale: z.enum(['en', 'bn']),
+    companyId: z.uuid(),
+  }),
+);

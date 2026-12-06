@@ -7,8 +7,10 @@
 import {
   isApiError,
   useBooking,
+  useBookingSale,
   useBookingTransition,
   useCan,
+  useConvertBooking,
   useCreateBooking,
   useReschedule,
 } from '@nexus/api-client';
@@ -16,12 +18,14 @@ import {
   type BookingDetail,
   type BookingStatus,
   Decimal,
+  type ScheduleLine,
   type ScheduleRowInput,
 } from '@nexus/contracts';
 import { formatDate, formatDateTime, type MessageKey } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
   Button,
+  ConfirmDialog,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -144,10 +148,36 @@ function BookingView({ b }: { b: BookingDetail }) {
   const { t, locale } = useI18n();
   const canReschedule = useCan('re.schedule.reschedule');
   const canCancel = useCan('wf.booking.cancel');
-  const [dialog, setDialog] = useState<'reschedule' | 'cancel' | null>(null);
+  const canConvert = useCan('wf.booking.convert');
+  const canReceive = useCan('re.collection.create');
+  const [dialog, setDialog] = useState<'reschedule' | 'cancel' | 'convert' | null>(null);
   const primary = b.applicants.find((a) => a.role === 'primary');
+  const sale = useBookingSale(b.id, b.status === 'converted');
   return (
     <div className="flex flex-col gap-4">
+      {b.status === 'confirmed' || b.status === 'converted' ? (
+        <div className="flex flex-wrap gap-2">
+          {canReceive && b.status === 'confirmed' ? (
+            <Button asChild>
+              <Link href={`/real-estate/collections/new?booking=${b.id}`}>
+                {t('re.collection.receive')}
+              </Link>
+            </Button>
+          ) : null}
+          {canConvert && b.status === 'confirmed' ? (
+            <Button type="button" variant="outline" onClick={() => setDialog('convert')}>
+              {t('re.sale.make')}
+            </Button>
+          ) : null}
+          {sale.data ? (
+            <Button asChild variant="outline">
+              <Link href={`/real-estate/sales/${sale.data.id}`}>
+                {t('re.sale.open', { no: sale.data.docNo })}
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {b.status === 'pending_approval' ? (
         <InlineAlert tone="warning">
           {t('re.booking.pendingBanner')}{' '}
@@ -234,19 +264,40 @@ function BookingView({ b }: { b: BookingDetail }) {
         </section>
       ) : null}
 
-      {dialog === 'reschedule' ? <RescheduleDialog b={b} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'reschedule' ? (
+        <RescheduleDialog
+          bookingId={b.id}
+          schedule={b.schedule}
+          amount={b.amount}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
       {dialog === 'cancel' ? <CancelDialog b={b} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'convert' ? <ConvertDialog b={b} onClose={() => setDialog(null)} /> : null}
     </div>
   );
 }
 
 const AMOUNT = /^\d{1,14}(\.\d{1,2})?$/;
 
-function RescheduleDialog({ b, onClose }: { b: BookingDetail; onClose: () => void }) {
+/** Reschedule a booking's (or its sale's) dues; used by the booking page and Sale 360°. */
+export function RescheduleDialog({
+  bookingId,
+  schedule,
+  amount,
+  onClose,
+  onDone,
+}: {
+  bookingId: string;
+  schedule: readonly ScheduleLine[];
+  amount: string;
+  onClose: () => void;
+  onDone?: () => void;
+}) {
   const { t, locale } = useI18n();
-  const reschedule = useReschedule(b.id);
+  const reschedule = useReschedule(bookingId);
   const [rows, setRows] = useState<ScheduleRowInput[]>(
-    b.schedule.map((r) => ({
+    schedule.map((r) => ({
       dueType: r.dueType,
       label: r.label,
       dueDate: r.dueDate,
@@ -259,7 +310,7 @@ function RescheduleDialog({ b, onClose }: { b: BookingDetail; onClose: () => voi
   const total = sumOf(
     rows.map((r) => ({ amount: AMOUNT.test(String(r.amount)) ? String(r.amount) : '0' })),
   );
-  const off = new Decimal(b.amount).minus(total);
+  const off = new Decimal(amount).minus(total);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -269,6 +320,7 @@ function RescheduleDialog({ b, onClose }: { b: BookingDetail; onClose: () => voi
       {
         onSuccess: () => {
           toast.success(t('re.booking.rescheduled'));
+          onDone?.();
           onClose();
         },
       },
@@ -281,7 +333,7 @@ function RescheduleDialog({ b, onClose }: { b: BookingDetail; onClose: () => voi
           <DialogHeader>
             <DialogTitle>{t('re.booking.reschedule')}</DialogTitle>
             <DialogDescription>
-              {t('re.booking.rescheduleHint')} <MoneyText amount={b.amount} locale={locale} />
+              {t('re.booking.rescheduleHint')} <MoneyText amount={amount} locale={locale} />
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-96 overflow-y-auto">
@@ -437,5 +489,33 @@ function CancelDialog({ b, onClose }: { b: BookingDetail; onClose: () => void })
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Booking → sale (`convert`): the unit becomes sold; the sale opens. */
+function ConvertDialog({ b, onClose }: { b: BookingDetail; onClose: () => void }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const convert = useConvertBooking(b.id);
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => (o ? undefined : onClose())}
+      title={t('re.sale.makeTitle', { code: b.unit.code })}
+      description={t('re.sale.makeText', { code: b.unit.code, no: b.docNo ?? '' })}
+      confirmLabel={t('re.sale.make')}
+      cancelLabel={t('entity.cancel')}
+      onConfirm={async () => {
+        try {
+          const sale = await convert.mutateAsync();
+          toast.success(t('re.sale.made', { no: sale?.docNo ?? '' }));
+          onClose();
+          if (sale) router.push(`/real-estate/sales/${sale.id}`);
+        } catch (e) {
+          toast.error(isApiError(e) ? e.message : t('errors.network'));
+          onClose();
+        }
+      }}
+    />
   );
 }
