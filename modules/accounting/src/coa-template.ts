@@ -18,6 +18,8 @@ export interface TemplateAccount {
   control?: ControlKind;
   cashBank?: 'cash' | 'bank';
   costCenter?: boolean;
+  /** Cash flow section (P4-07); default operating, equity financing. */
+  cashFlow?: 'operating' | 'investing' | 'financing';
 }
 
 export interface CoaTemplate {
@@ -90,14 +92,20 @@ export const REAL_ESTATE_BD: CoaTemplate = {
       costCenter: true,
     }),
     G('1200', 'Non-current assets', 'অচলতি সম্পদ', 'asset', '1000'),
-    A('1201', 'Land and land development', 'জমি ও ভূমি উন্নয়ন', 'asset', '1200'),
+    A('1201', 'Land and land development', 'জমি ও ভূমি উন্নয়ন', 'asset', '1200', {
+      cashFlow: 'investing',
+    }),
     G('1210', 'Property, plant and equipment', 'স্থাবর সম্পত্তি ও সরঞ্জাম', 'asset', '1200'),
-    A('1211', 'Office equipment', 'অফিস সরঞ্জাম', 'asset', '1210'),
-    A('1212', 'Vehicles', 'যানবাহন', 'asset', '1210'),
-    A('1213', 'Furniture and fixtures', 'আসবাবপত্র', 'asset', '1210'),
-    A('1214', 'Construction equipment', 'নির্মাণ যন্ত্রপাতি', 'asset', '1210'),
+    A('1211', 'Office equipment', 'অফিস সরঞ্জাম', 'asset', '1210', { cashFlow: 'investing' }),
+    A('1212', 'Vehicles', 'যানবাহন', 'asset', '1210', { cashFlow: 'investing' }),
+    A('1213', 'Furniture and fixtures', 'আসবাবপত্র', 'asset', '1210', { cashFlow: 'investing' }),
+    A('1214', 'Construction equipment', 'নির্মাণ যন্ত্রপাতি', 'asset', '1210', {
+      cashFlow: 'investing',
+    }),
     A('1219', 'Accumulated depreciation', 'পুঞ্জীভূত অবচয়', 'asset', '1210'),
-    A('1220', 'Long-term investments', 'দীর্ঘমেয়াদি বিনিয়োগ', 'asset', '1200'),
+    A('1220', 'Long-term investments', 'দীর্ঘমেয়াদি বিনিয়োগ', 'asset', '1200', {
+      cashFlow: 'investing',
+    }),
     // ------------------------------------------------------------ liabilities
     G('2000', 'Liabilities', 'দায়', 'liability'),
     G('2100', 'Current liabilities', 'চলতি দায়', 'liability', '2000'),
@@ -131,10 +139,16 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     G('2130', 'Accrued expenses', 'বকেয়া খরচ', 'liability', '2100'),
     A('2131', 'Salaries payable', 'প্রদেয় বেতন', 'liability', '2130'),
     A('2132', 'Utilities payable', 'প্রদেয় ইউটিলিটি বিল', 'liability', '2130'),
-    A('2140', 'Short-term bank loans', 'স্বল্পমেয়াদি ব্যাংক ঋণ', 'liability', '2100'),
+    A('2140', 'Short-term bank loans', 'স্বল্পমেয়াদি ব্যাংক ঋণ', 'liability', '2100', {
+      cashFlow: 'financing',
+    }),
     G('2200', 'Non-current liabilities', 'অচলতি দায়', 'liability', '2000'),
-    A('2201', 'Long-term bank loans', 'দীর্ঘমেয়াদি ব্যাংক ঋণ', 'liability', '2200'),
-    A('2202', 'Loans from directors', 'পরিচালকদের ঋণ', 'liability', '2200'),
+    A('2201', 'Long-term bank loans', 'দীর্ঘমেয়াদি ব্যাংক ঋণ', 'liability', '2200', {
+      cashFlow: 'financing',
+    }),
+    A('2202', 'Loans from directors', 'পরিচালকদের ঋণ', 'liability', '2200', {
+      cashFlow: 'financing',
+    }),
     // ------------------------------------------------------------ equity
     G('3000', 'Equity', 'মালিকানা স্বত্ব', 'equity'),
     A('3101', 'Share capital', 'শেয়ার মূলধন', 'equity', '3000'),
@@ -157,6 +171,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     A('4204', 'Cancellation charges forfeited', 'বাতিলকরণ চার্জ', 'income', '4200'),
     A('4205', 'Interest income', 'সুদ আয়', 'income', '4200'),
     A('4206', 'Miscellaneous income', 'বিবিধ আয়', 'income', '4200'),
+    A('4207', 'Gain or loss on disposal of assets', 'সম্পদ বিক্রয়ে লাভ বা ক্ষতি', 'income', '4200'),
     // ------------------------------------------------------------ expenses
     G('5000', 'Expenses', 'ব্যয়', 'expense'),
     G('5100', 'Cost of sales', 'বিক্রীত পণ্যের ব্যয়', 'expense', '5000'),
@@ -201,6 +216,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     'acc.opening_balance': '3104',
     'acc.bank_charges': '5401',
     'acc.cheques_in_hand': '1123',
+    'acc.asset_disposal': '4207',
     're.customer_receivable': '1122',
     're.booking_money': '2111',
     're.customer_advance': '2112',

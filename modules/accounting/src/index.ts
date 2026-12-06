@@ -16,6 +16,7 @@ export {
   suggestMatches,
 } from './banking-rules.js';
 export { COA_TEMPLATES, type CoaTemplate, REAL_ESTATE_BD } from './coa-template.js';
+export { seedAccountingDemo } from './demo.js';
 export {
   accountingHooks,
   type EntityHookContext,
@@ -23,8 +24,31 @@ export {
   HOOK_KEYS,
   type TransitionContext,
 } from './hooks.js';
-export { manifest } from './manifest.js';
+export { depreciationJob, type DepreciationJobDeps } from './jobs.js';
+export { DEPRECIATION_JOB, manifest } from './manifest.js';
 export { AUTO_APPROVE_SETTING } from './metadata.js';
+export { DEPRECIATION_SOURCE, DISPOSAL_SOURCE, PeriodEndService } from './period-end.js';
+export { periodEndRoutes } from './period-end-routes.js';
+export {
+  addMonths,
+  balanceSheet,
+  cashFlow,
+  checkBudget,
+  closingLines,
+  fifoAging,
+  monthEnd,
+  monthlyDepreciation,
+  profitAndLoss,
+  spreadBudget,
+  trialBalance,
+} from './report-rules.js';
+export {
+  monthsBetween,
+  REPORT_ROW_LIMIT,
+  reportCsv,
+  ReportService,
+  YEAR_END_SOURCE,
+} from './reports.js';
 export { accountingRoutes, type RouteKit } from './routes.js';
 export {
   baseAmounts,
@@ -48,6 +72,7 @@ export {
 
 /**
  * This module's migrations: chart of accounts, periods, vouchers, ledger, mappings (P4-01);
- * bank accounts, cheque books, cheques, statements, reconciliations (P4-04, P4-05).
+ * bank accounts, cheque books, cheques, statements, reconciliations (P4-04, P4-05); cash-flow
+ * classes, report views, budgets, fixed assets and depreciation runs (P4-07, P4-08).
  */
 export const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));

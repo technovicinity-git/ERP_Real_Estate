@@ -1,6 +1,12 @@
 // What this worker runs (P1-07): module event handlers and scheduled jobs. Modules will add
 // theirs from their manifests' `eventHandlers` / `jobs` (02 §2) when they are built.
-import { createJobCatalog, EventRegistry, type JobCatalog, SYSTEM_JOBS } from '@nexus/core-events';
+import {
+  createJobCatalog,
+  defineScheduledJob,
+  EventRegistry,
+  type JobCatalog,
+  SYSTEM_JOBS,
+} from '@nexus/core-events';
 import { filesPurgeJob, type StorageDriver } from '@nexus/core-files';
 import {
   DELIVER_HANDLER_KEY,
@@ -26,6 +32,7 @@ import {
   webhookHandler,
   webhookRequested,
 } from '@nexus/engine';
+import { depreciationJob, type DepreciationJobDeps } from '@nexus/module-accounting';
 
 /**
  * Event handlers. Messages (P1-10): `core.deliver_message` sends each queued e-mail/SMS.
@@ -65,6 +72,8 @@ export function createCatalog(
   storage: StorageDriver,
   automations?: AutomationEngine,
   reports?: ScheduledReportDeps,
+  /** Monthly depreciation (accounting.fixed_assets, P4-08) when accounting is licensed. */
+  depreciation?: DepreciationJobDeps,
 ): JobCatalog {
   return createJobCatalog([
     ...SYSTEM_JOBS,
@@ -72,5 +81,6 @@ export function createCatalog(
     workflowEscalationJob,
     automationScheduleJob(automations ?? null),
     scheduledReportsJob(reports ?? null),
+    ...(depreciation ? [defineScheduledJob(depreciationJob(depreciation))] : []),
   ]);
 }

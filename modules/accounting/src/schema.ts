@@ -31,6 +31,8 @@ export const accAccounts = pgTable('acc_accounts', {
   cashBank: text('cash_bank').notNull().default('none'),
   requiresCostCenter: boolean('requires_cost_center').notNull().default(false),
   active: boolean('active').notNull().default(true),
+  /** Indirect cash flow section (P4-07); cash/bank accounts are the cash itself. */
+  cashFlow: text('cash_flow').notNull().default('operating'),
 });
 
 export const accFiscalYears = pgTable('acc_fiscal_years', {
@@ -39,6 +41,9 @@ export const accFiscalYears = pgTable('acc_fiscal_years', {
   startDate: date('start_date').notNull(),
   endDate: date('end_date').notNull(),
   status: text('status').notNull().default('open'),
+  closingVoucherId: uuid('closing_voucher_id'),
+  closedAt: tz('closed_at'),
+  closedBy: uuid('closed_by'),
 });
 
 export const accPeriods = pgTable('acc_periods', {
@@ -198,4 +203,102 @@ export const accBankReconciliations = pgTable('acc_bank_reconciliations', {
   ledgerEntryId: uuid('ledger_entry_id').notNull(),
   statementLineId: uuid('statement_line_id'),
   clearedOn: date('cleared_on').notNull(),
+});
+
+// ---------------------------------------------------------------- budgets, assets (P4-08)
+
+export const accBudgets = pgTable('acc_budgets', {
+  ...standardColumns({ companyScoped: true }),
+  fiscalYearId: uuid('fiscal_year_id').notNull(),
+  name: text('name').notNull(),
+  status: text('status').notNull().default('draft'),
+  checkMode: text('check_mode').notNull().default('warn'),
+  total: money('total').notNull().default('0'),
+  approvedAt: tz('approved_at'),
+  approvedBy: uuid('approved_by'),
+});
+
+export const accBudgetLines = pgTable('acc_budget_lines', {
+  ...standardColumns({ companyScoped: true }),
+  budgetId: uuid('budget_id').notNull(),
+  lineNo: integer('line_no').notNull().default(0),
+  accountId: uuid('account_id').notNull(),
+  costCenterId: uuid('cost_center_id'),
+  annual: money('annual').notNull().default('0'),
+  m01: money('m01'),
+  m02: money('m02'),
+  m03: money('m03'),
+  m04: money('m04'),
+  m05: money('m05'),
+  m06: money('m06'),
+  m07: money('m07'),
+  m08: money('m08'),
+  m09: money('m09'),
+  m10: money('m10'),
+  m11: money('m11'),
+  m12: money('m12'),
+});
+
+export const accAssets = pgTable('acc_assets', {
+  ...standardColumns({ companyScoped: true }),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  category: text('category'),
+  location: text('location'),
+  costCenterId: uuid('cost_center_id'),
+  assetAccountId: uuid('asset_account_id').notNull(),
+  accumAccountId: uuid('accum_account_id').notNull(),
+  expenseAccountId: uuid('expense_account_id').notNull(),
+  acquiredOn: date('acquired_on').notNull(),
+  depreciateFrom: date('depreciate_from').notNull(),
+  cost: money('cost').notNull(),
+  salvageValue: money('salvage_value').notNull().default('0'),
+  method: text('method').notNull().default('straight_line'),
+  usefulLifeMonths: integer('useful_life_months'),
+  ratePercent: numeric('rate_percent', { precision: 7, scale: 4 }),
+  openingDepreciation: money('opening_depreciation').notNull().default('0'),
+  accumulatedDepreciation: money('accumulated_depreciation').notNull().default('0'),
+  depreciatedTo: date('depreciated_to'),
+  status: text('status').notNull().default('active'),
+  disposedOn: date('disposed_on'),
+  disposalVoucherId: uuid('disposal_voucher_id'),
+});
+
+export const accDepreciationRuns = pgTable('acc_depreciation_runs', {
+  ...standardColumns({ companyScoped: true }),
+  periodMonth: date('period_month').notNull(),
+  voucherId: uuid('voucher_id'),
+  assetCount: integer('asset_count').notNull(),
+  total: money('total').notNull(),
+  trigger: text('trigger').notNull(),
+});
+
+export const accDepreciationLines = pgTable('acc_depreciation_lines', {
+  ...standardColumns({ companyScoped: true }),
+  runId: uuid('run_id').notNull(),
+  assetId: uuid('asset_id').notNull(),
+  amount: money('amount').notNull(),
+});
+
+// ---------------------------------------------------------------- shared masters (read only)
+
+/** core_admin's parties: the columns the reports read. */
+export const coreParties = pgTable('parties', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  nameBn: text('name_bn'),
+  deletedAt: tz('deleted_at'),
+});
+
+/** core_admin's cost centres: the columns the reports read. */
+export const coreCostCenters = pgTable('cost_centers', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  companyId: uuid('company_id').notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  nameBn: text('name_bn'),
+  deletedAt: tz('deleted_at'),
 });

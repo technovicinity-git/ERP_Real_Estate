@@ -303,6 +303,8 @@ describe('designers (P3-09..P3-11)', () => {
       'accounting.voucher.submit',
       'accounting.voucher.post',
       'accounting.voucher.reverse',
+      'accounting.budget.approve',
+      'accounting.budget.reopen',
     ]);
     expect(ctx.permissions.map((p) => p.key)).toContain('hr.employee.read');
   });

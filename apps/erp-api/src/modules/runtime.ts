@@ -12,6 +12,8 @@ import {
   bankingRoutes,
   BankingService,
   type NumberIssuer,
+  periodEndRoutes,
+  PeriodEndService,
   type RouteKit,
 } from '@nexus/module-accounting';
 import { eq } from 'drizzle-orm';
@@ -36,6 +38,7 @@ export interface ModuleRuntimes {
   router: Router;
   accounting: AccountingService | null;
   banking: BankingService | null;
+  periodEnd: PeriodEndService | null;
 }
 
 function requireAnyPermission(keys: readonly string[]): RequestHandler {
@@ -74,6 +77,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   const router = Router();
   let accounting: AccountingService | null = null;
   let banking: BankingService | null = null;
+  let periodEnd: PeriodEndService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -84,10 +88,17 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
       documentTypes: () =>
         deps.modules.catalog().documentTypes.filter((d) => d.module === 'accounting'),
     });
-    const hooks = accountingHooks(accounting, {
-      mappingKeys: () =>
-        deps.modules.loaded.flatMap((m) => m.accountMappings.map((a) => ({ ...a, module: m.key }))),
-    });
+    periodEnd = new PeriodEndService(accounting);
+    const hooks = accountingHooks(
+      accounting,
+      {
+        mappingKeys: () =>
+          deps.modules.loaded.flatMap((m) =>
+            m.accountMappings.map((a) => ({ ...a, module: m.key })),
+          ),
+      },
+      periodEnd,
+    );
     for (const [key, hook] of Object.entries(hooks.entityHooks))
       deps.entityHooks.register(key, hook);
     for (const [key, hook] of Object.entries(hooks.workflowHooks))
@@ -96,7 +107,8 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     const kit = routeKit(deps.db);
     router.use(accountingRoutes(accounting, kit));
     router.use(bankingRoutes(banking, kit));
+    router.use(periodEndRoutes(periodEnd, kit));
   }
 
-  return { router, accounting, banking };
+  return { router, accounting, banking, periodEnd };
 }

@@ -92,6 +92,8 @@ export class MockMeta {
   withDashboard = false;
   /** Simulates an installed config package that added the custom "Site visit" entity. */
   customEntity = false;
+  /** Entities added to the bootstrap (e.g. accounting.budget to switch on the budget check). */
+  extraEntities: MetaBootstrapResponse['entities'] = [];
   /** The last import request and how often its job was polled (P2-17). */
   importBody: unknown = null;
   importPolls = 0;
@@ -205,7 +207,8 @@ export class MockMeta {
   }
 
   bootstrap(): MetaBootstrapResponse {
-    const base = bootstrapFixture();
+    const fixture = bootstrapFixture();
+    const base = { ...fixture, entities: [...fixture.entities, ...this.extraEntities] };
     if (!this.customEntity) return base;
     return {
       ...base,

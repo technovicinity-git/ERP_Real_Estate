@@ -322,6 +322,7 @@ GET  /accounting/ledger?accountId=&from=&to=
 GET  /accounting/trial-balance?asOf=
 POST /accounting/periods/:id/lock
 POST /accounting/banks/:id/reconcile        # built P4-05, see §4.y
+GET  /accounting/reports/:key              # built P4-07, see §4.z (ledger and trial balance live here)
 ```
 
 ### 4.8 Webhooks / public endpoints
@@ -428,5 +429,18 @@ GET /v1/releases/:channel/latest
 | `POST /accounting/banks/:id/statement-lines/:lineId/post {accountId, partyId?, costCenterId?, narration?}` → 201 `{voucherId, docNo}` (PV/RV for a bank-only line, matched) | `acc.bank.reconcile` + `acc.voucher.post` |
 
 Bank accounts and cheque books use the generic entity API (`/e/accounting.bank_account`, `/e/accounting.cheque_book`; `next_no` is read-only).
+
+### 4.z Reports, budgets, fixed assets, year-end (built P4-07, P4-08)
+| Route | Key |
+|---|---|
+| `GET /accounting/reports/:key?from=&to=&asOf=&fiscalYearId=&accountId=&partyId=&costCenterId=&nature=&showZero=&groupsOnly=` — `key` ∈ `general_ledger, party_ledger, day_book, cash_book, bank_book, trial_balance, profit_loss, balance_sheet, cash_flow, aging, cost_center, budget_vs_actual`; answer discriminated by `report` (`AccountingReportSchema` in contracts). Amounts are decimal strings; ledgers carry opening, running balance, `particulars` (the other side) and `truncated` past 5,000 rows; the balance sheet includes the unclosed profit and a `difference` (0.00 when it balances); the cash flow (indirect) ends at the cash/bank balance with a `difference`; aging is FIFO into 0–30 / 31–60 / 61–90 / 90+ days with unapplied advances | `acc.report.read` |
+| `GET /accounting/reports/:key/csv` — the same report as CSV (UTF-8 BOM, CRLF, formula-injection guard); audited | `acc.report.export` |
+| `POST /accounting/budget-check {date, lines: [{accountId, costCenterId?, debit?, credit?}], voucherId?}` → `{mode, budget, exceeded: [{account…, budget, actual, voucher, over}]}` (approved budget of the date's fiscal year, months up to the date) | `acc.voucher.create`, `acc.voucher.update` or `acc.voucher.read` |
+| `GET /accounting/assets` → `{items, runs, totals}` | `acc.asset.read` |
+| `POST /accounting/depreciation/run {month: 'YYYY-MM'}` → 201 `{run}` when posted, 200 `{run, skipped: 'already_run'}` or `{run: null, skipped: 'nothing_due'}` | `acc.asset.depreciate` |
+| `POST /accounting/assets/:id/dispose {date, proceeds, proceedsAccountId?, partyId?, version, narration?}` → `{asset, docNo, gain}` (gain/loss to mapping `acc.asset_disposal`; 422 `depreciated_after` when depreciation was posted past the date) | `acc.asset.dispose` |
+| `POST /accounting/fiscal-years/:id/close` → `{fiscalYearId, closingVoucherId, docNo, netProfit, nextFiscalYear}` (422 `unposted_vouchers`, `earlier_year_open`); `POST /accounting/fiscal-years/:id/reopen {reason}` → `{fiscalYearId, reversalDocNo}` (422 `later_year_closed`) | `acc.period.close` |
+
+Budgets and assets use the generic entity API (`/e/accounting.budget` with child `lines`, `/e/accounting.asset`); budget transitions `approve` / `reopen` (`wf.budget.<t>`, hooks also require `acc.budget.approve`). With a block-mode budget, voucher `submit` and `post` answer 422 `BUSINESS_RULE` / `budget_exceeded`. The scheduled job `accounting.depreciation` (daily, Auto by default, Manual in platform settings) posts last month for every company, once.
 
 Vouchers, accounts, mappings, parties and cost centres use the generic entity API (`/e/accounting.voucher`, `/e/accounting.account`, `/e/accounting.account_mapping`, `/e/core_admin.party`, `/e/core_admin.cost_center`); voucher transitions use `/e/accounting.voucher/:id/transition` (`wf.voucher.<transition>`). `GET /e/:entity/:id` now also returns titles of child-row lookups as `<table field>.<lookup field>` (e.g. `lines.party_id`).

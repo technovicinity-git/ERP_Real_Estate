@@ -7,14 +7,25 @@
 // Ctrl+S saves the draft, Ctrl+Enter submits. Pasting rows from a spreadsheet fills lines
 // (code, [party, cost centre,] debit, credit). The server re-checks everything when saving,
 // submitting and posting; this grid only makes entry fast and the balance visible.
-import { useAccountPicker, useLookupSearch } from '@nexus/api-client';
-import { type AccountPickerItem, Decimal, toMoneyString } from '@nexus/contracts';
+import {
+  useAccountPicker,
+  useBudgetCheck,
+  useLookupSearch,
+  useMetaBootstrap,
+} from '@nexus/api-client';
+import {
+  type AccountPickerItem,
+  type BudgetCheckRequest,
+  Decimal,
+  toMoneyString,
+} from '@nexus/contracts';
 import { formatMoney } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
   Badge,
   Button,
   cn,
+  InlineAlert,
   Input,
   LookupInput,
   Popover,
@@ -567,6 +578,13 @@ export function VoucherLines({
         </ul>
       ) : null}
       {errors['lines'] ? <p className="text-sm text-danger">{errors['lines']}</p> : null}
+      {!readOnly ? (
+        <BudgetWarning
+          date={typeof record['posting_date'] === 'string' ? record['posting_date'] : ''}
+          voucherId={typeof record['id'] === 'string' ? record['id'] : null}
+          lines={lines}
+        />
+      ) : null}
       {activeLine ? (
         <div className="grid gap-2 rounded-card border bg-muted/30 p-2 text-sm md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <label className="flex flex-col gap-1">
@@ -785,5 +803,64 @@ function LineMenu({
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * Budget check while entering (P4-08): the lines against the approved budget of the year, a
+ * moment after typing stops. Warn mode shows it; block mode says submit will be refused.
+ */
+function BudgetWarning({
+  date,
+  voucherId,
+  lines,
+}: {
+  date: string;
+  voucherId: string | null;
+  lines: readonly VoucherLine[];
+}) {
+  const { t, locale } = useI18n();
+  const bootstrap = useMetaBootstrap(locale);
+  const budgets = bootstrap.data?.entities.some((e) => e.key === 'accounting.budget') ?? false;
+  const wanted = useMemo<BudgetCheckRequest | null>(() => {
+    const picked = lines
+      .filter((l) => l.account_id && !dec(l.debit).isZero())
+      .map((l) => ({
+        accountId: l.account_id,
+        costCenterId: l.cost_center_id || null,
+        debit: toMoneyString(dec(l.debit)),
+        credit: '0.00',
+      }));
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) && picked.length
+      ? { date, lines: picked, voucherId }
+      : null;
+  }, [date, lines, voucherId]);
+  const [body, setBody] = useState<BudgetCheckRequest | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setBody(wanted), 600);
+    return () => clearTimeout(timer);
+  }, [wanted]);
+  const check = useBudgetCheck(body ?? { date: '', lines: [] }, budgets && body !== null);
+  const out = check.data;
+  if (!budgets || !body || !out || out.mode === 'none' || !out.exceeded.length) return null;
+  const amount = (v: string) => formatMoney(v, { locale, symbol: false });
+  return (
+    <InlineAlert tone={out.mode === 'block' ? 'danger' : 'warning'}>
+      <p className="font-medium">
+        {t(out.mode === 'block' ? 'acc.budget.blocked' : 'acc.budget.warning')}
+      </p>
+      <ul className="list-disc ps-5">
+        {out.exceeded.map((e) => (
+          <li key={`${e.accountId}-${e.costCenterId ?? ''}`}>
+            {t('acc.budget.over', {
+              account: `${e.accountCode} ${e.accountName}${e.costCenterName ? ` (${e.costCenterName})` : ''}`,
+              over: amount(e.over),
+              budget: amount(e.budget),
+              used: amount(e.actual),
+            })}
+          </li>
+        ))}
+      </ul>
+    </InlineAlert>
   );
 }

@@ -2,22 +2,36 @@
 // Fiscal years and periods (08-MODULES/accounting.md §1, P4-01): lock a period to stop postings
 // into it (and unlock with the same key), open the next fiscal year, and — for a company
 // without books — set them up from the "Real Estate BD" template (chart of accounts, this
-// fiscal year, posting-account mappings, voucher number series). List pattern (14 §4).
+// fiscal year, posting-account mappings, voucher number series). Year-end close (P4-08): the
+// closing journal brings income and expense to retained earnings, the year locks and the next
+// one opens; reopen (with a reason) reverses it. List pattern (14 §4).
 import {
+  isApiError,
   useAccountingSetup,
   useAccountPicker,
   useCan,
+  useCloseFiscalYear,
   useCreateFiscalYear,
   useFiscalYears,
   useLockPeriod,
+  useReopenFiscalYear,
 } from '@nexus/api-client';
-import { addDays } from '@nexus/contracts';
+import { addDays, type FiscalYear } from '@nexus/contracts';
+import { formatMoney } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
   Badge,
   Button,
   DateText,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   EmptyState,
+  FormField,
+  InlineAlert,
   PageHeader,
   Table,
   TableBody,
@@ -25,8 +39,10 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Textarea,
   toast,
 } from '@nexus/ui';
+import { type FormEvent, useId, useState } from 'react';
 
 import { ErrorAlert, QueryState } from '../admin/common';
 
@@ -39,6 +55,11 @@ export function FiscalYears() {
   const setup = useAccountingSetup();
   const canLock = useCan('acc.period.lock');
   const canSetup = useCan('acc.account.create');
+  const canClose = useCan('acc.period.close');
+  const [yearDialog, setYearDialog] = useState<{
+    kind: 'close' | 'reopen';
+    year: FiscalYear;
+  } | null>(null);
   const noBooks = accounts.data !== undefined && accounts.data.length === 0;
   const last = years.data?.at(-1);
   return (
@@ -103,6 +124,20 @@ export function FiscalYears() {
                 <Badge variant={y.status === 'open' ? 'secondary' : 'outline'}>
                   {t(`acc.periods.status.${y.status}`)}
                 </Badge>
+                {canClose ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ms-auto"
+                    onClick={() =>
+                      setYearDialog({ kind: y.status === 'open' ? 'close' : 'reopen', year: y })
+                    }
+                  >
+                    {y.status === 'open'
+                      ? t('acc.yearEnd.close', { name: y.name })
+                      : t('acc.yearEnd.reopen', { name: y.name })}
+                  </Button>
+                ) : null}
               </h2>
               <div className="overflow-x-auto rounded-card border">
                 <Table>
@@ -173,6 +208,120 @@ export function FiscalYears() {
             </section>
           ))}
       </QueryState>
+      <Dialog open={yearDialog !== null} onOpenChange={(open) => !open && setYearDialog(null)}>
+        <DialogContent closeLabel={t('shell.nav.close')} className="max-w-lg">
+          {yearDialog ? (
+            <YearEndDialog
+              kind={yearDialog.kind}
+              year={yearDialog.year}
+              onDone={() => setYearDialog(null)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
+  );
+}
+
+function YearEndDialog({
+  kind,
+  year,
+  onDone,
+}: {
+  kind: 'close' | 'reopen';
+  year: FiscalYear;
+  onDone: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const close = useCloseFiscalYear();
+  const reopen = useReopenFiscalYear();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const pending = close.isPending || reopen.isPending;
+  const failed = (e: unknown) => setError(isApiError(e) ? e.message : t('errors.network'));
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (kind === 'close') {
+      close.mutate(year.id, {
+        onSuccess: (r) => {
+          toast.success(
+            t('acc.yearEnd.closed', {
+              name: year.name,
+              profit: formatMoney(r.netProfit, { locale }),
+            }),
+          );
+          onDone();
+        },
+        onError: failed,
+      });
+      return;
+    }
+    if (!reason.trim()) {
+      setError(t('form.required'));
+      document.getElementById(`${id}-reason`)?.focus();
+      return;
+    }
+    reopen.mutate(
+      { id: year.id, reason: reason.trim() },
+      {
+        onSuccess: () => {
+          toast.success(t('acc.yearEnd.reopened', { name: year.name }));
+          onDone();
+        },
+        onError: failed,
+      },
+    );
+  };
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <DialogHeader>
+        <DialogTitle>
+          {t(kind === 'close' ? 'acc.yearEnd.closeTitle' : 'acc.yearEnd.reopenTitle', {
+            name: year.name,
+          })}
+        </DialogTitle>
+        <DialogDescription>
+          {t(kind === 'close' ? 'acc.yearEnd.closeHelp' : 'acc.yearEnd.reopenHelp', {
+            date: year.endDate,
+          })}
+        </DialogDescription>
+      </DialogHeader>
+      {kind === 'close' ? (
+        <ul className="list-disc ps-5 text-sm text-muted-foreground">
+          <li>{t('acc.yearEnd.step1')}</li>
+          <li>{t('acc.yearEnd.step2')}</li>
+          <li>{t('acc.yearEnd.step3')}</li>
+        </ul>
+      ) : (
+        <FormField
+          id={`${id}-reason`}
+          label={t('acc.yearEnd.reason')}
+          {...(error === t('form.required') ? { error } : {})}
+        >
+          {(p) => (
+            <Textarea {...p} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+          )}
+        </FormField>
+      )}
+      {error && error !== t('form.required') ? (
+        <InlineAlert tone="danger">{error}</InlineAlert>
+      ) : null}
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          {t('security.cancel')}
+        </Button>
+        <Button
+          type="submit"
+          variant={kind === 'close' ? 'default' : 'destructive'}
+          disabled={pending}
+        >
+          {pending
+            ? t('admin.saving')
+            : t(kind === 'close' ? 'acc.yearEnd.confirmClose' : 'acc.yearEnd.confirmReopen')}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

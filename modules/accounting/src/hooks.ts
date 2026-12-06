@@ -14,11 +14,17 @@
 //     is fixed and it can't be deleted once cheques or statements use it;
 //   - accounting.cheque_book: a valid leaf range that doesn't overlap another book of the bank;
 //     `next_no` is the register's (starts at `first_no`); range start/prefix/bank fixed once a
-//     leaf is used, and a used book can't be deleted.
+//     leaf is used, and a used book can't be deleted;
+//   - accounting.budget (P4-08): drafts only are edited/deleted; after a save each line's months
+//     are spread (or summed) and the total stored; budget.approve = one approved budget per
+//     fiscal year (needs acc.budget.approve); a block-mode budget refuses voucher submit/post;
+//   - accounting.asset (P4-08): sane amounts and accounts; cost/accounts/method fixed once
+//     depreciated; a depreciated or disposed asset can't be deleted.
 import { AppError } from '@nexus/contracts';
 import type { RepoContext } from '@nexus/db';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 
+import type { PeriodEndService } from './period-end.js';
 import {
   accAccounts,
   accBankAccounts,
@@ -68,6 +74,10 @@ export const HOOK_KEYS = {
   mapping: 'accounting.account_mapping',
   bankAccount: 'accounting.bank_account',
   chequeBook: 'accounting.cheque_book',
+  budget: 'accounting.budget',
+  asset: 'accounting.asset',
+  budgetApprove: 'accounting.budget.approve',
+  budgetReopen: 'accounting.budget.reopen',
   submit: 'accounting.voucher.submit',
   post: 'accounting.voucher.post',
   reverse: 'accounting.voucher.reverse',
@@ -264,6 +274,7 @@ async function checkChequeBook(ctx: EntityHookContext) {
 export function accountingHooks(
   service: AccountingService,
   deps: Pick<AccountingDeps, 'mappingKeys'>,
+  periodEnd?: PeriodEndService,
 ) {
   const onlyDrafts = (ctx: EntityHookContext) => {
     const status = ctx.previous?.['status'];
@@ -361,6 +372,51 @@ export function accountingHooks(
     },
   };
 
+  if (periodEnd) {
+    const budgetDraftOnly = (ctx: EntityHookContext) => {
+      const status = ctx.previous?.['status'];
+      if (status && status !== 'draft') {
+        throw new AppError(
+          'BUSINESS_RULE',
+          'An approved budget can’t be changed: reopen it first',
+          {
+            rule: 'budget_approved',
+          },
+        );
+      }
+    };
+    const refresh = async (ctx: EntityHookContext) => {
+      const id = ctx.record['id'];
+      if (typeof id === 'string') await periodEnd.refreshBudget(ctx.repo, id);
+    };
+    entityHooks[HOOK_KEYS.budget] = {
+      beforeCreate: (ctx) => {
+        ctx.record['status'] = 'draft';
+      },
+      beforeUpdate: budgetDraftOnly,
+      beforeDelete: budgetDraftOnly,
+      afterCreate: refresh,
+      afterUpdate: refresh,
+    };
+    entityHooks[HOOK_KEYS.asset] = {
+      beforeCreate: (ctx) => periodEnd.checkAsset(ctx.repo, ctx.record, null),
+      beforeUpdate: (ctx) => periodEnd.checkAsset(ctx.repo, ctx.record, ctx.previous),
+      beforeDelete: async (ctx) => {
+        const id = ctx.previous?.['id'];
+        if (
+          ctx.previous?.['status'] === 'disposed' ||
+          (typeof id === 'string' && (await periodEnd.assetInUse(ctx.repo, id)))
+        ) {
+          throw new AppError(
+            'BUSINESS_RULE',
+            'Depreciation is posted for this asset: dispose of it instead',
+            { rule: 'asset_depreciated' },
+          );
+        }
+      },
+    };
+  }
+
   async function checkMapping(ctx: EntityHookContext) {
     const raw = ctx.record['mapping_key'] ?? ctx.previous?.['mapping_key'];
     const key = typeof raw === 'string' ? raw : '';
@@ -408,9 +464,11 @@ export function accountingHooks(
   const workflowHooks: Record<string, (ctx: TransitionContext) => Promise<void>> = {
     [HOOK_KEYS.submit]: async (ctx) => {
       await service.assertPostable(ctx.repo, ctx.recordId);
+      await periodEnd?.assertWithinBudget(ctx.repo, ctx.recordId);
     },
     [HOOK_KEYS.post]: async (ctx) => {
       await require(ctx, 'acc.voucher.post');
+      await periodEnd?.assertWithinBudget(ctx.repo, ctx.recordId);
       await service.postExisting(ctx.repo, ctx.recordId);
     },
     [HOOK_KEYS.reverse]: async (ctx) => {
@@ -418,6 +476,15 @@ export function accountingHooks(
       await service.reverse(ctx.repo, ctx.recordId, ctx.comment ?? '');
     },
   };
+  if (periodEnd) {
+    workflowHooks[HOOK_KEYS.budgetApprove] = async (ctx) => {
+      await require(ctx, 'acc.budget.approve');
+      await periodEnd.approveBudget(ctx.repo, ctx.recordId);
+    };
+    workflowHooks[HOOK_KEYS.budgetReopen] = async (ctx) => {
+      await require(ctx, 'acc.budget.approve');
+    };
+  }
 
   return { entityHooks, workflowHooks };
 }

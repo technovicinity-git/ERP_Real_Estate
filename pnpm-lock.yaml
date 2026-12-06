@@ -700,6 +700,9 @@ importers:
       '@nexus/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@nexus/module-accounting':
+        specifier: workspace:*
+        version: link:../../modules/accounting
       bullmq:
         specifier: 6.7.6
         version: 6.7.6(ioredis@6.0.0)(pg@8.23.1)

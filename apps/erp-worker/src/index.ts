@@ -17,6 +17,7 @@ import {
   modulesForLicense,
   NotificationService,
 } from '@nexus/engine';
+import { AccountingService, PeriodEndService } from '@nexus/module-accounting';
 import { sql } from 'drizzle-orm';
 
 import { loadWorkerConfig, type WorkerConfig } from './config.js';
@@ -124,6 +125,22 @@ const numbering = new NumberingService({
   prefixOf: (key) => modules.catalog().documentTypes.find((d) => d.key === key)?.prefix,
 });
 
+// Monthly depreciation (P4-08): the same accounting service as erp-api, numbering included.
+const depreciation = modules.loaded.some((m) => m.key === 'accounting')
+  ? {
+      periodEnd: new PeriodEndService(
+        new AccountingService({
+          numbering,
+          mappingKeys: () =>
+            modules.loaded.flatMap((m) => m.accountMappings.map((a) => ({ ...a, module: m.key }))),
+          documentTypes: () =>
+            modules.catalog().documentTypes.filter((d) => d.module === 'accounting'),
+        }),
+      ),
+      enabled: () => modules.hasFeature('accounting.fixed_assets'),
+    }
+  : undefined;
+
 const worker = await startWorker({
   license,
   db: database.db,
@@ -149,13 +166,18 @@ const worker = await startWorker({
     },
   ),
   // Same storage as erp-api (FILES_DIR): the orphan purge deletes their bytes (P1-08).
-  catalog: createCatalog(storage, automations, {
-    db: database.db,
-    metadata,
+  catalog: createCatalog(
     storage,
-    messaging,
-    pdf,
-  }),
+    automations,
+    {
+      db: database.db,
+      metadata,
+      storage,
+      messaging,
+      pdf,
+    },
+    depreciation,
+  ),
   logger,
   concurrency: config.concurrency,
   relayIntervalMs: config.relayIntervalMs,

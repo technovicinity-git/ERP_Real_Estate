@@ -1,7 +1,8 @@
 // accounting manifest (docs/08-MODULES/accounting.md, 09 §2.1; P4-01..P4-03, P4-06): the chart
 // of accounts, fiscal periods, vouchers with the `voucher` workflow, account mappings, the
 // coded voucher lines grid and the posting hooks; bank accounts, cheque books, the cheque
-// register and bank reconciliation (P4-04, P4-05).
+// register and bank reconciliation (P4-04, P4-05); financial reports, year-end close, budgets
+// and fixed assets with monthly depreciation (P4-07, P4-08).
 import { defineModule, entityPermissions, menuPermissions } from '@nexus/core-metadata';
 
 import {
@@ -16,6 +17,19 @@ import {
   voucherLine,
   workflow,
 } from './metadata.js';
+import {
+  asset,
+  budget,
+  budgetLine,
+  budgetWorkflow,
+  fiscalYear,
+  periodEndForms,
+  periodEndViews,
+  reports,
+} from './metadata-period-end.js';
+
+/** Key of the monthly depreciation job (erp-worker). */
+export const DEPRECIATION_JOB = 'accounting.depreciation';
 
 export const manifest = defineModule({
   key: 'accounting',
@@ -27,7 +41,36 @@ export const manifest = defineModule({
     {
       key: 'accounting.budgets',
       label: { en: 'Budgets', bn: 'বাজেট' },
-      owns: { permissions: ['acc.budget.*'] },
+      description: {
+        en: 'Yearly budgets by account and cost centre, a check on vouchers and budget vs actual.',
+        bn: 'হিসাব ও খরচ কেন্দ্রভিত্তিক বার্ষিক বাজেট, ভাউচারে বাজেট যাচাই ও বাজেট বনাম প্রকৃত।',
+      },
+      owns: {
+        permissions: ['acc.budget.*', 'menu.acc.budgets'],
+        entities: ['accounting.budget', 'accounting.budget_line'],
+        forms: ['budget.default'],
+        views: ['budget.list'],
+        workflows: ['budget'],
+        menus: ['acc.budgets'],
+        routes: ['/accounting/budget-check'],
+      },
+    },
+    {
+      key: 'accounting.fixed_assets',
+      label: { en: 'Fixed assets', bn: 'স্থায়ী সম্পদ' },
+      description: {
+        en: 'Asset register, monthly depreciation (automatic or on demand) and disposals.',
+        bn: 'সম্পদ রেজিস্টার, মাসিক অবচয় (স্বয়ংক্রিয় বা চাহিদামতো) ও নিষ্পত্তি।',
+      },
+      owns: {
+        permissions: ['acc.asset.*', 'menu.acc.assets'],
+        entities: ['accounting.asset'],
+        forms: ['asset.default'],
+        views: ['asset.list'],
+        menus: ['acc.assets'],
+        jobs: [DEPRECIATION_JOB],
+        routes: ['/accounting/assets*', '/accounting/depreciation*'],
+      },
     },
   ],
   permissions: [
@@ -56,6 +99,13 @@ export const manifest = defineModule({
       'print',
     ]),
     ...entityPermissions('acc.period', { en: 'accounting periods', bn: 'হিসাব সময়কাল' }, [
+      'read',
+      {
+        action: 'close',
+        label: { en: 'Close and reopen fiscal years', bn: 'অর্থবছর বন্ধ ও পুনরায় খোলা' },
+        risk: 'high',
+        supportsScope: false,
+      },
       {
         action: 'lock',
         label: { en: 'Lock accounting periods', bn: 'হিসাব সময়কাল লক' },
@@ -108,7 +158,28 @@ export const manifest = defineModule({
       'approve',
       'export',
     ]),
+    ...entityPermissions('acc.asset', { en: 'fixed assets', bn: 'স্থায়ী সম্পদ' }, [
+      'read',
+      'create',
+      'update',
+      'delete',
+      {
+        action: 'depreciate',
+        label: { en: 'Run depreciation', bn: 'অবচয় চালানো' },
+        risk: 'medium',
+        supportsScope: false,
+      },
+      {
+        action: 'dispose',
+        label: { en: 'Dispose of fixed assets', bn: 'স্থায়ী সম্পদ নিষ্পত্তি' },
+        risk: 'high',
+      },
+      'export',
+    ]),
     ...menuPermissions([
+      { key: 'acc.reports', label: { en: 'Financial reports', bn: 'আর্থিক রিপোর্ট' } },
+      { key: 'acc.budgets', label: { en: 'Budgets', bn: 'বাজেট' } },
+      { key: 'acc.assets', label: { en: 'Fixed assets', bn: 'স্থায়ী সম্পদ' } },
       { key: 'acc.vouchers', label: { en: 'Vouchers', bn: 'ভাউচার' } },
       { key: 'acc.ledger', label: { en: 'General ledger', bn: 'সাধারণ খতিয়ান' } },
       { key: 'acc.accounts', label: { en: 'Chart of accounts', bn: 'হিসাবের তালিকা' } },
@@ -195,6 +266,16 @@ export const manifest = defineModule({
       label: { en: 'Reverse with a new voucher', bn: 'নতুন ভাউচারে রিভার্স' },
       entity: 'accounting.voucher',
     },
+    {
+      key: 'accounting.budget.approve',
+      label: { en: 'Approve the budget of a fiscal year', bn: 'অর্থবছরের বাজেট অনুমোদন' },
+      entity: 'accounting.budget',
+    },
+    {
+      key: 'accounting.budget.reopen',
+      label: { en: 'Reopen an approved budget', bn: 'অনুমোদিত বাজেট পুনরায় খোলা' },
+      entity: 'accounting.budget',
+    },
   ],
   accountMappings: [
     {
@@ -230,13 +311,30 @@ export const manifest = defineModule({
       },
       accountType: 'asset',
     },
+    {
+      key: 'acc.asset_disposal',
+      label: { en: 'Gain or loss on disposal of assets', bn: 'সম্পদ নিষ্পত্তিতে লাভ বা ক্ষতি' },
+      accountType: 'income',
+    },
   ],
   // Menu groups (served by /meta/bootstrap, P2-11; visible per `menu.<item>`).
   metadata: {
-    entities: [account, voucher, voucherLine, accountMapping, bankAccount, chequeBook],
-    forms,
-    views,
-    workflows: [workflow],
+    entities: [
+      account,
+      voucher,
+      voucherLine,
+      accountMapping,
+      bankAccount,
+      chequeBook,
+      fiscalYear,
+      budget,
+      budgetLine,
+      asset,
+    ],
+    forms: [...forms, ...periodEndForms],
+    views: [...views, ...periodEndViews],
+    workflows: [workflow, budgetWorkflow],
+    reports,
     settings,
     menus: [
       {
@@ -305,6 +403,24 @@ export const manifest = defineModule({
             },
             icon: 'bank',
             path: '/accounting/ledger',
+          },
+          {
+            key: 'acc.reports',
+            label: { en: 'Financial reports', bn: 'আর্থিক রিপোর্ট' },
+            icon: 'report',
+            path: '/accounting/reports',
+          },
+          {
+            key: 'acc.budgets',
+            label: { en: 'Budgets', bn: 'বাজেট' },
+            icon: 'dashboard',
+            path: '/e/accounting/budget',
+          },
+          {
+            key: 'acc.assets',
+            label: { en: 'Fixed assets', bn: 'স্থায়ী সম্পদ' },
+            icon: 'building',
+            path: '/accounting/assets',
           },
         ],
         order: 200,

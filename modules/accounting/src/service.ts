@@ -702,6 +702,8 @@ export class AccountingService implements AccountingPublic {
       startDate: y.startDate,
       endDate: y.endDate,
       status: y.status as 'open' | 'closed',
+      closingVoucherId: y.closingVoucherId,
+      closedAt: y.closedAt?.toISOString() ?? null,
       periods: periods
         .filter((p) => p.fiscalYearId === y.id)
         .map((p) => ({
@@ -754,6 +756,7 @@ export class AccountingService implements AccountingPublic {
           control: a.control ?? 'none',
           cashBank: a.cashBank ?? 'none',
           requiresCostCenter: a.costCenter === true,
+          cashFlow: a.cashFlow ?? (a.type === 'equity' ? 'financing' : 'operating'),
         })),
       );
       accounts = template.accounts.length;

@@ -293,8 +293,17 @@ export function compileReport(def: ReportDefinition, ctx: CompileContext): Compi
       op: flt.op,
       ...(value === undefined ? {} : { value }),
     } as Filter;
+    // View columns carry no metadata: a parameter's type tells how to compare (a date
+    // parameter against a date column, not text).
+    const paramType = flt.param ? paramDefs.get(flt.param)?.type : undefined;
+    const typed = (p: string) => {
+      const r = resolve(p, at);
+      return isView && paramType
+        ? { ...r, kind: kindOf({ type: paramType, storage: 'column' } as FieldDefinition) }
+        : r;
+    };
     try {
-      where.push(compileFilter(condition, (p) => resolve(p, at), { today: ctx.today }));
+      where.push(compileFilter(condition, typed, { today: ctx.today }));
     } catch (error) {
       if (error instanceof FilterFieldError) fail(at, 'invalid_filter', error.message);
       else throw error;

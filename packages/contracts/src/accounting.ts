@@ -54,6 +54,9 @@ export const FiscalYearSchema = z.object({
   startDate: BusinessDate,
   endDate: BusinessDate,
   status: z.enum(['open', 'closed']),
+  /** Year-end close (P4-08): the closing voucher and when. */
+  closingVoucherId: z.uuid().nullable().optional(),
+  closedAt: z.string().nullable().optional(),
   periods: z.array(PeriodSchema),
 });
 export type FiscalYear = z.infer<typeof FiscalYearSchema>;

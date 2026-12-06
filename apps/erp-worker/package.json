@@ -24,6 +24,7 @@
     "@nexus/core-workflow": "workspace:*",
     "@nexus/db": "workspace:*",
     "@nexus/engine": "workspace:*",
+    "@nexus/module-accounting": "workspace:*",
     "bullmq": "6.7.6",
     "drizzle-orm": "0.45.4",
     "ioredis": "6.0.0",

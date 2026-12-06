@@ -18,7 +18,7 @@ import {
 } from '@nexus/db';
 import { ActionRunner, effectiveMessageTemplates } from '@nexus/engine';
 import type { RuntimeLicense } from '@nexus/licensing';
-import type { AccountingService } from '@nexus/module-accounting';
+import type { AccountingService, PeriodEndService } from '@nexus/module-accounting';
 import type { Express, Router } from 'express';
 import request, { type Response } from 'supertest';
 
@@ -199,6 +199,7 @@ export async function buildAuthApp(
   settings: SettingsService;
   workflow: WorkflowService;
   accounting: AccountingService | null;
+  periodEnd: PeriodEndService | null;
 }> {
   const modules = loadModules(options.license);
   const counters = options.counters ?? new MemoryCounterStore(() => world.clock.now);
@@ -355,6 +356,7 @@ export async function buildAuthApp(
   return {
     app,
     accounting: runtimes.accounting,
+    periodEnd: runtimes.periodEnd,
     service,
     counters,
     mailer,

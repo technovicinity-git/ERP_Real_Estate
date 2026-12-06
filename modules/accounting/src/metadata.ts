@@ -119,6 +119,23 @@ export const account = {
       ],
     },
     {
+      key: 'cash_flow',
+      type: 'select',
+      label: t('Cash flow section', 'নগদ প্রবাহের অংশ'),
+      help: t(
+        'Where changes of this account show in the cash flow statement.',
+        'নগদ প্রবাহ বিবরণীতে এই হিসাবের পরিবর্তন কোথায় দেখাবে।',
+      ),
+      storage: 'column',
+      system: true,
+      default: 'operating',
+      options: [
+        { value: 'operating', label: t('Operating', 'পরিচালন') },
+        { value: 'investing', label: t('Investing', 'বিনিয়োগ') },
+        { value: 'financing', label: t('Financing', 'অর্থায়ন') },
+      ],
+    },
+    {
       key: 'requires_cost_center',
       type: 'boolean',
       label: t('Cost centre required', 'খরচ কেন্দ্র আবশ্যক'),
@@ -662,6 +679,7 @@ export const forms: FormDefinitionInput[] = [
               items: [
                 { field: 'control' },
                 { field: 'cash_bank' },
+                { field: 'cash_flow' },
                 { field: 'requires_cost_center' },
                 { field: 'active' },
               ],
