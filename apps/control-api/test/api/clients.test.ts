@@ -148,7 +148,7 @@ describe('catalog and subscriptions', () => {
     ]);
     const gh = body.presets.find((p) => p.key === 'group_housing_developer')!;
     expect(gh.selection.features).toEqual(
-      expect.arrayContaining(['group_housing.lottery', 'group_housing.portal']),
+      expect.arrayContaining(['group_housing.allocation', 'group_housing.portal']),
     );
 
     expect(

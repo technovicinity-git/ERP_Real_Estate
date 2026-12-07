@@ -540,6 +540,7 @@ export class AuthService {
           id: companies.id,
           code: companies.code,
           name: companies.name,
+          kind: companies.kind,
           isDefault: userCompanyAccess.isDefault,
           branchIds: userCompanyAccess.branchIds,
         })

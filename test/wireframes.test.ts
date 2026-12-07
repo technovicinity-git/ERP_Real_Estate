@@ -23,6 +23,12 @@ const REQUIRED = [
   'studio-workflow-designer.md',
   'studio-report-builder.md',
   'studio-print-template-editor.md',
+  'gh-boq-budget-editor.md',
+  'gh-joint-account-dashboard.md',
+  'gh-execution-task-board.md',
+  'gh-replacement-wizard.md',
+  'gh-lottery-draw.md',
+  'gh-member-portal.md',
 ];
 
 const SECTIONS = [
@@ -37,8 +43,8 @@ const SECTIONS = [
 ];
 
 const STATUS = /\*\*Status:\*\* (Draft|Changes requested|Approved)\b/;
-// Task ids may have a letter suffix (P1-04b).
-const GATES = /\*\*Gates:\*\* (P\d+-\d+[a-z]?(?:, P\d+-\d+[a-z]?)*)/;
+// Task ids may have a letter suffix (P1-04b) and phases a letter too (P5b-07).
+const GATES = /\*\*Gates:\*\* (P\d+[a-z]?-\d+[a-z]?(?:, P\d+[a-z]?-\d+[a-z]?)*)/;
 
 const files = readdirSync(path.join(ROOT, DIR)).filter(
   (f) => f.endsWith('.md') && f !== 'README.md' && !f.startsWith('_'),

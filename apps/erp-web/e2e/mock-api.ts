@@ -9,6 +9,7 @@ import { FakeNotifications } from '../test/fixtures/notifications';
 import { MockAccounting } from './mock-accounting';
 import { MockAdmin } from './mock-admin';
 import { MockCrm } from './mock-crm';
+import { MockGroupHousing } from './mock-group-housing';
 import { MockMessaging } from './mock-messaging';
 import { MockMeta } from './mock-meta';
 import { MockNumbering } from './mock-numbering';
@@ -50,6 +51,8 @@ export class MockApi {
   readonly realEstate = new MockRealEstate(this.meta.approvals);
   /** CRM leads: the pipeline kanban (P5-05). */
   readonly crm = new MockCrm();
+  /** Group housing lands, members and Groups (P5b-02/03). */
+  groupHousing = new MockGroupHousing();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
   useAdminModel = false;
 
@@ -306,6 +309,14 @@ export class MockApi {
             request.method(),
             path,
             request.postDataJSON() as unknown,
+          );
+        }
+        if (this.groupHousing.claims(path)) {
+          return this.groupHousing.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
           );
         }
         if (this.crm.claims(path)) {

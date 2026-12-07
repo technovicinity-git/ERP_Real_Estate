@@ -50,7 +50,15 @@ export const tenants = pgTable(
 export const FISCAL_YEAR_LABELS = ['long', 'full', 'compact', 'fy_end', 'start'] as const;
 export type FiscalYearLabel = (typeof FISCAL_YEAR_LABELS)[number];
 
-/** A legal entity inside a tenant. */
+/** What a company row keeps books for (accounting.md §1.1, P5b-01). */
+export const COMPANY_KINDS = ['company', 'fund'] as const;
+export type CompanyKind = (typeof COMPANY_KINDS)[number];
+
+/**
+ * A legal entity inside a tenant — or a **fund book** (`kind = 'fund'`): books that hold money
+ * on behalf of others (a group project's joint account), owned by `parent_company_id`, never
+ * consolidated into it, closed (`closed_at`) when the project closes.
+ */
 export const companies = pgTable(
   'companies',
   {
@@ -69,6 +77,15 @@ export const companies = pgTable(
     logoFileId: uuid('logo_file_id'),
     letterheadFileId: uuid('letterhead_file_id'),
     active: boolean('active').notNull().default(true),
+    kind: text('kind').$type<CompanyKind>().notNull().default('company'),
+    /** The company that runs a fund book (null for kind `company`). */
+    parentCompanyId: uuid('parent_company_id').references((): AnyPgColumn => companies.id, {
+      onDelete: 'restrict',
+    }),
+    /** The project a fund book holds money for (soft reference to the module's projects). */
+    projectId: uuid('project_id'),
+    /** A closed book takes no new postings. */
+    closedAt: timestamp('closed_at', { withTimezone: true }),
   },
   (t) => [
     foreignKey({
@@ -76,6 +93,15 @@ export const companies = pgTable(
       columns: [t.tenantId],
       foreignColumns: [tenants.id],
     }).onDelete('restrict'),
+    check('companies_kind_check', sql`${t.kind} in ('company', 'fund')`),
+    // A fund book always has an owner; a company never does.
+    check(
+      'companies_fund_parent_check',
+      sql`(${t.kind} = 'fund') = (${t.parentCompanyId} is not null)`,
+    ),
+    uniqueIndex('companies_fund_project_uq')
+      .on(t.projectId)
+      .where(sql`${t.projectId} is not null and ${t.deletedAt} is null`),
     index('companies_tenant_id_idx').on(t.tenantId),
     uniqueIndex('companies_tenant_code_uq')
       .on(t.tenantId, t.code)

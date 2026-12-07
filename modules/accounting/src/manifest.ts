@@ -98,6 +98,21 @@ export const manifest = defineModule({
       'export',
       'print',
     ]),
+    // Fund books (P5b-01): money between books moves only as an approved transfer.
+    ...entityPermissions(
+      'acc.inter_book_transfer',
+      { en: 'inter-book transfers', bn: 'বই-থেকে-বই স্থানান্তর' },
+      [
+        'read',
+        'create',
+        {
+          action: 'approve',
+          label: { en: 'Approve inter-book transfers', bn: 'বই-থেকে-বই স্থানান্তর অনুমোদন' },
+          risk: 'high',
+        },
+        'cancel',
+      ],
+    ),
     ...entityPermissions('acc.period', { en: 'accounting periods', bn: 'হিসাব সময়কাল' }, [
       'read',
       {
@@ -189,6 +204,10 @@ export const manifest = defineModule({
       { key: 'acc.cheque_books', label: { en: 'Cheque books', bn: 'চেক বই' } },
       { key: 'acc.cheques', label: { en: 'Cheque register', bn: 'চেক রেজিস্টার' } },
       { key: 'acc.reconciliation', label: { en: 'Bank reconciliation', bn: 'ব্যাংক মিলকরণ' } },
+      {
+        key: 'acc.inter_book_transfers',
+        label: { en: 'Inter-book transfers', bn: 'বই-থেকে-বই স্থানান্তর' },
+      },
     ]),
   ],
   // Numbered documents (03 §10, P1-09).
@@ -239,6 +258,13 @@ export const manifest = defineModule({
       key: 'acc.opening',
       label: { en: 'Opening balances', bn: 'প্রারম্ভিক জের' },
       prefix: 'OB',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 'acc.inter_book_transfer',
+      label: { en: 'Inter-book transfer', bn: 'বই-থেকে-বই স্থানান্তর' },
+      prefix: 'IBT',
       defaultFormat: '{PREFIX}-{FY}-{#####}',
       defaultReset: 'fiscal_yearly',
     },
@@ -310,6 +336,13 @@ export const manifest = defineModule({
         bn: 'হাতে থাকা চেক (গৃহীত, এখনও নগদায়ন হয়নি)',
       },
       accountType: 'asset',
+    },
+    {
+      key: 'acc.interbook_clearing',
+      label: {
+        en: 'Inter-book transfers (the other side in this book)',
+        bn: 'বই-থেকে-বই স্থানান্তর (এই বইয়ের অপর পক্ষ)',
+      },
     },
     {
       key: 'acc.asset_disposal',
@@ -403,6 +436,12 @@ export const manifest = defineModule({
             },
             icon: 'bank',
             path: '/accounting/ledger',
+          },
+          {
+            key: 'acc.inter_book_transfers',
+            label: { en: 'Inter-book transfers', bn: 'বই-থেকে-বই স্থানান্তর' },
+            icon: 'bank',
+            path: '/accounting/inter-book-transfers',
           },
           {
             key: 'acc.reports',

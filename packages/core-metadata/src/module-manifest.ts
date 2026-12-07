@@ -47,8 +47,12 @@ export type CodeRefDeclaration = z.infer<typeof CodeRefDeclarationSchema>;
 export const AccountMappingDeclarationSchema = z.object({
   key: z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/, 'Use <prefix>.<name>'),
   label: I18nTextSchema,
-  /** The account type the mapped account must have. */
-  accountType: z.enum(['asset', 'liability', 'equity', 'income', 'expense']),
+  /**
+   * The account type the mapped account must have; absent = any type (a key whose account
+   * differs by book, e.g. `acc.interbook_clearing`: an expense in company books, equity in a
+   * fund book).
+   */
+  accountType: z.enum(['asset', 'liability', 'equity', 'income', 'expense']).optional(),
 });
 export type AccountMappingDeclaration = z.infer<typeof AccountMappingDeclarationSchema>;
 

@@ -141,7 +141,8 @@ describe('setup (P4-01)', () => {
     expect(out.accountsCreated).toBeGreaterThan(90);
     expect(out.fiscalYear).not.toBeNull();
     expect(out.mappingsCreated).toBeGreaterThanOrEqual(19);
-    expect(out.numberSeriesCreated).toBe(7);
+    // Seven voucher types + inter-book transfers (P5b-01).
+    expect(out.numberSeriesCreated).toBe(8);
     // Idempotent.
     const again = (await admin.post('/accounting/setup', {})).body as typeof out;
     expect(again).toMatchObject({

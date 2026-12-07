@@ -6,7 +6,7 @@ import { BusinessDate } from './dates.js';
 
 const Label = z.object({ en: z.string(), bn: z.string().optional() });
 
-export const COA_TEMPLATE_KEYS = ['real_estate_bd'] as const;
+export const COA_TEMPLATE_KEYS = ['real_estate_bd', 'project_joint_account'] as const;
 
 export const AccountingSetupRequestSchema = z.object({
   template: z.enum(COA_TEMPLATE_KEYS).default('real_estate_bd'),
@@ -74,7 +74,8 @@ export const MappingStatusItemSchema = z.object({
   key: z.string(),
   module: z.string(),
   label: Label,
-  accountType: z.enum(ACCOUNT_TYPES),
+  /** null = any account type. */
+  accountType: z.enum(ACCOUNT_TYPES).nullable(),
   mappingId: z.uuid().nullable(),
   accountId: z.uuid().nullable(),
   version: z.number().int().nullable(),
@@ -378,3 +379,90 @@ export const PostStatementLineRequestSchema = z.object({
   narration: z.string().max(500).nullish(),
 });
 export type PostStatementLineRequest = z.input<typeof PostStatementLineRequestSchema>;
+
+// ---------------------------------------------------------------- fund books (P5b-01)
+
+export const COMPANY_KINDS = ['company', 'fund'] as const;
+
+/** A book = a company row: the company's own books or a fund book (accounting.md §1.1). */
+export const BookSchema = z.object({
+  id: z.uuid(),
+  code: z.string(),
+  name: z.string(),
+  kind: z.enum(COMPANY_KINDS),
+  parentCompanyId: z.uuid().nullable(),
+  projectId: z.uuid().nullable(),
+  closedAt: z.string().nullable(),
+});
+export type Book = z.infer<typeof BookSchema>;
+export const BookListResponseSchema = z.object({ items: z.array(BookSchema) });
+
+/** Postable accounts of another book the user may work in, with the transfer defaults. */
+export const BookAccountsResponseSchema = z.object({
+  book: BookSchema,
+  items: z.array(AccountPickerItemSchema),
+  /** Default receiving/paying account (`acc.bank`) and other side (`acc.interbook_clearing`). */
+  defaults: z.object({ accountId: z.uuid().nullable(), counterAccountId: z.uuid().nullable() }),
+});
+export type BookAccountsResponse = z.infer<typeof BookAccountsResponseSchema>;
+
+export const INTER_BOOK_TRANSFER_STATUSES = ['draft', 'posted', 'cancelled'] as const;
+
+const AccountRef = z.object({ id: z.uuid(), code: z.string(), name: z.string() });
+
+export const InterBookTransferSchema = z.object({
+  id: z.uuid(),
+  docNo: z.string(),
+  version: z.number().int(),
+  fromBook: BookSchema,
+  toBook: BookSchema,
+  transferDate: BusinessDate,
+  amount: z.string(),
+  purpose: z.string(),
+  fromAccount: AccountRef,
+  fromCounterAccount: AccountRef,
+  toAccount: AccountRef,
+  toCounterAccount: AccountRef,
+  status: z.enum(INTER_BOOK_TRANSFER_STATUSES),
+  createdBy: z.uuid().nullable(),
+  createdAt: z.string(),
+  approvedBy: z.uuid().nullable(),
+  approvedAt: z.string().nullable(),
+  fromVoucher: z.object({ id: z.uuid(), docNo: z.string() }).nullable(),
+  toVoucher: z.object({ id: z.uuid(), docNo: z.string() }).nullable(),
+  sourceEntity: z.string().nullable(),
+  sourceId: z.uuid().nullable(),
+  cancelReason: z.string().nullable(),
+});
+export type InterBookTransfer = z.infer<typeof InterBookTransferSchema>;
+export const InterBookTransferListResponseSchema = z.object({
+  items: z.array(InterBookTransferSchema),
+});
+export const InterBookTransferResponseSchema = z.object({ transfer: InterBookTransferSchema });
+
+export const InterBookTransferListQuerySchema = z.object({
+  status: z.enum(INTER_BOOK_TRANSFER_STATUSES).optional(),
+});
+
+/** Drafted in the paying book (the request's company). */
+export const CreateInterBookTransferRequestSchema = z.object({
+  toCompanyId: z.uuid(),
+  transferDate: BusinessDate,
+  amount: Money,
+  purpose: z.string().trim().min(3).max(500),
+  /** Paying cash/bank account of this book. */
+  fromAccountId: z.uuid(),
+  /** Other side in this book (default `acc.interbook_clearing`). */
+  fromCounterAccountId: z.uuid().nullish(),
+  /** Receiving cash/bank account of the other book (default its `acc.bank`). */
+  toAccountId: z.uuid().nullish(),
+  /** Other side in the other book (default its `acc.interbook_clearing`). */
+  toCounterAccountId: z.uuid().nullish(),
+});
+export type CreateInterBookTransferRequest = z.infer<typeof CreateInterBookTransferRequestSchema>;
+
+export const ApproveInterBookTransferRequestSchema = z.object({ version: z.number().int() });
+export const CancelInterBookTransferRequestSchema = z.object({
+  version: z.number().int(),
+  reason: z.string().trim().min(3).max(500),
+});

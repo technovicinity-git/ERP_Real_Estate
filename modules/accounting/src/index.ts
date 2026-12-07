@@ -15,8 +15,21 @@ export {
   reconciliationSummary,
   suggestMatches,
 } from './banking-rules.js';
-export { COA_TEMPLATES, type CoaTemplate, REAL_ESTATE_BD } from './coa-template.js';
+export {
+  COA_TEMPLATES,
+  type CoaTemplate,
+  PROJECT_JOINT_ACCOUNT,
+  REAL_ESTATE_BD,
+} from './coa-template.js';
 export { seedAccountingDemo } from './demo.js';
+export { fundBookRoutes } from './fund-book-routes.js';
+export {
+  type BookRow,
+  FundBookService,
+  INTER_BOOK_SOURCE,
+  type OpenFundBookInput,
+  type TransferInput,
+} from './fund-books.js';
 export {
   accountingHooks,
   type EntityHookContext,

@@ -271,7 +271,12 @@ export function defineRepository<T extends StandardTable>(
     const out: SQL[] = [eq(col('tenantId'), ctx.tenantId)];
     if (companyColumn) {
       if (ctx.allCompanies) {
-        out.push(ctx.companyIds.length ? inArray(companyColumn, [...ctx.companyIds]) : sql`false`);
+        // Company books only: fund books are never consolidated (accounting.md §1.1).
+        out.push(
+          ctx.companyIds.length
+            ? sql`${inArray(companyColumn, [...ctx.companyIds])} and ${companyColumn} not in (select c.id from companies c where c.kind = 'fund')`
+            : sql`false`,
+        );
       } else {
         if (!ctx.companyId) {
           throw new AppError('BAD_REQUEST', `Choose a company to work with ${entity}`);

@@ -60,7 +60,7 @@ export function CompanySwitcher() {
         <SelectContent>
           {companies.map((c) => (
             <SelectItem key={c.id} value={c.id}>
-              {c.name}
+              {c.kind === 'fund' ? t('shell.company.fundBook', { company: c.name }) : c.name}
             </SelectItem>
           ))}
         </SelectContent>

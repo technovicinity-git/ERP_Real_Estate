@@ -646,6 +646,9 @@ importers:
       '@nexus/module-crm':
         specifier: workspace:*
         version: link:../../modules/crm
+      '@nexus/module-group-housing':
+        specifier: workspace:*
+        version: link:../../modules/group-housing
       '@nexus/module-real-estate':
         specifier: workspace:*
         version: link:../../modules/real-estate
@@ -821,9 +824,31 @@ importers:
 
   modules/group-housing:
     dependencies:
+      '@nexus/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@nexus/core-metadata':
         specifier: workspace:*
         version: link:../../packages/core-metadata
+      '@nexus/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      express:
+        specifier: 5.3.0
+        version: 5.3.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/express':
+        specifier: 5.0.6
+        version: 5.0.6
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.4)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@1.8.0))(msw@3.0.8(@types/node@24.19.4)(typescript@6.0.3)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   modules/hr-payroll:
     dependencies:

@@ -71,7 +71,10 @@ export function AccountMappings() {
             <TableBody>
               {items.map((m) => {
                 const options = (accounts.data ?? []).filter(
-                  (a) => !a.isGroup && a.active && a.accountType === m.accountType,
+                  (a) =>
+                    !a.isGroup &&
+                    a.active &&
+                    (m.accountType === null || a.accountType === m.accountType),
                 );
                 return (
                   <TableRow key={m.key}>

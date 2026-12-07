@@ -9,6 +9,7 @@ export * from './dates.js';
 export * from './entities.js';
 export * from './errors.js';
 export * from './filter.js';
+export * from './group-housing.js';
 export * from './messaging.js';
 export * from './meta.js';
 export * from './money.js';

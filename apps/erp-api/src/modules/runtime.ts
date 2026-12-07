@@ -12,6 +12,8 @@ import {
   AccountingService,
   bankingRoutes,
   BankingService,
+  fundBookRoutes,
+  FundBookService,
   type NumberIssuer,
   periodEndRoutes,
   PeriodEndService,
@@ -25,6 +27,11 @@ import {
   CrmService,
   type PublicKit,
 } from '@nexus/module-crm';
+import {
+  groupHousingHooks,
+  groupHousingRoutes,
+  GroupHousingService,
+} from '@nexus/module-group-housing';
 import {
   AfterSaleService,
   BookingService,
@@ -80,6 +87,8 @@ export interface ModuleRuntimes {
   accounting: AccountingService | null;
   banking: BankingService | null;
   periodEnd: PeriodEndService | null;
+  fundBooks: FundBookService | null;
+  groupHousing: GroupHousingService | null;
   realEstate: RealEstateService | null;
   bookings: BookingService | null;
   sales: SaleService | null;
@@ -145,6 +154,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let accounting: AccountingService | null = null;
   let banking: BankingService | null = null;
   let periodEnd: PeriodEndService | null = null;
+  let fundBooks: FundBookService | null = null;
   let realEstate: RealEstateService | null = null;
   let bookings: BookingService | null = null;
   let sales: SaleService | null = null;
@@ -154,6 +164,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let construction: ConstructionService | null = null;
   let rental: RentalService | null = null;
   let notices: NoticeService | null = null;
+  let groupHousing: GroupHousingService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -184,6 +195,8 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     router.use(accountingRoutes(accounting, kit));
     router.use(bankingRoutes(banking, kit));
     router.use(periodEndRoutes(periodEnd, kit));
+    fundBooks = new FundBookService(accounting, deps.numbering);
+    router.use(fundBookRoutes(fundBooks, kit));
   }
 
   if (loaded.has('real_estate')) {
@@ -285,12 +298,24 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     if (deps.publicKit) publicRouter.use(crmPublicRoutes(crm, deps.publicKit));
   }
 
+  if (loaded.has('group_housing')) {
+    groupHousing = new GroupHousingService({ parties: coreAdminPublic, numbering: deps.numbering });
+    const hooks = groupHousingHooks(groupHousing);
+    for (const [key, hook] of Object.entries(hooks.entityHooks))
+      deps.entityHooks.register(key, hook);
+    for (const [key, hook] of Object.entries(hooks.workflowHooks))
+      deps.workflowHooks.register(key, hook);
+    router.use(groupHousingRoutes(groupHousing, routeKit(deps.db)));
+  }
+
   return {
     router,
     publicRouter,
     accounting,
     banking,
     periodEnd,
+    fundBooks,
+    groupHousing,
     realEstate,
     bookings,
     sales,

@@ -302,3 +302,25 @@ export const coreCostCenters = pgTable('cost_centers', {
   nameBn: text('name_bn'),
   deletedAt: tz('deleted_at'),
 });
+
+/** Inter-book transfers (P5b-01): drafted in the paying book, posted as one voucher per book. */
+export const accInterBookTransfers = pgTable('acc_inter_book_transfers', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no').notNull(),
+  toCompanyId: uuid('to_company_id').notNull(),
+  transferDate: date('transfer_date').notNull(),
+  amount: money('amount').notNull(),
+  purpose: text('purpose').notNull(),
+  fromAccountId: uuid('from_account_id').notNull(),
+  fromCounterAccountId: uuid('from_counter_account_id').notNull(),
+  toAccountId: uuid('to_account_id').notNull(),
+  toCounterAccountId: uuid('to_counter_account_id').notNull(),
+  status: text('status').notNull().default('draft'),
+  approvedBy: uuid('approved_by'),
+  approvedAt: tz('approved_at'),
+  fromVoucherId: uuid('from_voucher_id'),
+  toVoucherId: uuid('to_voucher_id'),
+  sourceEntity: text('source_entity'),
+  sourceId: uuid('source_id'),
+  cancelReason: text('cancel_reason'),
+});

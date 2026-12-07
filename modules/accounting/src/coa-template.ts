@@ -212,6 +212,13 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     G('5400', 'Financial expenses', 'আর্থিক ব্যয়', 'expense', '5000'),
     A('5401', 'Bank charges', 'ব্যাংক চার্জ', 'expense', '5400'),
     A('5402', 'Interest on loans', 'ঋণের সুদ', 'expense', '5400'),
+    A(
+      '5403',
+      'Project support paid to joint accounts',
+      'যৌথ হিসাবে প্রকল্প সহায়তা',
+      'expense',
+      '5400',
+    ),
     A('5501', 'Depreciation', 'অবচয়', 'expense', '5000'),
     A('5601', 'Income tax expense', 'আয়কর ব্যয়', 'expense', '5000'),
   ],
@@ -221,6 +228,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     'acc.retained_earnings': '3102',
     'acc.opening_balance': '3104',
     'acc.bank_charges': '5401',
+    'acc.interbook_clearing': '5403',
     'acc.cheques_in_hand': '1123',
     'acc.asset_disposal': '4207',
     're.customer_receivable': '1122',
@@ -245,4 +253,106 @@ export const REAL_ESTATE_BD: CoaTemplate = {
   },
 };
 
-export const COA_TEMPLATES: readonly CoaTemplate[] = [REAL_ESTATE_BD];
+/**
+ * "Project Joint Account" (accounting.md §1.1, P5b-01): the chart of a fund book — the members'
+ * money held for a group project. Member deposits are a liability (members are party
+ * sub-ledgers of 2201 = the member ledger); construction work in progress by BOQ category;
+ * the developer company's money comes in as a contribution (3101), never as income.
+ */
+export const PROJECT_JOINT_ACCOUNT: CoaTemplate = {
+  key: 'project_joint_account',
+  name: { en: 'Project Joint Account', bn: 'প্রকল্প যৌথ হিসাব' },
+  accounts: [
+    G('1000', 'Assets', 'সম্পদ', 'asset'),
+    G('1100', 'Current assets', 'চলতি সম্পদ', 'asset', '1000'),
+    A('1101', 'Cash in hand', 'হাতে নগদ', 'asset', '1100', { cashBank: 'cash' }),
+    G('1110', 'Bank accounts', 'ব্যাংক হিসাব', 'asset', '1100'),
+    A('1111', 'Joint account — bank', 'যৌথ হিসাব — ব্যাংক', 'asset', '1110', { cashBank: 'bank' }),
+    G('1120', 'Receivables', 'প্রাপ্য', 'asset', '1100'),
+    A('1121', 'Member installments receivable', 'সদস্যদের প্রাপ্য কিস্তি', 'asset', '1120', {
+      control: 'receivable',
+    }),
+    A('1122', 'Cheques in hand (PDC)', 'হাতে থাকা চেক (পিডিসি)', 'asset', '1120'),
+    A('1123', 'Advance to contractors', 'ঠিকাদারকে অগ্রিম', 'asset', '1120', { control: 'advance' }),
+    G('1200', 'Construction work in progress', 'চলমান নির্মাণ কাজ', 'asset', '1000'),
+    A('1201', 'Piling and foundation', 'পাইলিং ও ভিত্তি', 'asset', '1200', {
+      cashFlow: 'investing',
+    }),
+    A('1202', 'Structure', 'কাঠামো', 'asset', '1200', { cashFlow: 'investing' }),
+    A('1203', 'Finishing', 'ফিনিশিং', 'asset', '1200', { cashFlow: 'investing' }),
+    A('1204', 'Lift and generator', 'লিফট ও জেনারেটর', 'asset', '1200', { cashFlow: 'investing' }),
+    A('1205', 'Amenities and utilities', 'সুযোগ-সুবিধা ও ইউটিলিটি', 'asset', '1200', {
+      cashFlow: 'investing',
+    }),
+    A('1206', 'Design and approval fees', 'নকশা ও অনুমোদন ফি', 'asset', '1200', {
+      cashFlow: 'investing',
+    }),
+    A('1209', 'Other construction costs', 'অন্যান্য নির্মাণ ব্যয়', 'asset', '1200', {
+      cashFlow: 'investing',
+    }),
+    G('2000', 'Liabilities', 'দায়', 'liability'),
+    G('2100', 'Current liabilities', 'চলতি দায়', 'liability', '2000'),
+    A(
+      '2101',
+      'Supplier and contractor payables',
+      'সরবরাহকারী ও ঠিকাদারের পাওনা',
+      'liability',
+      '2100',
+      {
+        control: 'payable',
+      },
+    ),
+    A('2102', 'Refunds payable to members', 'সদস্যদের ফেরতযোগ্য', 'liability', '2100', {
+      control: 'payable',
+    }),
+    A('2103', 'Retention money payable', 'জামানত (রিটেনশন) পাওনা', 'liability', '2100', {
+      control: 'payable',
+    }),
+    G('2200', 'Member deposits', 'সদস্যদের জমা', 'liability', '2000'),
+    A('2201', 'Member deposits (member ledger)', 'সদস্যদের জমা (সদস্য খতিয়ান)', 'liability', '2200', {
+      control: 'advance',
+    }),
+    G('3000', 'Fund equity', 'তহবিল', 'equity'),
+    A(
+      '3101',
+      'Contributions from the developer company',
+      'ডেভেলপার কোম্পানির অবদান',
+      'equity',
+      '3000',
+    ),
+    A('3102', 'Contingency reserve', 'আকস্মিক ব্যয় সংরক্ষণ', 'equity', '3000'),
+    A('3103', 'Accumulated surplus', 'পুঞ্জীভূত উদ্বৃত্ত', 'equity', '3000'),
+    A('3104', 'Opening balance adjustment', 'প্রারম্ভিক জের সমন্বয়', 'equity', '3000'),
+    G('4000', 'Fund income', 'তহবিলের আয়', 'income'),
+    A(
+      '4101',
+      'Forfeitures from replaced members',
+      'প্রতিস্থাপিত সদস্যদের বাজেয়াপ্ত অর্থ',
+      'income',
+      '4000',
+    ),
+    A('4102', 'Bank interest', 'ব্যাংক সুদ', 'income', '4000'),
+    A('4103', 'Other income', 'অন্যান্য আয়', 'income', '4000'),
+    G('5000', 'Fund expenses', 'তহবিলের ব্যয়', 'expense'),
+    A('5101', 'Bank charges', 'ব্যাংক চার্জ', 'expense', '5000'),
+    A('5102', 'Project administration', 'প্রকল্প প্রশাসন', 'expense', '5000'),
+  ],
+  mappings: {
+    'acc.cash': '1101',
+    'acc.bank': '1111',
+    'acc.retained_earnings': '3103',
+    'acc.opening_balance': '3104',
+    'acc.bank_charges': '5101',
+    'acc.cheques_in_hand': '1122',
+    'acc.interbook_clearing': '3101',
+    'gh.member_deposits': '2201',
+    'gh.member_receivable': '1121',
+    'gh.construction_wip': '1209',
+    'gh.contractor_payable': '2101',
+    'gh.refund_payable': '2102',
+    'gh.forfeiture_income': '4101',
+    'gh.contingency_reserve': '3102',
+  },
+};
+
+export const COA_TEMPLATES: readonly CoaTemplate[] = [REAL_ESTATE_BD, PROJECT_JOINT_ACCOUNT];

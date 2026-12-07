@@ -36,6 +36,7 @@
     "@nexus/module-accounting": "workspace:*",
     "@nexus/module-core-admin": "workspace:*",
     "@nexus/module-crm": "workspace:*",
+    "@nexus/module-group-housing": "workspace:*",
     "@nexus/module-real-estate": "workspace:*",
     "@playwright/test": "1.65.1",
     "@tailwindcss/postcss": "4.3.5",

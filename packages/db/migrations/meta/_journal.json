@@ -141,6 +141,13 @@
       "when": 1796448457686,
       "tag": "0019_license_clock",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796627904794,
+      "tag": "0020_fund_books",
+      "breakpoints": true
     }
   ]
 }

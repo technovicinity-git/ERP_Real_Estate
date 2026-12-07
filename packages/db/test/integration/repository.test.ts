@@ -333,6 +333,34 @@ describe('scoping', () => {
     );
   });
 
+  it('allCompanies never consolidates fund books (P5b-01, accounting.md §1.1)', async () => {
+    const fundId = newId();
+    await owner.pool.query(
+      `insert into tenants (id, code, name) values ($1, $2, 'Fund tenant') on conflict do nothing`,
+      [T1, `t-${T1.slice(0, 8)}`],
+    );
+    await owner.pool.query(
+      `insert into companies (id, tenant_id, code, name) values ($1, $2, $3, 'Parent') on conflict do nothing`,
+      [CO_A, T1, `P-${CO_A.slice(0, 6)}`],
+    );
+    await owner.pool.query(
+      `insert into companies (id, tenant_id, code, name, kind, parent_company_id)
+       values ($1, $2, $3, 'Joint account', 'fund', $4)`,
+      [fundId, T1, `F-${fundId.slice(0, 6)}`, CO_A],
+    );
+    const a = await as((ctx) => repo.insert(ctx, { code: 'F-A', name: 'Company row' }));
+    const f = await as((ctx) => repo.insert(ctx, { code: 'F-F', name: 'Fund row' }), {
+      companyId: fundId,
+      companyIds: [CO_A, fundId],
+    });
+    const ids = (r: { rows: { id: string }[] }) => r.rows.map((x) => x.id);
+    // Working in the fund book shows its rows; the consolidated view leaves them out.
+    expect(ids(await as((ctx) => repo.list(ctx), { companyId: fundId }))).toEqual([f.id]);
+    expect(
+      ids(await as((ctx) => repo.list(ctx), { allCompanies: true, companyIds: [CO_A, fundId] })),
+    ).toEqual([a.id]);
+  });
+
   it('row scope: "own" reaches only owned rows; "none" reaches nothing', async () => {
     const mine = await as((ctx) => repo.insert(ctx, { code: 'S-1', name: 'Alice’s' }));
     const theirs = await as((ctx) => repo.insert(ctx, { code: 'S-2', name: 'Bob’s' }), {

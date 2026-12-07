@@ -134,9 +134,11 @@ export function dynamicRepository(config: DynamicTableConfig): DynamicRepository
     const out: SQL[] = [sql`${col('tenant_id')} = ${ctx.tenantId}::uuid`];
     if (config.companyScoped) {
       if (ctx.allCompanies) {
+        // Consolidated reads span the company books only: fund books (money held for others,
+        // accounting.md §1.1) are never consolidated into their company.
         out.push(
           ctx.companyIds.length
-            ? sql`${col('company_id')} = any(${sql.param([...ctx.companyIds])}::uuid[])`
+            ? sql`${col('company_id')} = any(${sql.param([...ctx.companyIds])}::uuid[]) and ${col('company_id')} not in (select c.id from companies c where c.kind = 'fund')`
             : sql`false`,
         );
       } else {

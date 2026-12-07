@@ -27,7 +27,7 @@ function useMetaBootstrapWhen(enabled: boolean, locale: string) {
   return useMetaBootstrap(locale, { enabled });
 }
 
-export type ShellCompany = Pick<MeCompany, 'id' | 'code' | 'name'>;
+export type ShellCompany = Pick<MeCompany, 'id' | 'code' | 'name' | 'kind'>;
 
 export interface CurrentCompany {
   /** The tab's company, or the user's default; null only if the user has no companies. */

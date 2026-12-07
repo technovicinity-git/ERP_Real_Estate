@@ -18,7 +18,12 @@ import {
 } from '@nexus/db';
 import { ActionRunner, effectiveMessageTemplates } from '@nexus/engine';
 import type { RuntimeLicense } from '@nexus/licensing';
-import type { AccountingService, PeriodEndService } from '@nexus/module-accounting';
+import type {
+  AccountingService,
+  FundBookService,
+  PeriodEndService,
+} from '@nexus/module-accounting';
+import type { GroupHousingService } from '@nexus/module-group-housing';
 import type {
   AfterSaleService,
   CollectionService,
@@ -206,6 +211,8 @@ export async function buildAuthApp(
   workflow: WorkflowService;
   accounting: AccountingService | null;
   periodEnd: PeriodEndService | null;
+  fundBooks: FundBookService | null;
+  groupHousing: GroupHousingService | null;
   realEstate: RealEstateService | null;
   collections: CollectionService | null;
   afterSale: AfterSaleService | null;
@@ -383,6 +390,8 @@ export async function buildAuthApp(
     app,
     accounting: runtimes.accounting,
     periodEnd: runtimes.periodEnd,
+    fundBooks: runtimes.fundBooks,
+    groupHousing: runtimes.groupHousing,
     realEstate: runtimes.realEstate,
     collections: runtimes.collections,
     afterSale: runtimes.afterSale,

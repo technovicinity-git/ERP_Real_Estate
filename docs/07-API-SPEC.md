@@ -528,6 +528,28 @@ Commission rules use the generic entity API (`/e/real_estate.commission_rule`); 
 
 Leases are drafted and edited (draft only; an active lease's note only) through `/e/real_estate.lease`; rent invoices and receipts are read-only lists there. The daily job `real_estate.rent_invoices` bills every active lease (runs only with `real_estate.rental` on) and ends leases past their end date. `GET /real-estate/collections/deposit-accounts` is also open to `re.lease.collect`.
 
+### 4.x Fund books and inter-book transfers (built P5b-01)
+| Route | Key |
+|---|---|
+| `GET /accounting/books` → `{items[{id, code, name, kind, parentCompanyId, projectId, closedAt}]}` — the books the user may open (company access) | `acc.inter_book_transfer.read` / `.create`, `acc.account.read` or `acc.voucher.read` |
+| `GET /accounting/books/:id/accounts` → `{book, items, defaults{accountId, counterAccountId}}` — postable accounts of another book the user can access, with its `acc.bank` / `acc.interbook_clearing` defaults | `acc.inter_book_transfer.create` |
+| `GET /accounting/inter-book-transfers?status=` → `{items}` (transfers paid from or received into the current book) · `GET …/:id` → `{transfer}` | `acc.inter_book_transfer.read` or `.create` |
+| `POST /accounting/inter-book-transfers {toCompanyId, transferDate, amount, purpose, fromAccountId, fromCounterAccountId?, toAccountId?, toCounterAccountId?}` → 201 `{transfer}` (draft in the current = paying book; 422 `same_book`, `unrelated_books`, `book_closed`, account checks) | `acc.inter_book_transfer.create` |
+| `POST /accounting/inter-book-transfers/:id/approve {version}` → `{transfer}` (paying book only; posts the payment and receipt vouchers; 422 `self_approval`, `not_draft`, `approve_in_paying_book`) | `acc.inter_book_transfer.approve` |
+| `POST /accounting/inter-book-transfers/:id/cancel {version, reason}` → `{transfer}` (draft only) | `acc.inter_book_transfer.cancel` |
+
+### 4.x Group housing (built P5b-02, P5b-03)
+| Route | Key |
+|---|---|
+| `GET /group-housing/lands/:id/units` → `{land{…counters, status}, units[{id, seq, code, ownerType, shareBasis, sizeDecimal, status, reservedUntil, member, saleId}]}` | `gh.land.read` |
+| `POST /group-housing/lands/:id/units/generate {totalUnits, ownerUnits, shareBasis, sizeDecimal?}` → same shape (422 `units_in_use`, `owner_units_on_purchase`, `land_locked`) | `gh.land.update` |
+| `POST /group-housing/land-units/reserve {unitIds, hours = 48}` · `POST /group-housing/land-units/release {unitIds}` → units (422 `unit_unavailable` when a unit was taken meanwhile, `landowner_unit`) | `gh.land_unit.reserve` / `.release` |
+| `POST /group-housing/members {partyId} \| {name, phone, nameBn?, nid?, email?, address?, registeredOn?, notes?}` → 201 `{member}` (422 `duplicate_member`; `duplicate_person` with `details[{path:'partyId', code:'match', message: partyId}]` to offer the person on file) | `gh.member.create` |
+| `GET /group-housing/groups/:id/preview` → `{group, land, members[{…units, joinedOn}], candidates, totals, history}` | `gh.group.read` |
+| `POST /group-housing/groups/:id/members {memberId}` · `POST /group-housing/groups/:id/members/:memberId/remove {reason}` → preview (422 `no_units_on_land`, `already_in_group`, `group_locked`) | `gh.group.update` |
+
+Lands, land owners, Groups, decisions and the roster use the generic entity API (`/e/group_housing.*`); creating a member there is refused (`use_registration`). Decisions move with the workflow transitions `record` and `approve` (`/e/group_housing.group_decision/:id/transition`), which also need `gh.group_decision.record` / `.approve`.
+
 ### 4.y Real-estate reports and dashboard (built P5-16)
 Through the report API (`/reports/:key/run`, P2-15) and dashboards (`/dashboards/:key`, P2-16): `re.unit_availability`, `re.booking_register`, `re.sales_register`, `re.collection_register` (date, mode, officer), `re.collection_by_month`, `re.collection_by_mode`, `re.dues_aging` (0–30/31–60/61–90/90+), `re.collection_forecast` (by month), `re.customer_statement` (needs `doc`), `re.project_sales_collection`, `re.cancellation_register`, `re.commission_payable`, `re.landowner_allocation`, `re.budget_vs_actual`, `re.registration_handover`, `re.cheque_register` (pending/cleared/bounced), `re.rent_roll`, `re.rent_arrears`; dashboard `re.management`. Access `report.<key>` / `dashboard.re.management`; rows limited by the view's scope permission (below, 09 §4.5).
 

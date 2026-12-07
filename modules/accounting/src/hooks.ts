@@ -448,7 +448,7 @@ export function accountingHooks(
             },
           ]
         : []),
-      ...(account.type !== declared.accountType
+      ...(declared.accountType && account.type !== declared.accountType
         ? [
             {
               path: 'account_id',

@@ -708,7 +708,7 @@ export class AccountingService implements AccountingPublic {
       key: d.key,
       module: d.module,
       label: d.label,
-      accountType: d.accountType,
+      accountType: d.accountType ?? null,
       mappingId: byKey.get(d.key)?.id ?? null,
       accountId: byKey.get(d.key)?.accountId ?? null,
       version: byKey.get(d.key)?.version ?? null,

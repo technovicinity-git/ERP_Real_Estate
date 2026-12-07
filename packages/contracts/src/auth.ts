@@ -51,6 +51,8 @@ export const MeCompanySchema = z.object({
   code: z.string(),
   name: z.string(),
   isDefault: z.boolean(),
+  /** `fund` = a fund book (a project's joint account, accounting.md §1.1); absent = company. */
+  kind: z.enum(['company', 'fund']).optional(),
   /** null = all branches of the company. */
   branchIds: z.array(z.uuid()).nullable(),
 });
