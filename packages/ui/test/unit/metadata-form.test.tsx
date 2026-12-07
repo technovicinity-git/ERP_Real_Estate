@@ -131,3 +131,42 @@ describe('MetadataForm', () => {
     expect(screen.getAllByText(/2,500\.00/).length).toBeGreaterThan(0);
   });
 });
+
+describe('MetadataForm: a table field placed as a plain field', () => {
+  // Some module forms list a child table as `{ field: 'lines' }`; it must still be a table,
+  // never the rows' raw JSON (the price list's rates and premiums showed JSON before).
+  const asField = {
+    ...siteVisitForm,
+    layout: {
+      tabs: siteVisitForm.layout.tabs.map((tab) => ({
+        ...tab,
+        sections: tab.sections.map((section) => ({
+          ...section,
+          items: section.items.map((item) =>
+            'childTable' in item ? { field: item.childTable } : item,
+          ),
+        })),
+      })),
+    },
+  };
+  const rows = [{ item: 'Brochure', amount: '2500.00' }];
+
+  it.each(['view', 'edit'] as const)('renders a table in %s mode', (mode) => {
+    render(
+      <MetadataForm
+        entity={siteVisit}
+        form={asField}
+        children={{ lines: visitLine }}
+        record={{ lines: rows }}
+        onChange={() => undefined}
+        mode={mode}
+        ctx={ctx}
+        locale="en"
+        labels={formLabels.en}
+        errors={{}}
+      />,
+    );
+    expect(screen.getAllByRole('table').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/"item":/)).toBeNull();
+  });
+});

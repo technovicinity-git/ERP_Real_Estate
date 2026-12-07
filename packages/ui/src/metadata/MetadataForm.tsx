@@ -142,45 +142,58 @@ export function MetadataForm(props: MetadataFormProps) {
     }
     if ('childTable' in item) {
       const field = fields.get(item.childTable);
-      const child = props.children?.[item.childTable];
-      if (!field?.table || !child) return null;
-      const flags = fieldFlags(field, values, ctx);
-      if (flags.hidden) return null;
-      return (
-        <div key={key} className={cn('flex flex-col gap-1.5', SPAN[columns])}>
-          <span className="text-sm font-medium">
-            {resolveText(field.label, locale)}
-            {flags.required ? (
-              <span className="text-danger" aria-label={labels.required}>
-                {' '}
-                *
-              </span>
-            ) : null}
-          </span>
-          <ChildTable
-            fieldKey={field.key}
-            entity={child}
-            columns={item.columns}
-            parentField={field.table.parentField}
-            rows={
-              Array.isArray(values[field.key])
-                ? (values[field.key] as Record<string, unknown>[])
-                : []
-            }
-            onChange={(rows) => set({ [field.key]: rows })}
-            editable={!viewing && item.editable && (fieldAccess[field.key] ?? 'edit') === 'edit'}
-            locale={locale}
-            labels={labels}
-            errors={errors}
-            search={props.search}
-            titles={titles}
-          />
-        </div>
-      );
+      if (!field?.table) return null;
+      return renderChildTable(field, item.columns, item.editable, key, columns);
     }
     const field = fields.get(item.field);
     if (!field) return null;
+    // A child table placed as a plain field still renders as a table (never as raw rows).
+    if (field.type === 'table' && field.table)
+      return renderChildTable(field, [], true, key, columns);
     return renderField(field, item.overrides ?? {}, key, item.colSpan);
+  }
+
+  /** `columns` empty = the child entity's own columns. */
+  function renderChildTable(
+    field: FieldDefinition,
+    columns: string[],
+    editableItem: boolean,
+    key: string,
+    span: number,
+  ) {
+    const child = props.children?.[field.key];
+    if (!field.table || !child) return null;
+    const flags = fieldFlags(field, values, ctx);
+    if (flags.hidden) return null;
+    return (
+      <div key={key} className={cn('flex flex-col gap-1.5', SPAN[span])}>
+        <span className="text-sm font-medium">
+          {resolveText(field.label, locale)}
+          {flags.required ? (
+            <span className="text-danger" aria-label={labels.required}>
+              {' '}
+              *
+            </span>
+          ) : null}
+        </span>
+        <ChildTable
+          fieldKey={field.key}
+          entity={child}
+          columns={columns}
+          parentField={field.table.parentField}
+          rows={
+            Array.isArray(values[field.key]) ? (values[field.key] as Record<string, unknown>[]) : []
+          }
+          onChange={(rows) => set({ [field.key]: rows })}
+          editable={!viewing && editableItem && (fieldAccess[field.key] ?? 'edit') === 'edit'}
+          locale={locale}
+          labels={labels}
+          errors={errors}
+          search={props.search}
+          titles={titles}
+        />
+      </div>
+    );
   }
 
   function renderField(
