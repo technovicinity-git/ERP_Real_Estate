@@ -890,6 +890,29 @@ export class AccountingService implements AccountingPublic {
         .from(accAccounts)
         .where(and(eq(accAccounts.companyId, companyId), isNull(accAccounts.deletedAt)));
       for (const r of rows) idByCode.set(r.code, r.id);
+      // Accounts the template gained since (e.g. 1125/4105 for group housing): added under
+      // their group when the company still has that group; a code in use is never touched.
+      const stamp = this.stamp(repo);
+      for (const a of template.accounts) {
+        if (idByCode.has(a.code) || (a.parent && !idByCode.has(a.parent))) continue;
+        const id = newId();
+        await repo.tx.insert(accAccounts).values({
+          id,
+          ...stamp,
+          code: a.code,
+          name: a.name,
+          nameBn: a.nameBn,
+          accountType: a.type,
+          parentId: a.parent ? idByCode.get(a.parent)! : null,
+          isGroup: a.group === true,
+          control: a.control ?? 'none',
+          cashBank: a.cashBank ?? 'none',
+          requiresCostCenter: a.costCenter === true,
+          cashFlow: a.cashFlow ?? (a.type === 'equity' ? 'financing' : 'operating'),
+        });
+        idByCode.set(a.code, id);
+        accounts += 1;
+      }
     }
     // Fiscal year containing today.
     const today = input.today ?? todayIn();

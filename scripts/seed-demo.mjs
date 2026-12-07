@@ -848,7 +848,9 @@ console.log(`  accounts created: ${setup.accountsCreated}`);
 const accounts = (await admin.get('/accounting/accounts')).items;
 const acc = (code) => accounts.find((a) => a.code === code)?.id;
 
-step('Number series for bookings, sales, money receipts, leases and rent invoices');
+step(
+  'Number series for bookings, sales, money receipts, leases, rent invoices and land unit sales',
+);
 const series = (await admin.get('/admin/number-series')).items;
 for (const [key, docType, name] of [
   ['bk', 're.booking', 'Bookings'],
@@ -856,6 +858,8 @@ for (const [key, docType, name] of [
   ['mr', 're.money_receipt', 'Money receipts'],
   ['ls', 're.lease', 'Leases'],
   ['ri', 're.rent_invoice', 'Rent invoices'],
+  ['lus', 'gh.unit_sale', 'Land unit sales'],
+  ['lr', 'gh.unit_sale_receipt', 'Land unit money receipts'],
 ]) {
   if (series.some((s) => s.docType === docType)) continue;
   await admin.post('/admin/number-series', {

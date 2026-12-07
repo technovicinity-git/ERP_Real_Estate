@@ -151,6 +151,15 @@ describe('setup (P4-01)', () => {
       mappingsCreated: 0,
       numberSeriesCreated: 0,
     });
+    // A chart set up before an account joined the template gets it (and its mapping) on re-run.
+    await world.owner.db.execute(
+      sql`delete from acc_account_mappings where company_id = ${world.companyId} and mapping_key = 'gh.land_receivable'`,
+    );
+    await world.owner.db.execute(
+      sql`delete from acc_accounts where company_id = ${world.companyId} and code = '1125'`,
+    );
+    const upgraded = (await admin.post('/accounting/setup', {})).body as typeof out;
+    expect(upgraded).toMatchObject({ accountsCreated: 1, mappingsCreated: 1 });
 
     const accounts = (await salma.get('/accounting/accounts')).body as {
       items: {
