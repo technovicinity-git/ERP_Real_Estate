@@ -25,6 +25,7 @@
     "dev:reset": "docker compose --profile setup down -v",
     "dev:ps": "docker compose ps",
     "dev:logs": "docker compose logs -f --tail=100",
+    "seed:demo": "node scripts/seed-demo.mjs",
     "lint:root": "eslint eslint.config.js vitest.config.ts test",
     "typecheck:root": "tsc --noEmit -p tsconfig.json",
     "test:root": "vitest run"
