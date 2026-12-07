@@ -514,6 +514,21 @@ Sales and receipts are read through the generic API (`/e/real_estate.sale`, `/e/
 
 Commission rules use the generic entity API (`/e/real_estate.commission_rule`); commissions and progress are read-only there (lists). The booking `PATCH` takes `agentId`; booking detail returns `agent`, Sale 360° `after.commission`. `GET /real-estate/collections/deposit-accounts` is open to `re.collection.create`, `re.cancellation.refund` or `re.commission.approve`.
 
+### 4.x Rental (built P5-15)
+| Route | Key |
+|---|---|
+| `GET /real-estate/leases/:id` → lease with project, unit, tenant, terms, `currentRent` (after escalation), `invoicedThrough`, `summary{invoiced, paid, outstanding, overdue, overdueCount, depositHeld}`, `invoices[]`, `receipts[]` (with allocations) | `re.lease.read` |
+| `POST /real-estate/leases/:id/activate {version}` → lease (draft only: numbered `LS`, an available unit goes `not_for_sale` — a unit being sold → 422 `unit_not_lettable`, a let unit → `unit_let` — deposit invoiced, months due billed) | `re.lease.update` |
+| `POST /real-estate/leases/:id/bill {version}` → `{raised, lease}` (the months due now; 0 when billed) | `re.lease.update` |
+| `POST /real-estate/leases/:id/end {date, reason?, version}` → lease (date not in the future nor before the start; unpaid invoices of later months cancelled; paid ones → 422 `rent_paid_after_end`) | `re.lease.update` |
+| `POST /real-estate/leases/:id/receipts {date, amount, mode, accountId, chequeNo?, referenceNo?, remarks?, version}` → 201 lease (pays open invoices oldest due first; more than owed → 400 `more_than_owed`; receipt voucher Dr cash/bank / Cr rent receivable) | `re.lease.collect` |
+| `POST /real-estate/leases/:id/receipts/:receiptId/cancel {reason, version}` → lease (voucher reversed, invoices re-opened) | `re.lease.cancel` |
+
+Leases are drafted and edited (draft only; an active lease's note only) through `/e/real_estate.lease`; rent invoices and receipts are read-only lists there. The daily job `real_estate.rent_invoices` bills every active lease (runs only with `real_estate.rental` on) and ends leases past their end date. `GET /real-estate/collections/deposit-accounts` is also open to `re.lease.collect`.
+
+### 4.y Real-estate reports and dashboard (built P5-16)
+Through the report API (`/reports/:key/run`, P2-15) and dashboards (`/dashboards/:key`, P2-16): `re.unit_availability`, `re.booking_register`, `re.sales_register`, `re.collection_register` (date, mode, officer), `re.collection_by_month`, `re.collection_by_mode`, `re.dues_aging` (0–30/31–60/61–90/90+), `re.collection_forecast` (by month), `re.customer_statement` (needs `doc`), `re.project_sales_collection`, `re.cancellation_register`, `re.commission_payable`, `re.landowner_allocation`, `re.budget_vs_actual`, `re.registration_handover`, `re.cheque_register` (pending/cleared/bounced), `re.rent_roll`, `re.rent_arrears`; dashboard `re.management`. Access `report.<key>` / `dashboard.re.management`; rows limited by the view's scope permission (below, 09 §4.5).
+
 ### 4.t CRM (built P5-05)
 | Route | Key |
 |---|---|

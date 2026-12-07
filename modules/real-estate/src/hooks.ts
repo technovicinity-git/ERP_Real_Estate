@@ -13,7 +13,10 @@
 //   - real_estate.price_list: rate rows and rules point at this project's buildings;
 //   - real_estate.hold: holds are made and ended only through the hold actions;
 //   - real_estate.booking: written only by the booking wizard's endpoints and its workflow;
-//   - real_estate.payment_plan: its lines must make a schedule (percent lines total 100%).
+//   - real_estate.payment_plan: its lines must make a schedule (percent lines total 100%);
+//   - real_estate.lease: a draft is edited here (unit in the project, end after start); the
+//     status, number and billing fields move only through the lease actions; only a draft is
+//     deleted; an active or ended lease keeps its terms (its note may change).
 import { AppError, Decimal } from '@nexus/contracts';
 import type { RepoContext } from '@nexus/db';
 import { and, eq, isNull, sql } from 'drizzle-orm';
@@ -30,6 +33,16 @@ import {
   rePriceListRates,
   reUnits,
 } from './schema.js';
+
+/** Lease fields only the lease actions set (P5-15). */
+const LEASE_SYSTEM_FIELDS = [
+  'doc_no',
+  'status',
+  'activated_on',
+  'invoiced_through',
+  'ended_on',
+  'end_reason',
+];
 import type { RealEstateService } from './service.js';
 
 export interface EntityHookContext {
@@ -62,6 +75,7 @@ export const HOOK_KEYS = {
   collection: 'real_estate.collection',
   afterSale: 'real_estate.after_sale',
   commissionRule: 'real_estate.commission_rule',
+  lease: 'real_estate.lease',
 } as const;
 
 const fieldError = (path: string, code: string, message: string) =>
@@ -437,6 +451,53 @@ export function realEstateHooks(
     },
   };
 
+  // Leases (P5-15): drafts are edited in the generic form; the lease actions do the rest.
+  async function checkLeaseTerms(ctx: EntityHookContext) {
+    const projectId = str(value(ctx, 'project_id'));
+    const unitId = str(value(ctx, 'unit_id'));
+    if (unitId && projectId) {
+      const [u] = await ctx.repo.tx
+        .select({ projectId: reUnits.projectId })
+        .from(reUnits)
+        .where(and(eq(reUnits.id, unitId), isNull(reUnits.deletedAt)));
+      if (!u || u.projectId !== projectId)
+        throw fieldError('unit_id', 'unit_project', 'The unit is not in this project');
+    }
+    const start = str(value(ctx, 'start_date'));
+    const end = str(value(ctx, 'end_date'));
+    if (start && end && end <= start)
+      throw fieldError('end_date', 'before_start', 'The lease ends after it starts');
+  }
+  const lease: EntityHookSet = {
+    beforeCreate: async (ctx) => {
+      for (const k of LEASE_SYSTEM_FIELDS) {
+        if (
+          k === 'status'
+            ? ![undefined, null, 'draft'].includes(ctx.record[k] as string)
+            : ctx.record[k] != null
+        )
+          throw fieldError(k, 'read_only', 'Set by the lease actions');
+      }
+      ctx.record['status'] = 'draft';
+      await checkLeaseTerms(ctx);
+    },
+    beforeUpdate: async (ctx) => {
+      const touched = ctx.changed.filter((k) => k !== 'cf' && !k.startsWith('cf.'));
+      const system = touched.find((k) => LEASE_SYSTEM_FIELDS.includes(k));
+      if (system) throw fieldError(system, 'read_only', 'Set by the lease actions');
+      if (ctx.previous?.['status'] !== 'draft') {
+        const term = touched.find((k) => k !== 'note');
+        if (term) throw rule('lease_terms_locked', 'An active or ended lease keeps its terms');
+        return;
+      }
+      await checkLeaseTerms(ctx);
+    },
+    beforeDelete: (ctx) => {
+      if (ctx.previous?.['status'] !== 'draft')
+        throw rule('lease_not_draft', 'Only a draft lease can be deleted');
+    },
+  };
+
   return {
     [HOOK_KEYS.project]: project,
     [HOOK_KEYS.building]: building,
@@ -452,6 +513,7 @@ export function realEstateHooks(
           [HOOK_KEYS.collection]: collection,
           [HOOK_KEYS.afterSale]: afterSale,
           [HOOK_KEYS.commissionRule]: commissionRule,
+          [HOOK_KEYS.lease]: lease,
         }
       : {}),
   };

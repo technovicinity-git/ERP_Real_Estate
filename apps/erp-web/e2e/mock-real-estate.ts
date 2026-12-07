@@ -24,6 +24,7 @@ import type { Route } from '@playwright/test';
 
 import { MockAgents } from './mock-agents';
 import { MockBookings } from './mock-bookings';
+import { MockRental } from './mock-rental';
 import { MockSales } from './mock-sales';
 
 const uuid = (n: number) => `0190f5a2-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -111,6 +112,7 @@ export class MockRealEstate {
   readonly sales = new MockSales();
   /** Agents & commissions, construction (P5-13, P5-14). */
   readonly agents = new MockAgents();
+  readonly rental = new MockRental();
   /** Set by a test: the next hold loses the race (someone else held the unit first). */
   stealNextHold = false;
   holds: Hold[] = [];
@@ -305,6 +307,7 @@ export class MockRealEstate {
     headers: Record<string, string> = {},
   ) {
     if (this.agents.claims(path)) return this.agents.handle(route, method, path, body);
+    if (this.rental.claims(path)) return this.rental.handle(route, method, path, body);
     if (this.sales.claims(path))
       return this.sales.handle(route, method, path, body, query, headers);
     if (this.bookings.claims(path)) return this.bookings.handle(route, method, path, body, query);

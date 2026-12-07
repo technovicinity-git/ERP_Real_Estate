@@ -142,6 +142,8 @@ Grouped sections with left nav, explanation text for each setting, "changed" ind
 | **Receive payment** | Search by unit code / customer name / phone / sale no; shows dues with suggested allocation; amount field defaults to total due; mode-specific fields (cheque no/bank/date only when cheque); live allocation preview; after save: success panel with MR number, Print, Send SMS, New collection — optimized for < 30 s per receipt |
 | **Due & overdue board** | Aging buckets as tabs with totals, officer filter, call log quick entry, bulk SMS with preview & count, export |
 | **Voucher entry** | Spreadsheet-like lines, account search by code or name, auto-balance hint ("Difference: 5,000 Dr"), keyboard-only entry, templates for recurring vouchers |
+| **Lease (P5-15)** | `/real-estate/leases/<id>`: BackLink to Leases; header shows status and actions per permission (Edit only while draft, Activate, Receive rent, Bill now, End lease); summary cards (monthly rent now, deposit, billed, received, outstanding, overdue in red); terms; invoices as cards on phones and a table from `md` (status as a text badge, not colour alone); receipts with Cancel (reason required). Receive rent shows what the tenant owes, defaults to it, pays the oldest invoice first and refuses more than is owed (cheque number required for cheques). End lease asks for the end date and explains that later unpaid months are cancelled |
+| **Management dashboard (P5-16)** | `re.management`: KPI cards and charts read the standard reports, so a widget appears only for users allowed to run its report and project-scoped users see only their projects; each widget links to the report |
 | **Approval inbox** | Grouped by type, key facts visible without opening, approve/reject inline with comment, bulk approve (when allowed), mobile-friendly |
 
 ### 5.0 Sign-in and account security (09 §1, P1-03)
@@ -196,6 +198,7 @@ Microcopy rules: sentence case, verbs on buttons ("Receive payment", not "Submit
 - Semantic HTML, ARIA only where needed; form errors linked via `aria-describedby`; live regions for toasts.
 - Hit targets ≥ 24×24 px (44 px on touch).
 - Automated checks with axe in Playwright on every page pattern.
+- A container that scrolls sideways (a wide table on a tablet) is a focusable region (`tabIndex={0}`, `role="region"`, labelled by its heading) so it can be scrolled by keyboard (axe `scrollable-region-focusable`).
 
 ## 9. Performance UX
 - Route-level code splitting; prefetch on hover for list → detail.

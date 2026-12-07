@@ -7,7 +7,8 @@ import { and, eq, isNull } from 'drizzle-orm';
 
 import type { AfterSaleService } from './after-sale-service.js';
 import type { CollectionService } from './collection-service.js';
-import { ADVANCE_APPLY_JOB, HOLD_EXPIRY_JOB, LATE_FEE_JOB } from './manifest.js';
+import { ADVANCE_APPLY_JOB, HOLD_EXPIRY_JOB, LATE_FEE_JOB, RENT_INVOICE_JOB } from './manifest.js';
+import type { RentalService } from './rental-service.js';
 import type { RealEstateService } from './service.js';
 
 export interface HoldExpiryJobDeps {
@@ -140,6 +141,56 @@ export function lateFeeJob(deps: LateFeeJobDeps) {
             }),
           );
           if (out.charged) results.push({ company: company.code, ...out });
+        } catch (error) {
+          results.push({
+            company: company.code,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      return { companies: results };
+    },
+  };
+}
+
+export interface RentInvoiceJobDeps {
+  rental: RentalService;
+  /** The feature `real_estate.rental` is on (nothing to bill otherwise). */
+  enabled?: () => boolean;
+}
+
+/**
+ * Daily (P5-15): every active lease gets the invoices of the months whose billing day came (rent
+ * with its yearly escalation + service charge), each month once; leases past their end date are
+ * ended. Idempotent (a month is invoiced once per lease).
+ */
+export function rentInvoiceJob(deps: RentInvoiceJobDeps) {
+  return {
+    key: RENT_INVOICE_JOB,
+    label: { en: 'Raise monthly rent invoices', bn: 'মাসিক ভাড়ার চালান তৈরি' },
+    everyMs: 24 * 60 * 60 * 1000,
+    defaultMode: 'auto' as const,
+    async run(ctx: { db: Database; tenantId: string }) {
+      if (deps.enabled && !deps.enabled()) return { skipped: 'rental is off' };
+      const list = await withTenant({ db: ctx.db, tenantId: ctx.tenantId }, (tx) =>
+        tx
+          .select({ id: companies.id, code: companies.code })
+          .from(companies)
+          .where(and(eq(companies.tenantId, ctx.tenantId), isNull(companies.deletedAt))),
+      );
+      const results: Record<string, unknown>[] = [];
+      for (const company of list) {
+        try {
+          const out = await withTenant({ db: ctx.db, tenantId: ctx.tenantId }, (tx) =>
+            deps.rental.billAll({
+              tx,
+              tenantId: ctx.tenantId,
+              companyId: company.id,
+              companyIds: [company.id],
+              userId: null,
+            }),
+          );
+          if (out.invoices) results.push({ company: company.code, ...out });
         } catch (error) {
           results.push({
             company: company.code,

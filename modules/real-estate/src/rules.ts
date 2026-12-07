@@ -980,3 +980,99 @@ export function milestoneReached(
   const latest = latestProgress(entries, milestone.workPackage, scope);
   return scope.every((b) => D(latest.get(b)).gte(D(milestone.triggerPercent)));
 }
+
+// ---------------------------------------------------------------- rental (P5-15)
+
+/** A month `YYYY-MM` and its billing date (the billing day, never before the lease start). */
+export interface RentPeriodDue {
+  period: string;
+  invoiceDate: string;
+}
+
+const periodOf = (date: string) => date.slice(0, 7);
+const dayIn = (period: string, day: number) => `${period}-${String(day).padStart(2, '0')}`;
+
+/**
+ * The billing months of a lease, monthly in advance: the month of the start date first (billed on
+ * the start date when the billing day has passed), then every month until the one holding the
+ * last day (`endDate`, or the day the lease ended early). Rent is for whole months (V1: no
+ * proration).
+ */
+export function leasePeriods(
+  startDate: string,
+  lastDate: string,
+  billingDay: number,
+): RentPeriodDue[] {
+  const out: RentPeriodDue[] = [];
+  if (lastDate < startDate) return out;
+  for (let i = 0; i < 1200; i++) {
+    const period = periodOf(addMonths(`${periodOf(startDate)}-01`, i));
+    if (`${period}-01` > lastDate) break;
+    const billing = dayIn(period, billingDay);
+    out.push({ period, invoiceDate: billing < startDate ? startDate : billing });
+  }
+  return out;
+}
+
+/** Months to invoice now: after the last one invoiced, billing date reached (≤ today). */
+export function duePeriods(
+  lease: { startDate: string; lastDate: string; billingDay: number },
+  invoicedThrough: string | null,
+  today: string,
+): RentPeriodDue[] {
+  return leasePeriods(lease.startDate, lease.lastDate, lease.billingDay).filter(
+    (p) => (!invoicedThrough || p.period > invoicedThrough) && p.invoiceDate <= today,
+  );
+}
+
+/**
+ * Monthly rent on a date: the starting rent raised by the escalation percent on every full year
+ * of the lease (compounded, each step rounded to the paisa).
+ */
+export function rentOn(
+  rent: string,
+  escalationPercent: string,
+  startDate: string,
+  date: string,
+): string {
+  let value = new Decimal(rent);
+  const rate = new Decimal(escalationPercent || '0').div(100);
+  if (rate.gt(0)) {
+    for (let year = 1; year < 100 && addMonths(startDate, 12 * year) <= date; year++) {
+      value = value.times(rate.plus(1)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    }
+  }
+  return toMoneyString(value);
+}
+
+export interface OpenRentInvoice {
+  id: string;
+  dueDate: string;
+  docNo: string;
+  total: string;
+  paid: string;
+}
+
+/**
+ * A rent receipt pays the open invoices oldest due first (deposit and rent alike). Paying more
+ * than the tenant owes is refused (`over` > 0): rent advances are not kept in V1.
+ */
+export function allocateRent(
+  amount: string,
+  invoices: readonly OpenRentInvoice[],
+): { lines: { invoiceId: string; amount: string; full: boolean }[]; over: string } {
+  let left = new Decimal(amount);
+  const lines: { invoiceId: string; amount: string; full: boolean }[] = [];
+  const ordered = [...invoices].sort((a, b) =>
+    a.dueDate === b.dueDate ? a.docNo.localeCompare(b.docNo) : a.dueDate < b.dueDate ? -1 : 1,
+  );
+  for (const inv of ordered) {
+    if (left.lte(0)) break;
+    const open = new Decimal(inv.total).minus(inv.paid);
+    if (open.lte(0)) continue;
+    const take = Decimal.min(open, left);
+    lines.push({ invoiceId: inv.id, amount: toMoneyString(take), full: take.eq(open) });
+    left = left.minus(take);
+  }
+  return { lines, over: toMoneyString(Decimal.max(left, 0)) };
+}

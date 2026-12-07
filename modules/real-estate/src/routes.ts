@@ -13,6 +13,7 @@ import {
   ApplyPriceListResponseSchema,
   AvailabilityQuerySchema,
   AvailabilityResponseSchema,
+  BillLeaseResponseSchema,
   BlockUnitRequestSchema,
   BookingDetailSchema,
   BookingVersionRequestSchema,
@@ -20,6 +21,7 @@ import {
   CancellationDetailSchema,
   CancellationPreviewRequestSchema,
   CancellationPreviewSchema,
+  CancelRentReceiptRequestSchema,
   CollectionDetailSchema,
   CollectionSearchQuerySchema,
   CollectionSearchResponseSchema,
@@ -34,14 +36,18 @@ import {
   CreateTransferRequestSchema,
   CreateWaiverRequestSchema,
   DepositAccountsResponseSchema,
+  EndLeaseRequestSchema,
   HandoverSchema,
   HoldSchema,
+  LeaseDetailSchema,
+  LeaseVersionRequestSchema,
   PayCommissionRequestSchema,
   PaymentPlanOptionsResponseSchema,
   PayRefundRequestSchema,
   ProjectPickerResponseSchema,
   ReachMilestoneRequestSchema,
   ReachMilestoneResponseSchema,
+  ReceiveRentRequestSchema,
   RecentCollectionsResponseSchema,
   RegistrationSchema,
   ReleaseHoldRequestSchema,
@@ -70,6 +76,7 @@ import type { BookingService } from './booking-service.js';
 import type { CollectionService } from './collection-service.js';
 import type { CommissionService } from './commission-service.js';
 import type { ConstructionService } from './construction-service.js';
+import type { RentalService } from './rental-service.js';
 import type { SaleService } from './sale-service.js';
 import type { RealEstateService } from './service.js';
 
@@ -152,6 +159,7 @@ export function realEstateRoutes(
     afterSale?: AfterSaleService;
     commissions?: CommissionService;
     construction?: ConstructionService;
+    rental?: RentalService;
   },
 ): Router {
   const r = Router();
@@ -160,6 +168,7 @@ export function realEstateRoutes(
   if (sales?.afterSale) afterSaleRoutes(r, sales.afterSale, kit);
   if (sales?.commissions) commissionRoutes(r, sales.commissions, kit);
   if (sales?.construction) constructionRoutes(r, sales.construction, kit);
+  if (sales?.rental) rentalRoutes(r, sales.rental, kit);
 
   r.get(
     '/real-estate/projects',
@@ -466,6 +475,7 @@ function saleRoutes(r: Router, sales: SaleService, collections: CollectionServic
       're.collection.create',
       're.cancellation.refund',
       're.commission.approve',
+      're.lease.collect',
     ]),
     async (req, res) => {
       const items = await kit.transaction(req, null, (repo) => collections.depositAccounts(repo));
@@ -743,6 +753,92 @@ function constructionRoutes(r: Router, construction: ConstructionService, kit: R
           construction.setBudget(repo, params.id, body),
         );
         res.json(ConstructionOverviewSchema.parse(out));
+      },
+    ),
+  );
+}
+
+const ReceiptParams = z.object({ id: z.uuid(), receiptId: z.uuid() });
+
+/** Rental (P5-15): a lease, its actions, rent receipts. */
+function rentalRoutes(r: Router, rental: RentalService, kit: RouteKit) {
+  r.get(
+    '/real-estate/leases/:id',
+    kit.requirePermission('re.lease.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 're.lease.read', (repo) =>
+        rental.detail(repo, params.id),
+      );
+      res.json(LeaseDetailSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/real-estate/leases/:id/activate',
+    kit.requirePermission('re.lease.update'),
+    kit.validated(
+      { params: Id, body: LeaseVersionRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.lease.update', (repo) =>
+          rental.activate(repo, params.id, body.version),
+        );
+        res.json(LeaseDetailSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/real-estate/leases/:id/bill',
+    kit.requirePermission('re.lease.update'),
+    kit.validated(
+      { params: Id, body: LeaseVersionRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.lease.update', (repo) =>
+          rental.bill(repo, params.id, body.version),
+        );
+        res.json(BillLeaseResponseSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/real-estate/leases/:id/end',
+    kit.requirePermission('re.lease.update'),
+    kit.validated(
+      { params: Id, body: EndLeaseRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.lease.update', (repo) =>
+          rental.end(repo, params.id, body),
+        );
+        res.json(LeaseDetailSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/real-estate/leases/:id/receipts',
+    kit.requirePermission('re.lease.collect'),
+    kit.validated(
+      { params: Id, body: ReceiveRentRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.lease.collect', (repo) =>
+          rental.receive(repo, params.id, body),
+        );
+        res.status(201).json(LeaseDetailSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/real-estate/leases/:id/receipts/:receiptId/cancel',
+    kit.requirePermission('re.lease.cancel'),
+    kit.validated(
+      { params: ReceiptParams, body: CancelRentReceiptRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.lease.cancel', (repo) =>
+          rental.cancelReceipt(repo, params.id, params.receiptId, body),
+        );
+        res.json(LeaseDetailSchema.parse(out));
       },
     ),
   );

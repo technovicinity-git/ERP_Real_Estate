@@ -49,7 +49,23 @@ import { entityHref } from './EntityListPage';
 import { detailsToErrors, saveErrors, useFormLabels } from './labels';
 import { AttachmentsTab, CommentsTab, HistoryTab } from './RecordTabs';
 
-export function EntityRecordPage({ entityKey, id }: { entityKey: string; id: string | null }) {
+/** Where a record lives when a coded page shows it (leases: `/real-estate/leases/<id>`). */
+export interface RecordLinks {
+  /** The list (back link, after cancel/delete). Default: the generic list. */
+  listHref?: string;
+  /** Where a record goes after it is created. Default: the generic record page. */
+  viewHref?: (id: string) => string;
+}
+
+export function EntityRecordPage({
+  entityKey,
+  id,
+  links = {},
+}: {
+  entityKey: string;
+  id: string | null;
+  links?: RecordLinks;
+}) {
   const meta = useMetaEntity(entityKey);
   const form = useMetaForm(entityKey, id ? 'edit' : 'create');
   const record = useRecord(entityKey, id);
@@ -94,6 +110,7 @@ export function EntityRecordPage({ entityKey, id }: { entityKey: string; id: str
           initial={record.data?.data ?? null}
           titles={record.data?.titles ?? {}}
           onReload={() => void record.refetch()}
+          links={links}
         />
       ) : null}
     </QueryState>
@@ -112,8 +129,11 @@ function RecordBody(props: {
   initial: (Record<string, unknown> & { id: string; version: number }) | null;
   titles: Record<string, Record<string, string>>;
   onReload: () => void;
+  links: RecordLinks;
 }) {
   const { entityKey, id, entity, initial } = props;
+  const listHref = props.links.listHref ?? entityHref(entityKey);
+  const viewHref = props.links.viewHref ?? ((rid: string) => entityHref(entityKey, rid));
   const { t, locale } = useI18n();
   const router = useRouter();
   const labels = useFormLabels();
@@ -149,7 +169,7 @@ function RecordBody(props: {
       {
         onSuccess: (saved) => {
           toast.success(creating ? t('entity.created') : t('entity.saved'));
-          if (creating) router.push(entityHref(entityKey, saved.data.id));
+          if (creating) router.push(viewHref(saved.data.id));
           else setEditing(false);
         },
         onError: (error) => {
@@ -197,7 +217,7 @@ function RecordBody(props: {
         type="button"
         variant="outline"
         onClick={() => {
-          if (creating) router.push(entityHref(entityKey));
+          if (creating) router.push(listHref);
           else {
             setDraft(initial ?? {});
             setErrors({});
@@ -233,7 +253,7 @@ function RecordBody(props: {
         title={title}
         breadcrumbs={
           <BackLink
-            href={entityHref(entityKey)}
+            href={listHref}
             label={resolveText(entity.labelPlural, locale)}
             linkComponent={Link}
           />
@@ -296,7 +316,7 @@ function RecordBody(props: {
         onConfirm={async () => {
           await remove.mutateAsync({ id: id!, version: initial!.version });
           toast.success(t('entity.deleted'));
-          router.push(entityHref(entityKey));
+          router.push(listHref);
         }}
       />
     </div>

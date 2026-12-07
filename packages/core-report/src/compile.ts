@@ -7,7 +7,7 @@
 //   - parameter values are checked against the parameter's field type and bound as parameters;
 //   - the base rows are limited to the tenant, the caller's companies and the caller's row scope;
 //   - free SQL exists only as a vendor view name (`sqlView`), validated by the schema.
-import type { Filter, ScopePredicate } from '@nexus/contracts';
+import type { Filter, ScopePredicate, ScopeTerm } from '@nexus/contracts';
 import {
   type EntityDefinition,
   type FieldDefinition,
@@ -22,6 +22,7 @@ import {
   compileFilter,
   FilterFieldError,
   type ResolvedField,
+  type ScopeColumns,
   scopeToSql,
   type ValueKind,
 } from '@nexus/db';
@@ -32,6 +33,22 @@ export class ReportError extends Error {
     super(details[0]?.message ?? 'Invalid report');
     this.name = 'ReportError';
   }
+}
+
+const SCOPE_COLUMN: Record<ScopeTerm['kind'], keyof ScopeColumns> = {
+  own: 'owner',
+  team: 'owner',
+  branch: 'branch',
+  project: 'project',
+  company: 'company',
+  self: 'party',
+};
+
+/** The predicate without the terms a view can't apply (fail closed: they match nothing). */
+export function usableScope(scope: ScopePredicate, columns: ScopeColumns): ScopePredicate {
+  if (scope.kind !== 'any') return scope;
+  const terms = scope.terms.filter((term) => columns[SCOPE_COLUMN[term.kind]] !== undefined);
+  return terms.length ? { kind: 'any', terms } : { kind: 'none' };
 }
 
 export interface CompileContext {
@@ -324,12 +341,25 @@ export function compileReport(def: ReportDefinition, ctx: CompileContext): Compi
   }
   if (!isView) scoping.push(sql`${t}."deleted_at" is null`);
   if (!isView && ctx.scope) {
+    const fields = base!.scopeFields;
     scoping.push(
       scopeToSql(ctx.scope, {
         owner: sql`${t}."created_by"`,
         ...(base!.scope === 'company' ? { company: sql`${t}."company_id"` } : {}),
+        ...(fields?.project ? { project: sql`${t}.${sql.identifier(fields.project)}` } : {}),
+        ...(fields?.branch ? { branch: sql`${t}.${sql.identifier(fields.branch)}` } : {}),
       }),
     );
+  }
+  if (isView && ctx.scope) {
+    // The view's declared scope columns (P5-16); kinds it has no column for match nothing.
+    const declared = (def.source as { scope?: { project?: string; owner?: string } }).scope ?? {};
+    const columns: ScopeColumns = {
+      company: sql`${t}."company_id"`,
+      ...(declared.project ? { project: sql`${t}.${sql.identifier(declared.project)}` } : {}),
+      ...(declared.owner ? { owner: sql`${t}.${sql.identifier(declared.owner)}` } : {}),
+    };
+    scoping.push(scopeToSql(usableScope(ctx.scope, columns), columns));
   }
 
   const from = isView

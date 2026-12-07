@@ -63,6 +63,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     }),
     A('1122', 'Installments receivable', 'প্রাপ্য কিস্তি', 'asset', '1120', { control: 'receivable' }),
     A('1123', 'Cheques in hand (PDC)', 'হাতে থাকা চেক (পিডিসি)', 'asset', '1120'),
+    A('1124', 'Rent receivable', 'প্রাপ্য ভাড়া', 'asset', '1120', { control: 'receivable' }),
     G('1130', 'Advances and deposits', 'অগ্রিম ও জামানত', 'asset', '1100'),
     A('1131', 'Advance to suppliers', 'সরবরাহকারীকে অগ্রিম', 'asset', '1130', {
       control: 'advance',
@@ -127,6 +128,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     A('2106', 'Refunds payable to customers', 'গ্রাহকদের ফেরতযোগ্য', 'liability', '2100', {
       control: 'payable',
     }),
+    A('2107', 'Tenant security deposits', 'ভাড়াটিয়ার জামানত', 'liability', '2100'),
     G('2110', 'Customer advances', 'গ্রাহকের অগ্রিম', 'liability', '2100'),
     A('2111', 'Booking money received', 'প্রাপ্ত বুকিং মানি', 'liability', '2110', {
       control: 'advance',
@@ -175,6 +177,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     A('4205', 'Interest income', 'সুদ আয়', 'income', '4200'),
     A('4206', 'Miscellaneous income', 'বিবিধ আয়', 'income', '4200'),
     A('4207', 'Gain or loss on disposal of assets', 'সম্পদ বিক্রয়ে লাভ বা ক্ষতি', 'income', '4200'),
+    A('4208', 'Service charge income', 'সার্ভিস চার্জ আয়', 'income', '4200'),
     // ------------------------------------------------------------ expenses
     G('5000', 'Expenses', 'ব্যয়', 'expense'),
     G('5100', 'Cost of sales', 'বিক্রীত পণ্যের ব্যয়', 'expense', '5000'),
@@ -233,6 +236,10 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     're.landowner_payable': '2103',
     're.agent_commission_payable': '2104',
     're.commission_expense': '5302',
+    're.rent_receivable': '1124',
+    're.rent_income': '4201',
+    're.service_charge_income': '4208',
+    're.security_deposit_held': '2107',
     'hr.salary_expense': '5201',
     'hr.salary_payable': '2131',
   },

@@ -1,6 +1,7 @@
 // Reports (docs/03 §12, 07 §4.5, P2-15). Access: `report.<key>`. Rows: the tenant, the request's
 // company and the user's row scope on the base entity (its `read` key — fail closed: no read
-// grant, no rows); columns follow the user's field access (hidden → dropped, masked → masked).
+// grant, no rows) or, for a view that declares one, on its scope permission (P5-16); columns
+// follow the user's field access (hidden → dropped, masked → masked).
 // JSON for the screen, CSV/XLSX streamed back, PDF as a worker job. Also the generic list export
 // (`/e/:entity/export`) and scheduled reports.
 import { AppError, type Filter, parseFilterParam, SortParam, todayIn } from '@nexus/contracts';
@@ -67,7 +68,10 @@ export class ReportService {
             (e) => e.key === (report.source as { entity: string }).entity,
           )
         : undefined;
-    const scope = baseEntity ? scopeFilter(access, `${baseEntity.permissionsKey}.read`) : undefined;
+    // Views declare the permission whose row scope applies (P5-16); others: company only.
+    const viewScope = 'sqlView' in report.source ? report.source.scope?.permission : undefined;
+    const scopeKey = baseEntity ? `${baseEntity.permissionsKey}.read` : viewScope;
+    const scope = scopeKey ? scopeFilter(access, scopeKey) : undefined;
     return inTransaction(req, this.entities.db, {}, async (repo) => {
       try {
         return await runReport({

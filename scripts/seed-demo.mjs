@@ -129,7 +129,7 @@ const ROLES = [
     grants: [
       'menu.home.dashboard',
       'menu.home.approvals',
-      ...'projects,units,price_lists,holds,land,landowners,bookings,payment_plans,sales,collections,cancellations,commission_rules,commissions,construction'
+      ...'projects,units,price_lists,holds,land,landowners,bookings,payment_plans,sales,collections,cancellations,commission_rules,commissions,construction,leases'
         .split(',')
         .map((m) => `menu.re.${m}`),
       'menu.crm.leads',
@@ -155,8 +155,14 @@ const ROLES = [
       're.handover.approve',
       're.registration.read',
       're.report.read',
+      're.report.export',
       're.commission.read',
       're.construction.read',
+      're.lease.read',
+      'dashboard.re.management',
+      ...'unit_availability,booking_register,sales_register,collection_register,collection_by_month,collection_by_mode,dues_aging,collection_forecast,customer_statement,project_sales_collection,cancellation_register,commission_payable,landowner_allocation,budget_vs_actual,registration_handover,cheque_register,rent_roll,rent_arrears'
+        .split(',')
+        .map((r) => `report.re.${r}`),
       'crm.lead.read',
       'acc.report.read',
       'acc.voucher.read',
@@ -276,6 +282,17 @@ const ROLES = [
       'menu.re.cancellations',
       'menu.re.commissions',
       'menu.re.construction',
+      'menu.re.leases',
+      're.lease.read',
+      're.lease.create',
+      're.lease.update',
+      're.lease.collect',
+      're.lease.cancel',
+      're.report.read',
+      'report.re.rent_roll',
+      'report.re.rent_arrears',
+      'report.re.collection_register',
+      'report.re.cheque_register',
       're.commission.read',
       're.commission.approve',
       're.construction.read',
@@ -824,12 +841,14 @@ console.log(`  accounts created: ${setup.accountsCreated}`);
 const accounts = (await admin.get('/accounting/accounts')).items;
 const acc = (code) => accounts.find((a) => a.code === code)?.id;
 
-step('Number series for bookings, sales and money receipts');
+step('Number series for bookings, sales, money receipts, leases and rent invoices');
 const series = (await admin.get('/admin/number-series')).items;
 for (const [key, docType, name] of [
   ['bk', 're.booking', 'Bookings'],
   ['sa', 're.sale', 'Sale agreements'],
   ['mr', 're.money_receipt', 'Money receipts'],
+  ['ls', 're.lease', 'Leases'],
+  ['ri', 're.rent_invoice', 'Rent invoices'],
 ]) {
   if (series.some((s) => s.docType === docType)) continue;
   await admin.post('/admin/number-series', {

@@ -259,6 +259,14 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 - `re_construction_progress` (project, building or null for the whole project, `work_package` of 11, `percent` 0..100, `progress_date`, note): insert-only entries; the latest per building and package counts.
 - `re_construction_budget_lines` (project, `cost_head` of 11, `account_id`, `amount ≥ 0`, note; unique per project and head): a lifetime project budget; actuals come from the ledger by the project's cost centre.
 
+### 3.7 Rental and report views (built P5-15, P5-16)
+`modules/real-estate/migrations/0005_real_estate_rental_reports.sql` (standard columns, RLS):
+- `re_leases` (`doc_no` given on activation, project, unit, `tenant_party_id`, `start_date` < `end_date`, `rent > 0`, `service_charge`, `security_deposit`, `escalation_percent` 0..100 a year, `billing_day` 1..28, `status draft | active | ended`, `activated_on`, `invoiced_through` = last month billed `YYYY-MM`, `ended_on`, `end_reason`, note). **One active lease per unit** (partial unique index `re_leases_unit_active_uq`).
+- `re_rent_invoices` (doc no. `RI`, lease, project, unit, tenant, `kind rent | deposit`, `period YYYY-MM` for rent (null for the deposit), `invoice_date`, `due_date`, `rent`, `service_charge`, `total = rent + service_charge`, `paid ≤ total`, `status open | partial | paid | cancelled`, `voucher_id`). Unique per lease and month (`re_rent_invoices_period_uq`) and one deposit per lease — the billing job is idempotent.
+- `re_rent_receipts` (doc no. from the money receipt series, lease, tenant, `receipt_date`, `amount > 0`, `mode cash | cheque | bank_transfer | mobile_banking`, `account_id`, cheque/reference no., `voucher_id`, `status received | cancelled`, `cancelled_on`, `cancel_reason`) with `re_rent_allocations` (receipt, invoice, amount, `reversed_at`).
+- Report views (`security_invoker`, `GRANT SELECT` to `nexus_app`; each exposes `tenant_id`, `company_id`, `project_id`): `rpt_re_units`, `rpt_re_bookings`, `rpt_re_sales`, `rpt_re_collections`, `rpt_re_dues` (open dues with `days_overdue`, `age_bucket`, `d0_30`…`d90_plus`, `due_month`; today = the Dhaka date), `rpt_re_statement` (dues as debit, receipts as credit), `rpt_re_project_sales`, `rpt_re_cancellations`, `rpt_re_commissions`, `rpt_re_landowner`, `rpt_re_budget` (actual from `acc_ledger_entries` by the project's cost centre), `rpt_re_after_sale`, `rpt_re_cheques`, `rpt_re_rent_roll`, `rpt_re_rent_arrears`.
+- COA template `real_estate_bd` gains `1124 Rent receivable` (receivable control), `2107 Tenant security deposits`, `4208 Service charge income`; mappings `re.rent_receivable`, `re.rent_income` (4201), `re.service_charge_income`, `re.security_deposit_held`.
+
 ### 3.3 CRM (built P5-05)
 `modules/crm/migrations/0000_crm_leads.sql` (standard columns, RLS):
 - `crm_sources` (code unique per company), `crm_lost_reasons`.

@@ -55,14 +55,32 @@ export {
   type HoldExpiryJobDeps,
   lateFeeJob,
   type LateFeeJobDeps,
+  rentInvoiceJob,
+  type RentInvoiceJobDeps,
 } from './jobs.js';
-export { ADVANCE_APPLY_JOB, HOLD_EXPIRY_JOB, LATE_FEE_JOB, manifest } from './manifest.js';
+export {
+  ADVANCE_APPLY_JOB,
+  HOLD_EXPIRY_JOB,
+  LATE_FEE_JOB,
+  manifest,
+  RENT_INVOICE_JOB,
+} from './manifest.js';
 export { UNIT_STATUS_OPTIONS } from './metadata.js';
+export {
+  LEASE_DOC_TYPE,
+  LEASE_ENTITY,
+  RENT_INVOICE_DOC_TYPE,
+  RENT_INVOICE_ENTITY,
+  RENT_RECEIPT_ENTITY,
+  type RentalDeps,
+  RentalService,
+} from './rental-service.js';
 export { GenerateUnitsRequestSchema, realEstateRoutes, type RouteKit } from './routes.js';
 export {
   addDays,
   addMonths,
   allocate,
+  allocateRent,
   type AllocationLine,
   buildingLevels,
   cancellationAmounts,
@@ -76,6 +94,7 @@ export {
   DEFAULT_HOLD_HOURS,
   DEFAULT_HOLD_MAX_HOURS,
   discountAmount,
+  duePeriods,
   dueStatus,
   endOfPreviousMonth,
   floorLabel,
@@ -86,10 +105,12 @@ export {
   lateFeeForDue,
   type LateFeePolicy,
   latestProgress,
+  leasePeriods,
   listInForce,
   matchRate,
   milestoneReached,
   type OpenDue,
+  type OpenRentInvoice,
   pickCommissionRule,
   type PlanDef,
   PlanError,
@@ -99,6 +120,8 @@ export {
   type PriceRule,
   type PriceUnit,
   type ProgressEntry,
+  rentOn,
+  type RentPeriodDue,
   roundPlan,
   ruleApplies,
   saleSummary,
@@ -122,6 +145,7 @@ export {
  * This module's migrations: projects, buildings, floors, units with the status guard and history,
  * land parcels, landowner agreements, price lists and unit holds (P5-01..P5-03, P5-06); payment
  * plans, milestones, bookings and schedules (P5-07, P5-08); sales, money receipts and their
- * allocations (P5-09, P5-10).
+ * allocations (P5-09, P5-10); after-sale (P5-11, P5-12); agents and construction (P5-13, P5-14);
+ * rental and the report views (P5-15, P5-16).
  */
 export const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));

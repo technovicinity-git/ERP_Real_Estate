@@ -25,6 +25,7 @@ import {
   BookingService,
   CollectionService,
   RealEstateService,
+  RentalService,
 } from '@nexus/module-real-estate';
 import { sql } from 'drizzle-orm';
 
@@ -193,6 +194,15 @@ const lateFees =
       }
     : undefined;
 
+// Monthly rent invoices of active leases (P5-15), daily; only with the rental feature on.
+const rentInvoices =
+  realEstate && accounting
+    ? {
+        rental: new RentalService(realEstate, { accounting, numbering }),
+        enabled: () => modules.hasFeature('real_estate.rental'),
+      }
+    : undefined;
+
 const worker = await startWorker({
   license,
   db: database.db,
@@ -233,6 +243,7 @@ const worker = await startWorker({
     holdExpiry,
     advanceApply,
     lateFees,
+    rentInvoices,
   ),
   logger,
   concurrency: config.concurrency,

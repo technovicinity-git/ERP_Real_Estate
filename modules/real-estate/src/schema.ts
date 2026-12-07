@@ -585,6 +585,78 @@ export const reConstructionBudgetLines = pgTable('re_construction_budget_lines',
   note: text('note'),
 });
 
+// ---------------------------------------------------------------- rental (P5-15, 0005)
+
+export const reLeases = pgTable('re_leases', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no'),
+  projectId: uuid('project_id').notNull(),
+  unitId: uuid('unit_id').notNull(),
+  tenantPartyId: uuid('tenant_party_id').notNull(),
+  startDate: date('start_date').notNull(),
+  endDate: date('end_date').notNull(),
+  rent: money('rent').notNull(),
+  serviceCharge: money('service_charge').notNull().default('0'),
+  securityDeposit: money('security_deposit').notNull().default('0'),
+  escalationPercent: numeric('escalation_percent', { precision: 5, scale: 2 })
+    .notNull()
+    .default('0'),
+  billingDay: smallint('billing_day').notNull().default(1),
+  status: text('status').notNull().default('draft'),
+  activatedOn: date('activated_on'),
+  invoicedThrough: text('invoiced_through'),
+  endedOn: date('ended_on'),
+  endReason: text('end_reason'),
+  note: text('note'),
+});
+
+export const reRentInvoices = pgTable('re_rent_invoices', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no').notNull(),
+  leaseId: uuid('lease_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  unitId: uuid('unit_id').notNull(),
+  tenantPartyId: uuid('tenant_party_id').notNull(),
+  kind: text('kind').notNull().default('rent'),
+  period: text('period'),
+  invoiceDate: date('invoice_date').notNull(),
+  dueDate: date('due_date').notNull(),
+  rent: money('rent').notNull().default('0'),
+  serviceCharge: money('service_charge').notNull().default('0'),
+  total: money('total').notNull(),
+  paid: money('paid').notNull().default('0'),
+  status: text('status').notNull().default('open'),
+  voucherId: uuid('voucher_id'),
+});
+
+export const reRentReceipts = pgTable('re_rent_receipts', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no').notNull(),
+  leaseId: uuid('lease_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  unitId: uuid('unit_id').notNull(),
+  tenantPartyId: uuid('tenant_party_id').notNull(),
+  receiptDate: date('receipt_date').notNull(),
+  amount: money('amount').notNull(),
+  mode: text('mode').notNull(),
+  accountId: uuid('account_id').notNull(),
+  chequeNo: text('cheque_no'),
+  referenceNo: text('reference_no'),
+  remarks: text('remarks'),
+  voucherId: uuid('voucher_id'),
+  status: text('status').notNull().default('received'),
+  cancelledOn: date('cancelled_on'),
+  cancelReason: text('cancel_reason'),
+});
+
+export const reRentAllocations = pgTable('re_rent_allocations', {
+  ...standardColumns({ companyScoped: true }),
+  receiptId: uuid('receipt_id').notNull(),
+  invoiceId: uuid('invoice_id').notNull(),
+  amount: money('amount').notNull(),
+  reversedAt: tz('reversed_at'),
+});
+
 /** core_admin's shared master (read here; written only through core_admin's public helper). */
 export const coreParties = pgTable('parties', {
   id: uuid('id').primaryKey(),

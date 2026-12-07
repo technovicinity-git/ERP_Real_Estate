@@ -42,6 +42,8 @@ import {
   type HoldExpiryJobDeps,
   lateFeeJob,
   type LateFeeJobDeps,
+  rentInvoiceJob,
+  type RentInvoiceJobDeps,
 } from '@nexus/module-real-estate';
 
 /**
@@ -116,6 +118,8 @@ export function createCatalog(
   advanceApply?: AdvanceApplyJobDeps,
   /** Monthly late fees charged by a daily run (real_estate, P5-11). */
   lateFees?: LateFeeJobDeps,
+  /** Monthly rent invoices of active leases, by a daily run (real_estate.rental, P5-15). */
+  rentInvoices?: RentInvoiceJobDeps,
 ): JobCatalog {
   return createJobCatalog([
     ...SYSTEM_JOBS,
@@ -127,5 +131,6 @@ export function createCatalog(
     ...(holdExpiry ? [defineScheduledJob(holdExpiryJob(holdExpiry))] : []),
     ...(advanceApply ? [defineScheduledJob(advanceApplyJob(advanceApply))] : []),
     ...(lateFees ? [defineScheduledJob(lateFeeJob(lateFees))] : []),
+    ...(rentInvoices ? [defineScheduledJob(rentInvoiceJob(rentInvoices))] : []),
   ]);
 }

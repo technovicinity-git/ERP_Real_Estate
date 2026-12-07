@@ -46,7 +46,28 @@ export const ReportDefinitionSchema = z
           .default([]),
       }),
       /** A vendor SQL view shipped with a module migration (`rpt_trial_balance`). */
-      z.strictObject({ sqlView: z.string().regex(/^[a-z][a-z0-9_]{1,62}$/) }),
+      z.strictObject({
+        sqlView: z.string().regex(/^[a-z][a-z0-9_]{1,62}$/),
+        /**
+         * Row scope of the view (P5-16): the permission whose grant scope limits the rows (e.g.
+         * `re.sale.read` — project-scoped users see their projects) and the view's columns for
+         * it. Without it a view is limited to the tenant and company only. Scope kinds the view
+         * has no column for match nothing (fail closed).
+         */
+        scope: z
+          .strictObject({
+            permission: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/),
+            project: z
+              .string()
+              .regex(/^[a-z][a-z0-9_]{0,62}$/)
+              .optional(),
+            owner: z
+              .string()
+              .regex(/^[a-z][a-z0-9_]{0,62}$/)
+              .optional(),
+          })
+          .optional(),
+      }),
     ]),
     columns: z
       .array(

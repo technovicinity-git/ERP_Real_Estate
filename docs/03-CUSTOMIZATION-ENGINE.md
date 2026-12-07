@@ -341,7 +341,7 @@ type ReportDefinition = {
 };
 ```
 - The report engine compiles definitions into **parameterized SQL** through a whitelisted query builder (entity/field paths resolved from metadata only; no free SQL from Studio).
-- `sqlView` reports: vendor-written SQL views shipped in modules (complex financial statements).
+- `sqlView` reports: vendor-written SQL views shipped in modules (complex financial statements). **P5-16:** a view source may declare `scope: { permission, project?, owner? }` — the permission whose grant scope limits the rows and the view's columns for it (project-scoped users see their projects); kinds without a column match nothing. Without `scope` a view is limited to the tenant and company only.
 - Exports: XLSX, CSV, PDF. Scheduled reports via email.
 - RBAC row filters always applied.
 - **Built (P2-15)** — `@nexus/core-report` (`compileReport`, `toCsv`, `toXlsx`, `toHtmlTable`), `@nexus/engine` (`runReport`, report jobs, schedules), `apps/erp-api/src/reports`:

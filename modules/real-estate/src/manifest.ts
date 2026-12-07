@@ -55,6 +55,8 @@ import {
   paymentPlanItem,
   projectMilestone,
 } from './metadata-bookings.js';
+import { lease, rentalViews, rentInvoice, rentReceipt } from './metadata-rental.js';
+import { FEATURE_REPORTS, managementDashboard, reReports } from './metadata-reports.js';
 import {
   collection,
   collectionAllocation,
@@ -69,6 +71,7 @@ import {
 export const HOLD_EXPIRY_JOB = 'real_estate.hold_expiry';
 export const ADVANCE_APPLY_JOB = 'real_estate.advance_apply';
 export const LATE_FEE_JOB = 'real_estate.late_fees';
+export const RENT_INVOICE_JOB = 'real_estate.rent_invoices';
 
 export const manifest = defineModule({
   key: 'real_estate',
@@ -109,12 +112,26 @@ export const manifest = defineModule({
         forms: ['landowner_agreement.default'],
         views: ['landowner_agreement.list'],
         menus: ['re.landowners'],
+        reports: [...FEATURE_REPORTS.landowner],
       },
     },
     {
       key: 'real_estate.rental',
       label: { en: 'Rental & lease', bn: 'ভাড়া ও লিজ' },
-      owns: { permissions: ['re.lease.*'], documentTypes: ['re.lease'] },
+      description: {
+        en: 'Leases of units to tenants, monthly rent invoices with yearly escalation, rent receipts, rent roll and arrears.',
+        bn: 'ভাড়াটিয়াকে ইউনিট লিজ, বার্ষিক বৃদ্ধিসহ মাসিক ভাড়ার চালান, ভাড়ার রসিদ, ভাড়ার তালিকা ও বকেয়া।',
+      },
+      owns: {
+        permissions: ['re.lease.*', 'menu.re.leases'],
+        documentTypes: ['re.lease', 're.rent_invoice'],
+        entities: ['real_estate.lease', 'real_estate.rent_invoice', 'real_estate.rent_receipt'],
+        views: ['lease.list', 'rent_invoice.list'],
+        menus: ['re.leases'],
+        reports: [...FEATURE_REPORTS.rental],
+        jobs: [RENT_INVOICE_JOB],
+        routes: ['/real-estate/leases*'],
+      },
     },
     {
       key: 'real_estate.agents',
@@ -133,6 +150,7 @@ export const manifest = defineModule({
         ],
         views: ['commission_rule.list', 'commission.list'],
         menus: ['re.commission_rules', 're.commissions'],
+        reports: [...FEATURE_REPORTS.agents],
       },
     },
     {
@@ -146,6 +164,7 @@ export const manifest = defineModule({
         permissions: ['re.construction.*', 'menu.re.construction'],
         entities: ['real_estate.construction_progress'],
         menus: ['re.construction'],
+        reports: [...FEATURE_REPORTS.construction],
       },
     },
   ],
@@ -283,7 +302,15 @@ export const manifest = defineModule({
       ...CRUD_ACTIONS,
       'approve',
     ]),
-    ...entityPermissions('re.lease', { en: 'leases', bn: 'লিজ' }, CRUD_ACTIONS),
+    ...entityPermissions('re.lease', { en: 'leases', bn: 'লিজ' }, [
+      ...CRUD_ACTIONS,
+      { action: 'collect', label: { en: 'Receive rent', bn: 'ভাড়া গ্রহণ' } },
+      {
+        action: 'cancel',
+        label: { en: 'Cancel rent receipts', bn: 'ভাড়ার রসিদ বাতিল' },
+        risk: 'medium',
+      },
+    ]),
     ...entityPermissions('re.report', { en: 'real estate reports', bn: 'রিয়েল এস্টেট রিপোর্ট' }, [
       'read',
       'export',
@@ -304,6 +331,7 @@ export const manifest = defineModule({
       { key: 're.commission_rules', label: { en: 'Commission rules', bn: 'কমিশনের নিয়ম' } },
       { key: 're.commissions', label: { en: 'Commissions', bn: 'কমিশন' } },
       { key: 're.construction', label: { en: 'Construction', bn: 'নির্মাণ' } },
+      { key: 're.leases', label: { en: 'Leases', bn: 'লিজ' } },
     ]),
   ],
   // Numbered documents (03 §10, P1-09): a number series per company for each.
@@ -369,6 +397,22 @@ export const manifest = defineModule({
       key: 're.commission_expense',
       label: { en: 'Sales commission', bn: 'বিক্রয় কমিশন' },
       accountType: 'expense',
+    },
+    {
+      key: 're.rent_receivable',
+      label: { en: 'Rent receivable', bn: 'প্রাপ্য ভাড়া' },
+      accountType: 'asset',
+    },
+    { key: 're.rent_income', label: { en: 'Rental income', bn: 'ভাড়া আয়' }, accountType: 'income' },
+    {
+      key: 're.service_charge_income',
+      label: { en: 'Service charge income', bn: 'সার্ভিস চার্জ আয়' },
+      accountType: 'income',
+    },
+    {
+      key: 're.security_deposit_held',
+      label: { en: 'Tenant security deposits', bn: 'ভাড়াটিয়ার জামানত' },
+      accountType: 'liability',
     },
   ],
   hooks: [
@@ -446,6 +490,13 @@ export const manifest = defineModule({
       key: 're.lease',
       label: { en: 'Lease', bn: 'লিজ' },
       prefix: 'LS',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 're.rent_invoice',
+      label: { en: 'Rent invoice', bn: 'ভাড়ার চালান' },
+      prefix: 'RI',
       defaultFormat: '{PREFIX}-{FY}-{#####}',
       defaultReset: 'fiscal_yearly',
     },
@@ -531,9 +582,21 @@ export const manifest = defineModule({
       commission,
       commissionLine,
       constructionProgress,
+      lease,
+      rentInvoice,
+      rentReceipt,
     ],
     forms: [...forms, ...bookingForms],
-    views: [...views, ...bookingViews, ...saleViews, ...afterSaleViews, ...agentViews],
+    views: [
+      ...views,
+      ...bookingViews,
+      ...saleViews,
+      ...afterSaleViews,
+      ...agentViews,
+      ...rentalViews,
+    ],
+    reports: reReports,
+    dashboards: [managementDashboard],
     settings: [...settings, ...bookingSettings, ...collectionSettings, ...afterSaleSettings],
     printTemplates: [moneyReceiptTemplate],
     translations: saleTranslations,
@@ -644,6 +707,12 @@ export const manifest = defineModule({
             label: { en: 'Construction', bn: 'নির্মাণ' },
             icon: 'construction',
             path: '/real-estate/construction',
+          },
+          {
+            key: 're.leases',
+            label: { en: 'Leases', bn: 'লিজ' },
+            icon: 'key',
+            path: '/real-estate/leases',
           },
         ],
         order: 100,

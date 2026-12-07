@@ -171,4 +171,5 @@ export function useGenerateUnits() {
 }
 export * from './after-sale.js';
 export * from './bookings.js';
+export * from './rental.js';
 export * from './sales.js';

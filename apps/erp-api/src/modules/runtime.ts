@@ -36,6 +36,7 @@ import {
   realEstateHooks,
   realEstateRoutes,
   RealEstateService,
+  RentalService,
   type RouteKit as RealEstateRouteKit,
   SaleService,
 } from '@nexus/module-real-estate';
@@ -78,6 +79,7 @@ export interface ModuleRuntimes {
   afterSale: AfterSaleService | null;
   commissions: CommissionService | null;
   construction: ConstructionService | null;
+  rental: RentalService | null;
   crm: CrmService | null;
 }
 
@@ -142,6 +144,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let afterSale: AfterSaleService | null = null;
   let commissions: CommissionService | null = null;
   let construction: ConstructionService | null = null;
+  let rental: RentalService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -225,6 +228,8 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
       after.onCancelled((repo, id) => com.onCancelled(repo, id));
       commissions = com;
       construction = new ConstructionService(realEstate, bk, { accounting });
+      // Rental (P5-15): leases billed monthly, rent receipts.
+      rental = new RentalService(realEstate, { accounting, numbering: deps.numbering });
       collections = col;
       sales = sl;
       afterSale = after;
@@ -241,6 +246,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
               ...(afterSale ? { afterSale } : {}),
               ...(commissions ? { commissions } : {}),
               ...(construction ? { construction } : {}),
+              ...(rental ? { rental } : {}),
             }
           : undefined,
       ),
@@ -268,6 +274,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     afterSale,
     commissions,
     construction,
+    rental,
     crm,
   };
 }

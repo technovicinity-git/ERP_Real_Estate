@@ -19,6 +19,7 @@ export * from './rbac.js';
 export * from './real-estate.js';
 export * from './real-estate-after-sale.js';
 export * from './real-estate-agents.js';
+export * from './real-estate-rental.js';
 export * from './real-estate-sales.js';
 export * from './reports.js';
 export * from './workflow.js';

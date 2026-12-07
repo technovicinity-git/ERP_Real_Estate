@@ -157,6 +157,9 @@ Asking and approving are separate keys: waivers (`re.waiver.create` + `wf.waiver
 ### 4.4 Commissions and construction (P5-13, P5-14)
 Commission rules: `re.commission.create/update`; viewing commissions `re.commission.read`; paying an earned stage `re.commission.approve` (commissions themselves are made only by the server). Construction (feature `real_estate.construction`): `re.construction.read`, recording progress `re.construction.create` (it can date customers' milestone dues), the budget `re.construction.update` (its editor also needs an accounting key that lists accounts).
 
+### 4.5 Rental and reports (P5-15, P5-16)
+Rental (feature `real_estate.rental`): `re.lease.read`, drafting `re.lease.create`, editing a draft, activating, billing and ending `re.lease.update`, deleting a draft `re.lease.delete`, receiving rent `re.lease.collect`, cancelling a rent receipt `re.lease.cancel` (risk medium). Reports: each needs its own `report.<key>`; a report reading a vendor view declares the permission whose **row scope** applies (`source.scope.permission`, e.g. `re.sale.read` for the sales register, `re.lease.read` for the rent roll) and the view's project column, so a project-scoped user sees only their projects' rows; scope kinds the view has no column for match nothing (fail closed). Entity-based reports now also apply the entity's declared `scopeFields` (project/branch). The `re.report.*` keys stay for the coded report screens.
+
 ## 5. Application security checklist
 - Zod validation on all inputs; output serialization through schemas.
 - Parameterized SQL only; identifier whitelist for dynamic metadata SQL.
