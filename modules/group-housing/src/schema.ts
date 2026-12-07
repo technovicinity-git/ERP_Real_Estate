@@ -3,7 +3,17 @@
 // these definitions must match it. Shared masters (`parties`) belong to core_admin and projects
 // to real_estate; only the columns used here are declared.
 import { standardColumns } from '@nexus/db';
-import { date, integer, numeric, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  date,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 const tz = (name: string) => timestamp(name, { withTimezone: true });
 const money = (name: string) => numeric(name, { precision: 18, scale: 2 });
@@ -191,6 +201,8 @@ export const ghProjectRequirements = pgTable('gh_project_requirements', {
   parkingCount: integer('parking_count'),
   budgetExpectation: money('budget_expectation'),
   notes: text('notes'),
+  overrunPolicy: text('overrun_policy').notNull().default('contingency_first'),
+  showMemberAmounts: boolean('show_member_amounts').notNull().default(false),
 });
 
 export const ghApartmentTypes = pgTable('gh_apartment_types', {
@@ -245,4 +257,189 @@ export const reProjects = pgTable('re_projects', {
   status: text('status').notNull(),
   deliveryModel: text('delivery_model').notNull(),
   costCenterId: uuid('cost_center_id'),
+});
+
+// ---------------------------------------------------------------- planning (P5b-07)
+
+export const ghPlanVersions = pgTable('gh_plan_versions', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  versionNo: integer('version_no').notNull(),
+  status: text('status').notNull().default('draft'),
+  changeReason: text('change_reason'),
+  basedOnId: uuid('based_on_id'),
+  budgetTotal: money('budget_total'),
+  diff: jsonb('diff'),
+  submittedBy: uuid('submitted_by'),
+  submittedAt: tz('submitted_at'),
+  approvedBy: uuid('approved_by'),
+  approvedOn: date('approved_on'),
+  reviewComment: text('review_comment'),
+});
+
+export const ghBoqItems = pgTable('gh_boq_items', {
+  ...standardColumns({ companyScoped: true }),
+  planVersionId: uuid('plan_version_id').notNull(),
+  category: text('category').notNull(),
+  code: text('code').notNull(),
+  description: text('description').notNull(),
+  unit: text('unit').notNull(),
+  quantity: qty('quantity').notNull(),
+  rate: money('rate').notNull(),
+  amount: money('amount').notNull(),
+});
+
+export const ghBudgetLines = pgTable('gh_budget_lines', {
+  ...standardColumns({ companyScoped: true }),
+  planVersionId: uuid('plan_version_id').notNull(),
+  category: text('category').notNull(),
+  contingencyPct: numeric('contingency_pct', { precision: 5, scale: 2 }).notNull().default('0'),
+});
+
+export const ghInstallmentPlans = pgTable('gh_installment_plans', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  planVersionId: uuid('plan_version_id').notNull(),
+  method: text('method').notNull(),
+  rounding: text('rounding').notNull().default('nearest_100'),
+  startMonth: date('start_month').notNull(),
+  tenureMonths: integer('tenure_months').notNull(),
+  fundingTotal: money('funding_total').notNull(),
+  fundsHeld: money('funds_held').notNull().default('0'),
+  keptTotal: money('kept_total').notNull().default('0'),
+  weights: jsonb('weights'),
+  status: text('status').notNull().default('active'),
+  derivedOn: date('derived_on').notNull(),
+});
+
+export const ghMilestones = pgTable('gh_milestones', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  name: text('name').notNull(),
+  nameBn: text('name_bn'),
+  plannedDate: date('planned_date').notNull(),
+  reachedOn: date('reached_on'),
+});
+
+// ---------------------------------------------------------------- execution (P5b-09)
+
+export const ghTasks = pgTable('gh_tasks', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  milestoneId: uuid('milestone_id'),
+  category: text('category').notNull(),
+  name: text('name').notNull(),
+  plannedStart: date('planned_start').notNull(),
+  plannedEnd: date('planned_end').notNull(),
+  plannedCost: money('planned_cost').notNull(),
+  covered: money('covered').notNull().default('0'),
+  spent: money('spent').notNull().default('0'),
+  status: text('status').notNull().default('planned'),
+  fundedOn: date('funded_on'),
+  startedOn: date('started_on'),
+  completedOn: date('completed_on'),
+  fundingCheckedAt: tz('funding_checked_at'),
+  availableAtCheck: money('available_at_check'),
+  statusReason: text('status_reason'),
+});
+
+export const ghTaskFundingChecks = pgTable('gh_task_funding_checks', {
+  ...standardColumns({ companyScoped: true }),
+  taskId: uuid('task_id').notNull(),
+  checkedAt: tz('checked_at').notNull(),
+  remaining: money('remaining').notNull(),
+  available: money('available').notNull(),
+  ok: boolean('ok').notNull(),
+});
+
+export const ghOverrunCovers = pgTable('gh_overrun_covers', {
+  ...standardColumns({ companyScoped: true }),
+  taskId: uuid('task_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  category: text('category').notNull(),
+  amount: money('amount').notNull(),
+  policy: text('policy').notNull(),
+  status: text('status').notNull().default('pending'),
+  reason: text('reason').notNull(),
+  postings: jsonb('postings').notNull().default([]),
+  decidedBy: uuid('decided_by'),
+  decidedAt: tz('decided_at'),
+  comment: text('comment'),
+  result: text('result'),
+  transferId: uuid('transfer_id'),
+});
+
+export const ghTaskExpenses = pgTable('gh_task_expenses', {
+  ...standardColumns({ companyScoped: true }),
+  taskId: uuid('task_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  fundBookId: uuid('fund_book_id').notNull(),
+  category: text('category').notNull(),
+  expenseDate: date('expense_date').notNull(),
+  amount: money('amount').notNull(),
+  description: text('description').notNull(),
+  billRef: text('bill_ref'),
+  partyId: uuid('party_id'),
+  accountId: uuid('account_id').notNull(),
+  status: text('status').notNull().default('posted'),
+  voucherId: uuid('voucher_id'),
+  sourceEntity: text('source_entity'),
+  sourceId: uuid('source_id'),
+  cancelledOn: date('cancelled_on'),
+  cancelReason: text('cancel_reason'),
+});
+
+// ---------------------------------------------------------------- funding (P5b-08)
+
+export const ghMemberInstallments = pgTable('gh_member_installments', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  rosterId: uuid('roster_id').notNull(),
+  installmentPlanId: uuid('installment_plan_id'),
+  overrunCoverId: uuid('overrun_cover_id'),
+  kind: text('kind').notNull().default('plan'),
+  month: date('month').notNull(),
+  amount: money('amount').notNull(),
+  paid: money('paid').notNull().default('0'),
+});
+
+export const ghMemberDeposits = pgTable('gh_member_deposits', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  fundBookId: uuid('fund_book_id').notNull(),
+  rosterId: uuid('roster_id').notNull(),
+  memberId: uuid('member_id').notNull(),
+  partyId: uuid('party_id').notNull(),
+  docNo: text('doc_no').notNull(),
+  depositDate: date('deposit_date').notNull(),
+  amount: money('amount').notNull(),
+  mode: text('mode').notNull(),
+  accountId: uuid('account_id').notNull(),
+  chequeNo: text('cheque_no'),
+  chequeDate: date('cheque_date'),
+  bankName: text('bank_name'),
+  referenceNo: text('reference_no'),
+  remarks: text('remarks'),
+  status: text('status').notNull().default('received'),
+  voucherId: uuid('voucher_id'),
+  unallocated: money('unallocated').notNull().default('0'),
+  cancelledOn: date('cancelled_on'),
+  cancelReason: text('cancel_reason'),
+});
+
+export const ghDepositAllocations = pgTable('gh_deposit_allocations', {
+  ...standardColumns({ companyScoped: true }),
+  depositId: uuid('deposit_id').notNull(),
+  installmentId: uuid('installment_id').notNull(),
+  amount: money('amount').notNull(),
+});
+
+export const ghReconciliationRuns = pgTable('gh_reconciliation_runs', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  fundBookId: uuid('fund_book_id').notNull(),
+  runAt: tz('run_at').notNull(),
+  trigger: text('trigger').notNull(),
+  status: text('status').notNull(),
+  checks: jsonb('checks').notNull(),
 });

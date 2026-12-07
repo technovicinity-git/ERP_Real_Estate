@@ -718,6 +718,9 @@ importers:
       '@nexus/module-crm':
         specifier: workspace:*
         version: link:../../modules/crm
+      '@nexus/module-group-housing':
+        specifier: workspace:*
+        version: link:../../modules/group-housing
       '@nexus/module-real-estate':
         specifier: workspace:*
         version: link:../../modules/real-estate

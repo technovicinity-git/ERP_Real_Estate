@@ -9,6 +9,7 @@ import type { Page } from '@playwright/test';
 
 import { ALL_MENU_PERMISSIONS, meFixture } from '../test/fixtures/me';
 import { GROUP_ID, KNOWN_PARTY, LAND_ID, MockGroupHousing } from './mock-group-housing';
+import { PLAN_ID, PLAN_PROJECT_ID } from './mock-group-plan';
 import {
   allowConsoleError,
   expect,
@@ -294,5 +295,149 @@ test.describe('group housing in Bangla', () => {
     await expect(page.getByRole('heading', { name: 'নতুন গ্রুপ প্রকল্প' })).toBeVisible();
     await expectNoA11yViolations(page);
     await screenshot(page, 'group-project-new-bn');
+  });
+});
+
+const PLANNING = [
+  ...SALES_PROJECTS,
+  'menu.gh.planning',
+  'menu.gh.funding',
+  'menu.gh.execution',
+  'gh.plan.read',
+  'gh.plan.edit',
+  'gh.plan.submit',
+  'gh.plan.approve',
+  'gh.installment_plan.derive',
+  'gh.deposit.read',
+  'gh.deposit.create',
+  'gh.deposit.cancel',
+  'gh.reconcile.run',
+  'gh.task.read',
+  'gh.task.create',
+  'gh.task.update',
+  'gh.task.fund',
+  'gh.expense.create',
+  'gh.overrun.approve',
+];
+
+test.describe('group housing planning, joint account and task board', () => {
+  test.beforeEach(({ api }) => {
+    api.me = meFixture({ permissions: PLANNING });
+    api.groupHousing = new MockGroupHousing();
+  });
+
+  test('BOQ & budget editor: amounts from the server, submit only when reconciled', async ({
+    page,
+    api,
+  }) => {
+    await page.goto(`/group-housing/plan-versions/${PLAN_ID}`);
+    await ready(page);
+    await expect(page.getByText(/difference 90000\.00/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Submit for approval' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Use BOQ + contingency' }).click();
+    await expect(page.getByText('✓ Reconciled')).toBeVisible();
+
+    // A line typed by keyboard in Structure; its amount comes back from the server.
+    // Desktop has the category list; tablet and phone a select.
+    const categories = page.getByRole('combobox', { name: 'BOQ categories' });
+    if (await categories.isVisible()) await categories.selectOption('structure');
+    else await page.getByRole('button', { name: /^Structure/ }).click();
+    await page.getByRole('heading', { name: /Structure · 0 lines/ }).click();
+    await page.keyboard.press('a');
+    await page.getByRole('textbox', { name: 'Code', exact: true }).fill('ST-01');
+    await page.getByRole('textbox', { name: 'Description', exact: true }).fill('RCC column M25');
+    await page.getByRole('textbox', { name: 'Unit', exact: true }).fill('cum');
+    await page.getByRole('textbox', { name: 'Qty', exact: true }).fill('412.5');
+    await page.getByRole('textbox', { name: 'Rate', exact: true }).fill('9800');
+    await page.getByRole('heading', { name: /Lake View Tower/ }).click();
+    await expect(page.locator('td').getByText('40,42,500.00').first()).toBeVisible();
+    expect(api.groupHousing.plan.calls.find((c) => c.action === 'item')).toMatchObject({
+      body: { category: 'structure', code: 'ST-01', quantity: '412.5', rate: '9800' },
+    });
+    // The new line un-reconciles the budget again: submit waits.
+    await expect(page.getByRole('button', { name: 'Submit for approval' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Use BOQ + contingency' }).click();
+    await expect(page.getByText('✓ Reconciled')).toBeVisible();
+    await noToasts(page);
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'boq-budget-editor');
+
+    await page.getByRole('button', { name: 'Submit for approval' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Submit plan v1' });
+    await dialog.getByRole('button', { name: 'Submit plan v1' }).click();
+    await expect(page.getByText('Waiting for approval').first()).toBeVisible();
+  });
+
+  test('joint account: figures, the reconciliation difference and a deposit paying the oldest month', async ({
+    page,
+    api,
+  }) => {
+    await page.goto(`/group-housing/funding/${PLAN_PROJECT_ID}`);
+    await ready(page);
+    await expect(
+      page.getByRole('heading', { name: 'Joint account · Lake View Tower' }),
+    ).toBeVisible();
+    await expect(
+      page.getByText('Deposit DP-2026-00098 has no voucher', { exact: false }),
+    ).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'joint-account-dashboard');
+
+    await page.getByRole('button', { name: 'Record deposit' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Record deposit' });
+    await dialog
+      .getByLabel('Member')
+      .selectOption({ label: 'M-0042 · Rahim Uddin · 01711-000111' });
+    await expect(dialog.getByLabel('Amount')).toHaveValue('35000.00');
+    await expectNoA11yViolations(page);
+    await dialog.getByRole('button', { name: 'Save deposit' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Deposit DP-2026-00313 recorded' }),
+    ).toBeVisible();
+    await expect(page.getByText(/Pays Nov 2026/)).toBeVisible();
+    expect(api.groupHousing.plan.calls.at(-1)).toMatchObject({
+      action: 'deposit',
+      body: { amount: '35000.00', mode: 'cash' },
+    });
+    await page.getByRole('button', { name: 'Done' }).click();
+  });
+
+  test('task board: a task short of money can’t be funded; the Fund dialog shows the check', async ({
+    page,
+    api,
+  }) => {
+    await page.goto(`/group-housing/execution/${PLAN_PROJECT_ID}`);
+    await ready(page);
+    await expect(page.getByText('Blocked by funds: short ৳6,80,000.00')).toBeVisible();
+    const fund = page.getByRole('button', { name: 'Fund ▸' });
+    await expect(fund).toHaveCount(2);
+    await expect(fund.nth(1)).toBeDisabled();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'execution-task-board');
+
+    await fund.first().click();
+    const dialog = page.getByRole('dialog', { name: 'Fund “4th floor slab”?' });
+    await expect(dialog.getByText('54,20,000.00').first()).toBeVisible();
+    await dialog.getByRole('button', { name: 'Fund task ▸' }).click();
+    await expect(page.getByText('4th floor slab funded')).toBeVisible();
+    await expect(page.getByText('Blocked by funds: short ৳40,80,000.00')).toBeVisible();
+    expect(api.groupHousing.plan.calls.at(-1)).toMatchObject({
+      action: 'fund',
+      body: { version: 1 },
+    });
+  });
+});
+
+test.describe('group housing joint account in Bangla', () => {
+  test.use({ locale: 'bn-BD' });
+
+  test('the joint account dashboard reads in Bangla', async ({ page, api }) => {
+    api.me = meFixture({ permissions: PLANNING });
+    api.groupHousing = new MockGroupHousing();
+    await page.goto(`/group-housing/funding/${PLAN_PROJECT_ID}`);
+    await ready(page);
+    await expect(page.getByRole('heading', { name: 'যৌথ হিসাব · Lake View Tower' })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'joint-account-dashboard-bn');
   });
 });

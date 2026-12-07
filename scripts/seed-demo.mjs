@@ -849,7 +849,7 @@ const accounts = (await admin.get('/accounting/accounts')).items;
 const acc = (code) => accounts.find((a) => a.code === code)?.id;
 
 step(
-  'Number series for bookings, sales, money receipts, leases, rent invoices and land unit sales',
+  'Number series for bookings, sales, money receipts, leases, rent invoices, land unit sales and member deposits',
 );
 const series = (await admin.get('/admin/number-series')).items;
 for (const [key, docType, name] of [
@@ -860,6 +860,7 @@ for (const [key, docType, name] of [
   ['ri', 're.rent_invoice', 'Rent invoices'],
   ['lus', 'gh.unit_sale', 'Land unit sales'],
   ['lr', 'gh.unit_sale_receipt', 'Land unit money receipts'],
+  ['dp', 'gh.deposit', 'Member deposits (joint accounts)'],
 ]) {
   if (series.some((s) => s.docType === docType)) continue;
   await admin.post('/admin/number-series', {

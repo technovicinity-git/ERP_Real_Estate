@@ -19,9 +19,20 @@ import {
   NotificationService,
   workflowSubmitted,
 } from '@nexus/engine';
-import { AccountingService, BankingService, PeriodEndService } from '@nexus/module-accounting';
+import {
+  AccountingService,
+  BankingService,
+  FundBookService,
+  PeriodEndService,
+} from '@nexus/module-accounting';
 import { coreAdminPublic } from '@nexus/module-core-admin';
 import { CrmService } from '@nexus/module-crm';
+import {
+  FundingService,
+  GroupHousingService,
+  PlanningService,
+  ProjectFunds,
+} from '@nexus/module-group-housing';
 import {
   AfterSaleService,
   AUTOMATION_EVENTS,
@@ -221,6 +232,23 @@ const rentInvoices =
       }
     : undefined;
 
+// Joint accounts of group projects reconciled daily (P5b-08); only with the funding feature on.
+const reconcileFunding =
+  accounting && modules.loaded.some((m) => m.key === 'group_housing')
+    ? (() => {
+        const gh = new GroupHousingService({ parties: coreAdminPublic, numbering });
+        const funds = new ProjectFunds({
+          accounting,
+          fundBooks: new FundBookService(accounting, numbering),
+        });
+        const planning = new PlanningService(gh, funds);
+        return {
+          funding: new FundingService(gh, funds, planning, numbering),
+          enabled: () => modules.hasFeature('group_housing.funding'),
+        };
+      })()
+    : undefined;
+
 const worker = await startWorker({
   license,
   db: database.db,
@@ -263,6 +291,7 @@ const worker = await startWorker({
     advanceApply,
     lateFees,
     rentInvoices,
+    reconcileFunding,
   ),
   logger,
   concurrency: config.concurrency,

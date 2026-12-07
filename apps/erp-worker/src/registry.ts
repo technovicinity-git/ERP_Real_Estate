@@ -35,6 +35,7 @@ import {
 } from '@nexus/engine';
 import { depreciationJob, type DepreciationJobDeps } from '@nexus/module-accounting';
 import type { CrmService } from '@nexus/module-crm';
+import { reconcileFundingJob, type ReconcileJobDeps } from '@nexus/module-group-housing';
 import {
   advanceApplyJob,
   type AdvanceApplyJobDeps,
@@ -128,6 +129,8 @@ export function createCatalog(
   lateFees?: LateFeeJobDeps,
   /** Monthly rent invoices of active leases, by a daily run (real_estate.rental, P5-15). */
   rentInvoices?: RentInvoiceJobDeps,
+  /** Daily reconciliation of group projects' joint accounts (group_housing.funding, P5b-08). */
+  reconcileFunding?: ReconcileJobDeps,
 ): JobCatalog {
   return createJobCatalog([
     ...SYSTEM_JOBS,
@@ -140,5 +143,6 @@ export function createCatalog(
     ...(advanceApply ? [defineScheduledJob(advanceApplyJob(advanceApply))] : []),
     ...(lateFees ? [defineScheduledJob(lateFeeJob(lateFees))] : []),
     ...(rentInvoices ? [defineScheduledJob(rentInvoiceJob(rentInvoices))] : []),
+    ...(reconcileFunding ? [defineScheduledJob(reconcileFundingJob(reconcileFunding))] : []),
   ]);
 }

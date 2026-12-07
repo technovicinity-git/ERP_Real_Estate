@@ -8,6 +8,7 @@ import {
   menuPermissions,
 } from '@nexus/core-metadata';
 
+import { RECONCILE_JOB } from './funding-service.js';
 import { HOOK_KEYS } from './hooks.js';
 import { decisionWorkflow, entities, forms, views } from './metadata.js';
 import {
@@ -165,7 +166,11 @@ export const manifest = defineModule({
         en: 'BOQ, budget, plan versions, installment plan derivation, tasks and milestones.',
         bn: 'বিওকিউ, বাজেট, পরিকল্পনার সংস্করণ, কিস্তি নির্ধারণ, কাজ ও মাইলফলক।',
       },
-      { permissions: ['gh.plan.*', 'gh.installment_plan.*'] },
+      {
+        permissions: ['gh.plan.*', 'gh.installment_plan.*', 'menu.gh.planning'],
+        menus: ['gh.planning'],
+        routes: ['/group-housing/planning*', '/group-housing/plan-versions*'],
+      },
     ),
     feature(
       'funding',
@@ -175,7 +180,13 @@ export const manifest = defineModule({
         en: 'The project joint account (fund book), monthly collection, member ledger and reconciliation.',
         bn: 'প্রকল্পের যৌথ হিসাব (তহবিল বই), মাসিক আদায়, সদস্য খতিয়ান ও মিলকরণ।',
       },
-      { permissions: ['gh.deposit.*', 'gh.reconcile.*'] },
+      {
+        permissions: ['gh.deposit.*', 'gh.reconcile.*', 'menu.gh.funding'],
+        documentTypes: ['gh.deposit'],
+        menus: ['gh.funding'],
+        jobs: [RECONCILE_JOB],
+        routes: ['/group-housing/funding*', '/group-housing/deposits*'],
+      },
     ),
     feature(
       'execution',
@@ -185,7 +196,11 @@ export const manifest = defineModule({
         en: 'Task board with the funding check, overrun cover, expenses and spend by category.',
         bn: 'অর্থায়ন যাচাইসহ কাজের বোর্ড, অতিরিক্ত ব্যয় পূরণ, খরচ ও খাতভিত্তিক ব্যয়।',
       },
-      { permissions: ['gh.task.*', 'gh.expense.*', 'gh.overrun.*'] },
+      {
+        permissions: ['gh.task.*', 'gh.expense.*', 'gh.overrun.*', 'menu.gh.execution'],
+        menus: ['gh.execution'],
+        routes: ['/group-housing/execution*', '/group-housing/tasks*', '/group-housing/overruns*'],
+      },
     ),
     feature(
       'replacement',
@@ -248,6 +263,7 @@ export const manifest = defineModule({
     ),
     ...entityPermissions('gh.committee', { en: 'committees', bn: 'কমিটি' }, CRUD_ACTIONS),
     ...entityPermissions('gh.plan', { en: 'project plans', bn: 'প্রকল্প পরিকল্পনা' }, [
+      'read',
       act('edit', 'Edit project plans', 'প্রকল্প পরিকল্পনা সম্পাদনা'),
       act('submit', 'Submit project plans', 'প্রকল্প পরিকল্পনা জমা'),
       'approve',
@@ -265,6 +281,7 @@ export const manifest = defineModule({
     ...entityPermissions('gh.expense', { en: 'task expenses', bn: 'কাজের খরচ' }, CRUD_ACTIONS),
     ...entityPermissions('gh.overrun', { en: 'cost overruns', bn: 'অতিরিক্ত ব্যয়' }, ['approve']),
     ...entityPermissions('gh.deposit', { en: 'member deposits', bn: 'সদস্যের জমা' }, [
+      'read',
       'create',
       'cancel',
     ]),
@@ -351,6 +368,9 @@ export const manifest = defineModule({
       { key: 'gh.projects', label: { en: 'Group projects', bn: 'গ্রুপ প্রকল্প' } },
       { key: 'gh.unassigned', label: { en: 'Unassigned', bn: 'প্রকল্পবিহীন' } },
       { key: 'gh.committees', label: { en: 'Committees', bn: 'কমিটি' } },
+      { key: 'gh.planning', label: { en: 'Planning', bn: 'পরিকল্পনা' } },
+      { key: 'gh.funding', label: { en: 'Joint accounts', bn: 'যৌথ হিসাব' } },
+      { key: 'gh.execution', label: { en: 'Task board', bn: 'কাজের বোর্ড' } },
     ]),
   ],
   // Numbered documents (03 §10, P1-09).
@@ -373,6 +393,13 @@ export const manifest = defineModule({
       key: 'gh.unit_sale',
       label: { en: 'Land unit sale', bn: 'জমির ইউনিট বিক্রয়' },
       prefix: 'LUS',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 'gh.deposit',
+      label: { en: 'Member deposit receipt', bn: 'সদস্যের জমার রসিদ' },
+      prefix: 'DP',
       defaultFormat: '{PREFIX}-{FY}-{#####}',
       defaultReset: 'fiscal_yearly',
     },
@@ -404,6 +431,80 @@ export const manifest = defineModule({
     {
       key: 'gh.land_cost',
       label: { en: 'Cost of land sold', bn: 'বিক্রীত জমির খরচ' },
+      accountType: 'expense',
+    },
+    // Joint account (fund book, template project_joint_account) and the company's 5106.
+    {
+      key: 'gh.member_deposits',
+      label: { en: 'Member deposits (joint account)', bn: 'সদস্যদের জমা (যৌথ হিসাব)' },
+      accountType: 'liability',
+    },
+    {
+      key: 'gh.member_receivable',
+      label: { en: 'Member installments receivable', bn: 'সদস্যদের প্রাপ্য কিস্তি' },
+      accountType: 'asset',
+    },
+    {
+      key: 'gh.construction_wip',
+      label: { en: 'Construction WIP — other', bn: 'চলমান নির্মাণ — অন্যান্য' },
+      accountType: 'asset',
+    },
+    {
+      key: 'gh.wip_piling',
+      label: { en: 'Construction WIP — piling', bn: 'চলমান নির্মাণ — পাইলিং' },
+      accountType: 'asset',
+    },
+    {
+      key: 'gh.wip_structure',
+      label: { en: 'Construction WIP — structure', bn: 'চলমান নির্মাণ — কাঠামো' },
+      accountType: 'asset',
+    },
+    {
+      key: 'gh.wip_finishing',
+      label: { en: 'Construction WIP — finishing', bn: 'চলমান নির্মাণ — ফিনিশিং' },
+      accountType: 'asset',
+    },
+    {
+      key: 'gh.wip_lift_generator',
+      label: { en: 'Construction WIP — lift and generator', bn: 'চলমান নির্মাণ — লিফট ও জেনারেটর' },
+      accountType: 'asset',
+    },
+    {
+      key: 'gh.wip_amenities',
+      label: { en: 'Construction WIP — amenities', bn: 'চলমান নির্মাণ — সুযোগ-সুবিধা' },
+      accountType: 'asset',
+    },
+    {
+      key: 'gh.wip_design',
+      label: { en: 'Construction WIP — design and approval', bn: 'চলমান নির্মাণ — নকশা ও অনুমোদন' },
+      accountType: 'asset',
+    },
+    {
+      key: 'gh.contractor_payable',
+      label: {
+        en: 'Supplier and contractor payables (joint account)',
+        bn: 'সরবরাহকারী ও ঠিকাদারের পাওনা (যৌথ হিসাব)',
+      },
+      accountType: 'liability',
+    },
+    {
+      key: 'gh.refund_payable',
+      label: { en: 'Refunds payable to members', bn: 'সদস্যদের ফেরতযোগ্য' },
+      accountType: 'liability',
+    },
+    {
+      key: 'gh.forfeiture_income',
+      label: { en: 'Forfeitures from replaced members', bn: 'বাজেয়াপ্ত অর্থ' },
+      accountType: 'income',
+    },
+    {
+      key: 'gh.contingency_reserve',
+      label: { en: 'Contingency reserve', bn: 'আকস্মিক ব্যয় সংরক্ষণ' },
+      accountType: 'equity',
+    },
+    {
+      key: 'gh.project_support',
+      label: { en: 'Group project support (company)', bn: 'গ্রুপ প্রকল্পে সহায়তা (কোম্পানি)' },
       accountType: 'expense',
     },
   ],
@@ -510,6 +611,24 @@ export const manifest = defineModule({
             label: { en: 'Committees', bn: 'কমিটি' },
             icon: 'agent',
             path: '/e/group_housing/committee',
+          },
+          {
+            key: 'gh.planning',
+            label: { en: 'Planning', bn: 'পরিকল্পনা' },
+            icon: 'report',
+            path: '/group-housing/planning',
+          },
+          {
+            key: 'gh.funding',
+            label: { en: 'Joint accounts', bn: 'যৌথ হিসাব' },
+            icon: 'bank',
+            path: '/group-housing/funding',
+          },
+          {
+            key: 'gh.execution',
+            label: { en: 'Task board', bn: 'কাজের বোর্ড' },
+            icon: 'construction',
+            path: '/group-housing/execution',
           },
         ],
         order: 320,

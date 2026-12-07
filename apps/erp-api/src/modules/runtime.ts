@@ -28,10 +28,14 @@ import {
   type PublicKit,
 } from '@nexus/module-crm';
 import {
+  ExecutionService,
+  FundingService,
   groupHousingHooks,
   groupHousingRoutes,
   GroupHousingService,
   GroupProjectService,
+  PlanningService,
+  ProjectFunds,
   UnitSaleService,
 } from '@nexus/module-group-housing';
 import {
@@ -308,8 +312,11 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     for (const [key, hook] of Object.entries(hooks.workflowHooks))
       deps.workflowHooks.register(key, hook);
     // Land unit sales post to the company books; group projects open the joint account.
+    // Planning, funding and execution work in the project's joint account (P5b-07 … 09).
+    const funds = accounting && fundBooks ? new ProjectFunds({ accounting, fundBooks }) : null;
+    const planning = funds ? new PlanningService(groupHousing, funds) : null;
     const more =
-      accounting && fundBooks && realEstate
+      accounting && fundBooks && realEstate && funds && planning
         ? {
             sales: new UnitSaleService(groupHousing, {
               accounting,
@@ -317,6 +324,11 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
               parties: coreAdminPublic,
             }),
             projects: new GroupProjectService(groupHousing, { projects: realEstate, fundBooks }),
+            plan: {
+              planning,
+              funding: new FundingService(groupHousing, funds, planning, deps.numbering),
+              execution: new ExecutionService(groupHousing, funds, planning),
+            },
           }
         : undefined;
     router.use(groupHousingRoutes(groupHousing, routeKit(deps.db), more));

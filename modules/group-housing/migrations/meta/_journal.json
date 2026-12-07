@@ -15,6 +15,13 @@
       "when": 1796990000000,
       "tag": "0001_group_housing_sales_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797080000000,
+      "tag": "0002_group_housing_planning_funding",
+      "breakpoints": true
     }
   ]
 }

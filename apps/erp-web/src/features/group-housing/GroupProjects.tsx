@@ -34,6 +34,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, type ReactNode, useState } from 'react';
 
+import { ProjectTabs } from './Planning';
+
 export const LAND_STATUS: Record<string, MessageKey> = {
   acquiring: 'gh.land.stAcquiring',
   selling: 'gh.land.stSelling',
@@ -337,6 +339,7 @@ function ProjectView({ p }: { p: GroupProjectDetail }) {
           </div>
         }
       />
+      <ProjectTabs projectId={p.project.id} current="project" />
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           [t('gh.project.lands'), p.lands.length],

@@ -4,12 +4,43 @@
 import { fileURLToPath } from 'node:url';
 
 export {
+  ExecutionService,
+  OVERRUN_ENTITY,
+  PROJECT_SUPPORT_MAPPING,
+  TASK_ENTITY,
+  WIP_MAPPINGS,
+} from './execution-service.js';
+export {
+  DEPOSIT_DOC_TYPE,
+  DEPOSIT_ENTITY,
+  EXPENSE_ENTITY,
+  FUND_MAPPINGS,
+  FundingService,
+  RECONCILE_JOB,
+} from './funding-service.js';
+export { type FundsDeps, type FundTransferPort, ProjectFunds } from './funds.js';
+export {
   type EntityHookContext,
   type EntityHookSet,
   groupHousingHooks,
   HOOK_KEYS,
 } from './hooks.js';
+export { reconcileFundingJob, type ReconcileJobDeps } from './jobs.js';
 export { manifest } from './manifest.js';
+export { type PlanRouteServices } from './plan-routes.js';
+export {
+  allocateOldestFirst,
+  boqAmount,
+  budgetByCategory,
+  deriveInstallments,
+  fundingCheck,
+  monthsFrom,
+  planDiff,
+  plannedSpendByMonth,
+  reconcileBudget,
+  runway,
+} from './plan-rules.js';
+export { PLAN_ENTITY, PlanningService } from './planning-service.js';
 export {
   type FundBookPort,
   type GroupProjectDeps,
@@ -41,5 +72,5 @@ export {
   type TransitionHookContext,
 } from './service.js';
 
-/** This module's migrations: lands, units, members, Groups, decisions, roster, unit sales, projects, committees (P5b-02..06). */
+/** This module's migrations: lands … committees (P5b-02..06), planning, funding, execution (P5b-07..09). */
 export const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));

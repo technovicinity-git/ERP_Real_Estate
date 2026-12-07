@@ -167,6 +167,28 @@ export const requirement = {
       help: t('E.g. lift, generator, rooftop garden.', 'যেমন লিফট, জেনারেটর, ছাদবাগান।'),
     }),
     f('notes', 'textarea', t('Notes', 'নোট'), { validation: { maxLength: 2000 } }),
+    f('overrun_policy', 'select', t('Cost overrun policy', 'অতিরিক্ত ব্যয়ের নীতি'), {
+      required: true,
+      default: 'contingency_first',
+      options: opts(
+        ['contingency_first', 'Draw the contingency first', 'প্রথমে আকস্মিক ব্যয় থেকে'],
+        ['member_call', 'Extra installment from members', 'সদস্যদের থেকে অতিরিক্ত কিস্তি'],
+        ['company_cover', 'The company covers it (transfer)', 'কোম্পানি বহন করবে (স্থানান্তর)'],
+        ['block', 'Block spending above plan', 'পরিকল্পনার বেশি খরচ বন্ধ'],
+      ),
+      help: t(
+        'How a task’s cost above plan is covered (always through an approval).',
+        'কাজের পরিকল্পনার বেশি খরচ কীভাবে মেটানো হবে (সবসময় অনুমোদনের মাধ্যমে)।',
+      ),
+    }),
+    f(
+      'show_member_amounts',
+      'boolean',
+      t('Committee sees member amounts', 'কমিটি সদস্যদের অর্থ দেখবে'),
+      {
+        default: false,
+      },
+    ),
   ],
 } satisfies EntityDefinitionInput;
 
@@ -378,6 +400,7 @@ export const projectForms: FormDefinitionInput[] = [
     t('Project requirements', 'প্রকল্পের চাহিদা'),
     [
       section('main', ['project_id', 'parking_count', 'budget_expectation']),
+      section('policies', ['overrun_policy', 'show_member_amounts']),
       section('types', [{ field: 'apartment_types', colSpan: 1 }], 1),
       section(
         'more',
