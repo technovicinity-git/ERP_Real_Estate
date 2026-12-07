@@ -7,6 +7,7 @@ export function CommissionsList() {
   return (
     <EntityListPage
       entityKey="real_estate.commission"
+      noCreate
       rowHref={(id) => `/real-estate/commissions/${id}`}
     />
   );

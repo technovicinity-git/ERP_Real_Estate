@@ -5,6 +5,10 @@ import { EntityListPage } from '../../metadata/EntityListPage';
 
 export function SalesList() {
   return (
-    <EntityListPage entityKey="real_estate.sale" rowHref={(id) => `/real-estate/sales/${id}`} />
+    <EntityListPage
+      entityKey="real_estate.sale"
+      noCreate
+      rowHref={(id) => `/real-estate/sales/${id}`}
+    />
   );
 }

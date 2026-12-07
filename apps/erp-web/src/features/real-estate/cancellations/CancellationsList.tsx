@@ -7,6 +7,7 @@ export function CancellationsList() {
   return (
     <EntityListPage
       entityKey="real_estate.cancellation"
+      noCreate
       rowHref={(id) => `/real-estate/cancellations/${id}`}
     />
   );

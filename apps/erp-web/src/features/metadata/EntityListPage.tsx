@@ -74,6 +74,11 @@ export interface EntityListLinks {
   newHref?: string;
   /** Row links go here instead of the generic record page. */
   rowHref?: (id: string) => string;
+  /**
+   * Records made elsewhere (a sale from its booking, a commission by the server): no "New",
+   * and the empty state doesn't invite creating one.
+   */
+  noCreate?: boolean;
 }
 
 export function EntityListPage({ entityKey, ...links }: { entityKey: string } & EntityListLinks) {
@@ -183,7 +188,7 @@ function ListBody({
   const [saveOpen, setSaveOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const newButton =
-    can.create && !readonly ? (
+    can.create && !readonly && !links.noCreate ? (
       <Button asChild>
         <Link href={links.newHref ?? `${entityHref(entityKey)}/new`}>
           <PlusIcon size={16} />
@@ -288,7 +293,7 @@ function ListBody({
               title={
                 filtered ? t('entity.empty.filtered') : t('entity.empty.title', { entities: title })
               }
-              {...(filtered ? {} : { description: t('entity.empty.description') })}
+              {...(filtered || !newButton ? {} : { description: t('entity.empty.description') })}
               {...(!filtered && newButton ? { action: newButton } : {})}
             />
           }
