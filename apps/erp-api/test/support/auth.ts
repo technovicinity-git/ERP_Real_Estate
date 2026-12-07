@@ -54,6 +54,7 @@ import { MetadataStore } from '../../src/metadata/store.js';
 import { loadModules, migrationModules } from '../../src/modules/registry.js';
 import { installModuleRuntimes } from '../../src/modules/runtime.js';
 import { NumberSeriesAdmin } from '../../src/numbering/number-series-admin.js';
+import { PrintDataRegistry } from '../../src/print/data.js';
 import { PrintService } from '../../src/print/service.js';
 import { RbacAdminService } from '../../src/rbac/admin-service.js';
 import { AssignmentTargetRegistry } from '../../src/rbac/assignment-targets.js';
@@ -258,6 +259,7 @@ export async function buildAuthApp(
   const workflowHooks = options.workflowHooks ?? new WorkflowHookRegistry();
   // The licensed modules' coded parts (accounting hooks + routes, P4-01..P4-03).
   const moduleTargets = new AssignmentTargetRegistry();
+  const printData = new PrintDataRegistry();
   const runtimes = installModuleRuntimes({
     db: world.app.db,
     modules,
@@ -267,6 +269,8 @@ export async function buildAuthApp(
     settings: (tenantId) => settings.values(tenantId),
     // A test that brings its own registry (fake providers) keeps it; otherwise the modules'.
     ...(options.targets ? {} : { targets: moduleTargets }),
+    messages: messaging.messaging,
+    printData,
     publicKit: {
       inTenant: (fn) => service.inTenant(fn),
       hit: async (key, windowSeconds) => (await counters.hit(key, windowSeconds)).count,
@@ -317,7 +321,7 @@ export async function buildAuthApp(
     modules,
     workflow,
     entities: { service: entities, comments: new CommentService(entities) },
-    print: new PrintService(entities),
+    print: new PrintService(entities, printData),
     ...(options.storage ? { imports: new ImportService(entities, options.storage) } : {}),
     reports: reportService,
     dashboards: new DashboardService(entities, reportService),

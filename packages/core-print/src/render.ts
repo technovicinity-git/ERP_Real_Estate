@@ -25,6 +25,12 @@ export interface PrintData {
   company?: Record<string, unknown>;
   user?: Record<string, unknown>;
   today: string;
+  /**
+   * Values a module computes for a template (P5-17): a sale's schedule, receipts and totals for
+   * the customer statement. Top-level names in the template; they never replace `record`,
+   * `company`, `user`, `today` or `locale`.
+   */
+  extra?: Record<string, unknown>;
 }
 
 export interface RenderOptions {
@@ -208,6 +214,7 @@ export function renderPrint(
     ...data.record,
     record: data.record,
     ...(data.children ?? {}),
+    ...(data.extra ?? {}),
     company: data.company ?? {},
     user: data.user ?? {},
     today: data.today,

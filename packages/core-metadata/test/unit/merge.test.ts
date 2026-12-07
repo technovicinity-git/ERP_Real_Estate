@@ -239,6 +239,34 @@ describe('invalid overlays produce readable errors', () => {
     ]);
   });
 
+  it('automations may use module facts (facts.*); other metadata may not', () => {
+    const automation = (key: string, v: string) => ({
+      op: 'putAutomation',
+      automation: {
+        key,
+        enabled: true,
+        trigger: { type: 'record', entity: 'real_estate.unit', on: 'update' },
+        condition: { '!!': [{ var: v }] },
+        actions: [{ type: 'set_field', field: 'facing', value: 'north' }],
+      },
+    });
+    expect(
+      codes([
+        automation('x.ok', 'facts.customerPhone'),
+        automation('x.bad', 'customerPhone'),
+        {
+          op: 'patchField',
+          entity: 'real_estate.unit',
+          field: 'facing',
+          patch: { required: { '==': [{ var: 'facts.customerPhone' }, 'x'] } },
+        },
+      ]),
+    ).toEqual([
+      'unresolved_variable @ entities.real_estate.unit.fields.facing.required: Variable "facts.customerPhone" is not a field of real_estate.unit (nor parent/user/company/settings/today)',
+      'unresolved_variable @ automations.x.bad.condition: Variable "customerPhone" is not a field of real_estate.unit (nor parent/user/company/settings/today)',
+    ]);
+  });
+
   it('settings values are type-checked; unknown keys are refused', () => {
     expect(
       codes([

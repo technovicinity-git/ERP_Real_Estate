@@ -25,6 +25,7 @@ const PERMISSIONS = [
   'menu.re.collections',
   're.sale.read',
   're.sale.write',
+  're.sale.remind',
   're.collection.read',
   're.collection.create',
   're.collection.cancel',
@@ -104,6 +105,28 @@ test.describe('Sale 360°', () => {
       page.getByText(/Cheque 004512 bounced on .* its dues were re-opened/),
     ).toBeVisible();
     await expect(page.getByRole('row', { name: /MR-/ }).first()).toContainText('Bounced');
+  });
+
+  test('Send reminder: what goes to whom, in the chosen language (P5-17)', async ({
+    page,
+    api,
+  }) => {
+    await page.goto(`/real-estate/sales/${SALE_ID}`);
+    await ready(page);
+    await page.getByRole('button', { name: 'Send reminder' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Send a payment reminder' });
+    await expect(dialog).toContainText(/By SMS to Rahim Uddin at 01/);
+    // Overdue comes before the next due (3 installments and the late fee).
+    await expect(dialog).toContainText('Says that 4 installments are overdue');
+    await dialog.getByLabel('Language of the SMS').selectOption('bn');
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'sale-reminder');
+    await dialog.getByRole('button', { name: 'Send SMS' }).click();
+    await expect(page.getByText(/Reminder sent to 01/)).toBeVisible();
+    await expect(dialog).toBeHidden();
+    expect(api.realEstate.sales.requests.find((r) => r.kind === 'remind')?.body).toEqual({
+      locale: 'bn',
+    });
   });
 });
 

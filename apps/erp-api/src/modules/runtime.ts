@@ -32,6 +32,8 @@ import {
   CollectionService,
   CommissionService,
   ConstructionService,
+  type MessagePort,
+  NoticeService,
   projectAssignmentTargets,
   realEstateHooks,
   realEstateRoutes,
@@ -39,12 +41,14 @@ import {
   RentalService,
   type RouteKit as RealEstateRouteKit,
   SaleService,
+  salesPrintTemplates,
 } from '@nexus/module-real-estate';
 import { eq } from 'drizzle-orm';
 import { type RequestHandler, Router } from 'express';
 
 import type { EntityHookRegistry } from '../entities/hooks.js';
 import { validated } from '../middleware/validate.js';
+import type { PrintDataRegistry } from '../print/data.js';
 import type { AssignmentTargetRegistry } from '../rbac/assignment-targets.js';
 import { requirePermission } from '../rbac/http.js';
 import { inTransaction } from '../repo-context.js';
@@ -62,6 +66,10 @@ export interface ModuleRuntimeDeps {
   targets?: AssignmentTargetRegistry;
   /** Plumbing of the sessionless endpoints under /api/v1/public (crm web capture). */
   publicKit?: PublicKit;
+  /** Queues SMS/e-mail through the client's providers (Send reminder, P5-17). */
+  messages?: MessagePort;
+  /** Data modules add to their print templates (statement, agreement…, P5-17). */
+  printData?: PrintDataRegistry;
 }
 
 export interface ModuleRuntimes {
@@ -145,6 +153,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let commissions: CommissionService | null = null;
   let construction: ConstructionService | null = null;
   let rental: RentalService | null = null;
+  let notices: NoticeService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -233,6 +242,20 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
       collections = col;
       sales = sl;
       afterSale = after;
+      // Reminders and the sales prints' data (P5-17).
+      notices = new NoticeService({
+        collections: col,
+        sales: sl,
+        bookings: bk,
+        ...(deps.messages ? { messages: deps.messages } : {}),
+      });
+      const n = notices;
+      for (const t of salesPrintTemplates)
+        deps.printData?.register(t.key, (req, input) =>
+          inTransaction(req, deps.db, {}, (repo) =>
+            n.printData(repo, t.key, input.id, input.record),
+          ),
+        );
     }
     router.use(
       realEstateRoutes(
@@ -247,6 +270,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
               ...(commissions ? { commissions } : {}),
               ...(construction ? { construction } : {}),
               ...(rental ? { rental } : {}),
+              ...(notices ? { notices } : {}),
             }
           : undefined,
       ),

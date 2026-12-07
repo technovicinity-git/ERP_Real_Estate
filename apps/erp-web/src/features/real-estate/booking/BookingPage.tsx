@@ -48,6 +48,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
+import { PrintMenu } from '../../print/PrintMenu';
 import { CancellationDialog } from '../sale/AfterSale';
 import { BookingWizard } from './BookingWizard';
 import { ScheduleTable, sumOf } from './ScheduleTable';
@@ -146,7 +147,12 @@ export function BookingPage({ id }: { id: string }) {
             : t('re.booking.titleDraft', { code: b.unit.code })
         }
         description={`${b.project.name} · ${b.unit.code}`}
-        actions={<StatusBadge tone={STATUS_TONE[b.status]}>{t(STATUS_KEYS[b.status])}</StatusBadge>}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {b.status === 'draft' ? null : <PrintMenu entityKey="real_estate.booking" id={b.id} />}
+            <StatusBadge tone={STATUS_TONE[b.status]}>{t(STATUS_KEYS[b.status])}</StatusBadge>
+          </div>
+        }
       />
       {b.status === 'draft' ? <BookingWizard booking={b} /> : <BookingView b={b} />}
     </div>

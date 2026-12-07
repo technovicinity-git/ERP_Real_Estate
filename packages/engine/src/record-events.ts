@@ -23,3 +23,23 @@ export const recordChanged = defineEvent(
 );
 
 export type RecordChanged = z.output<typeof recordChanged.schema>;
+
+/**
+ * A transition was submitted for approval (P5-17): a request now waits in the approvers' inbox.
+ * Automations react with `{"type": "event", "event": "core.workflow.submitted"}` and a condition
+ * on `event.workflow` / `event.transition` (e.g. tell the approvers of bookings). Aggregate = the
+ * record, so module automation context (approvers, customer…) is available.
+ */
+export const workflowSubmitted = defineEvent(
+  'core.workflow.submitted',
+  z.object({
+    requestId: z.uuid(),
+    entity: z.string(),
+    recordId: z.uuid(),
+    workflow: z.string(),
+    transition: z.string(),
+    amount: z.string().nullable(),
+    requestedBy: z.uuid().nullable(),
+    companyId: z.uuid().nullable(),
+  }),
+);

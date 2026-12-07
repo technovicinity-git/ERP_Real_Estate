@@ -53,6 +53,8 @@ import {
   ReleaseHoldRequestSchema,
   RescheduleRequestSchema,
   SaleDetailSchema,
+  SendReminderRequestSchema,
+  SendReminderResponseSchema,
   SetBudgetRequestSchema,
   TimelineResponseSchema,
   TransferSchema,
@@ -76,6 +78,7 @@ import type { BookingService } from './booking-service.js';
 import type { CollectionService } from './collection-service.js';
 import type { CommissionService } from './commission-service.js';
 import type { ConstructionService } from './construction-service.js';
+import type { NoticeService } from './notice-service.js';
 import type { RentalService } from './rental-service.js';
 import type { SaleService } from './sale-service.js';
 import type { RealEstateService } from './service.js';
@@ -160,6 +163,7 @@ export function realEstateRoutes(
     commissions?: CommissionService;
     construction?: ConstructionService;
     rental?: RentalService;
+    notices?: NoticeService;
   },
 ): Router {
   const r = Router();
@@ -169,6 +173,7 @@ export function realEstateRoutes(
   if (sales?.commissions) commissionRoutes(r, sales.commissions, kit);
   if (sales?.construction) constructionRoutes(r, sales.construction, kit);
   if (sales?.rental) rentalRoutes(r, sales.rental, kit);
+  if (sales?.notices) noticeRoutes(r, sales.notices, kit);
 
   r.get(
     '/real-estate/projects',
@@ -554,6 +559,23 @@ const RefundParams = z.object({ id: z.uuid(), refundId: z.uuid() });
 const Version = z.object({ version: z.number().int() });
 
 /** Late-fee waivers, cancellations and refunds, transfers, registration, handover (P5-11, P5-12). */
+/** Send reminder (P5-17): 201 with what was queued; 422 `no_phone` / `nothing_due` / `sale_not_active`. */
+function noticeRoutes(r: Router, notices: NoticeService, kit: RouteKit) {
+  r.post(
+    '/real-estate/sales/:id/remind',
+    kit.requirePermission('re.sale.remind'),
+    kit.validated(
+      { params: Id, body: SendReminderRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.sale.remind', (repo) =>
+          notices.remind(repo, params.id, body.locale),
+        );
+        res.status(201).json(SendReminderResponseSchema.parse(out));
+      },
+    ),
+  );
+}
+
 function afterSaleRoutes(r: Router, after: AfterSaleService, kit: RouteKit) {
   r.post(
     '/real-estate/waivers',

@@ -549,11 +549,16 @@ function validate(
     return targetEntity ? pathExists(targetEntity, second) : false;
   };
 
-  const checkExpr = (entityKey: string, expr: unknown, path: string) => {
+  const checkExpr = (
+    entityKey: string,
+    expr: unknown,
+    path: string,
+    extraRoots: readonly string[] = [],
+  ) => {
     if (expr === undefined || typeof expr === 'boolean' || expr === null) return;
     for (const v of rootVars(expr as Expr)) {
       const root = v.split('.')[0]!;
-      if (CONTEXT_ROOTS.has(root) || CONTEXT_ROOTS.has(v)) continue;
+      if (CONTEXT_ROOTS.has(root) || CONTEXT_ROOTS.has(v) || extraRoots.includes(root)) continue;
       if (fieldOf(entityKey, root) || ['id', 'version', 'created_at'].includes(root)) continue;
       issue({
         level: 'error',
@@ -739,7 +744,8 @@ function validate(
         ref(`${at}.trigger.transition`, `No transition "${a.trigger.transition}" on ${entityKey}`);
       }
     }
-    if (entityKey) checkExpr(entityKey, a.condition, `${at}.condition`);
+    // `facts.*`: values the entity's module adds to the run (customer phone, dues…; P5-17).
+    if (entityKey) checkExpr(entityKey, a.condition, `${at}.condition`, ['facts']);
     checkActions(a.actions, entityKey, `${at}.actions`);
   }
 

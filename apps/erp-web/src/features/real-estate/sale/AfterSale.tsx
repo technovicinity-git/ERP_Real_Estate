@@ -51,6 +51,7 @@ import {
 import { type FormEvent, useState } from 'react';
 
 import { useFormLabels } from '../../metadata/labels';
+import { PrintMenu } from '../../print/PrintMenu';
 import { ApplicantDialog } from '../booking/ApplicantDialog';
 
 const AMOUNT = /^\d{1,14}(\.\d{1,2})?$/;
@@ -765,9 +766,12 @@ export function HandoverCard({ s, onChanged }: { s: SaleDetail; onChanged: () =>
         <h3 id="ho-h" className="font-semibold">
           {t('re.sale.handover')}
         </h3>
-        <StatusBadge tone={PROGRESS_TONE[s.handoverStatus]}>
-          {t(PROGRESS_KEYS[s.handoverStatus]!)}
-        </StatusBadge>
+        <div className="flex items-center gap-2">
+          {h ? <PrintMenu entityKey="real_estate.handover" id={h.id} /> : null}
+          <StatusBadge tone={PROGRESS_TONE[s.handoverStatus]}>
+            {t(PROGRESS_KEYS[s.handoverStatus]!)}
+          </StatusBadge>
+        </div>
       </div>
       {!h ? (
         canCreate && s.status === 'active' ? (

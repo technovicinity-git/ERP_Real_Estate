@@ -3,6 +3,7 @@
 import {
   createJobCatalog,
   defineScheduledJob,
+  type EventDefinition,
   EventRegistry,
   type JobCatalog,
   SYSTEM_JOBS,
@@ -58,6 +59,8 @@ export function createRegistry(
   imports?: ImportDeps,
   /** CRM with real estate: a confirmed booking wins its lead (P5-05). */
   crm?: CrmService,
+  /** Domain events modules' default automations react to (P5-17), e.g. a money receipt. */
+  automationEvents: readonly EventDefinition[] = [],
 ): EventRegistry {
   const registry = new EventRegistry().subscribe(
     messageQueued,
@@ -70,6 +73,11 @@ export function createRegistry(
         await automations.onRecordChanged(payload, envelope);
       })
       .subscribe(webhookRequested, 'core.deliver_webhook', webhookHandler());
+    // Event triggers (03 §9): `core.automations.<event type>`.
+    for (const event of automationEvents)
+      registry.subscribe(event, `core.automations.${event.type}`, async (payload, envelope) => {
+        await automations.onEvent(event.type, payload as Record<string, unknown>, envelope);
+      });
   }
   // PDFs of print templates (P2-14) and of reports (P2-15).
   if (print) {

@@ -529,6 +529,21 @@ export class MockSales {
       const s = this.byBooking(m[1]!);
       return json(route, 200, { sale: s ? { id: s.detail.id, docNo: s.detail.docNo } : null });
     }
+    // Send reminder (P5-17): the server picks overdue before due.
+    m = /^\/real-estate\/sales\/([^/]+)\/remind$/.exec(path);
+    if (m && method === 'POST') {
+      const s = this.bySale(m[1]!);
+      if (!s) return error(route, 404, 'NOT_FOUND', 'Sale not found');
+      const d = this.detail(s);
+      const phone = d.applicants.find((a) => a.role === 'primary')?.phone;
+      if (!phone) return error(route, 422, 'BUSINESS_RULE', 'The customer has no phone number');
+      this.requests.push({ kind: 'remind', body });
+      return json(route, 201, {
+        kind: d.summary.overdueCount > 0 ? 'overdue' : 'due',
+        to: phone,
+        messageId: '0190f5a2-0000-7000-8000-00000000e001',
+      });
+    }
     m = /^\/real-estate\/sales\/([^/]+)(\/timeline)?$/.exec(path);
     if (m && method === 'GET') {
       const s = this.bySale(m[1]!);

@@ -49,6 +49,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 
 import { AttachmentsTab } from '../../metadata/RecordTabs';
+import { PrintMenu } from '../../print/PrintMenu';
 import { RescheduleDialog } from '../booking/BookingPage';
 import { CHARGE_KEYS, DUE_TYPE_KEYS, ScheduleTable } from '../booking/ScheduleTable';
 import {
@@ -59,6 +60,7 @@ import {
   TransfersTab,
   WaiveDialog,
 } from './AfterSale';
+import { ReminderDialog, reminderOf } from './ReminderDialog';
 
 const TABS = [
   'schedule',
@@ -139,7 +141,9 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
   const canReschedule = useCan('re.schedule.reschedule');
   const canTransfer = useCan('re.transfer.create');
   const canCancel = useCan('re.cancellation.create');
+  const canRemind = useCan('re.sale.remind');
   const [rescheduling, setRescheduling] = useState(false);
+  const [reminding, setReminding] = useState(false);
   const [dialog, setDialog] = useState<'transfer' | 'cancel' | null>(null);
   const tab: Tab = TABS.includes(params.get('tab') as Tab)
     ? (params.get('tab') as Tab)
@@ -196,6 +200,12 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
           .join(', ')}
         actions={
           <div className="flex flex-wrap gap-2">
+            {canRemind && reminderOf(s) ? (
+              <Button type="button" variant="outline" onClick={() => setReminding(true)}>
+                {t('re.reminder.button')}
+              </Button>
+            ) : null}
+            <PrintMenu entityKey="real_estate.sale" id={s.id} />
             {canReschedule && active ? (
               <Button type="button" variant="outline" onClick={() => setRescheduling(true)}>
                 {t('re.booking.reschedule')}
@@ -347,6 +357,7 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
         </TabsContent>
       </Tabs>
 
+      {reminding ? <ReminderDialog s={s} onClose={() => setReminding(false)} /> : null}
       {rescheduling ? (
         <RescheduleDialog
           bookingId={s.booking.id}

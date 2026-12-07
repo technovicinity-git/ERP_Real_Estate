@@ -27,7 +27,7 @@ import { type RepoContext, users, workflowHistory, workflowRequests } from '@nex
 import { and, asc, desc, eq, inArray, ne, sql as sqlTag } from 'drizzle-orm';
 import type { Request } from 'express';
 
-import { recordChanged } from '../entities/events.js';
+import { recordChanged, workflowSubmitted } from '../entities/events.js';
 import type { EntityModel } from '../entities/model.js';
 import { type EntityService, flatValues, systemRepo, toStorage } from '../entities/service.js';
 import { inTransaction } from '../repo-context.js';
@@ -279,6 +279,22 @@ export class WorkflowService {
         .returning();
       await this.log(repo, created!, 'submitted', comment);
       if (t.pendingState) await this.setState(repo, model, wf, row.id, t.pendingState);
+      // Automations may tell the approvers (P5-17).
+      await publish(
+        repo,
+        workflowSubmitted,
+        {
+          requestId: created!.id,
+          entity: entityKey,
+          recordId: id,
+          workflow: wf.key,
+          transition: t.key,
+          amount: created!.amount ?? null,
+          requestedBy: repo.userId,
+          companyId: created!.companyId ?? null,
+        },
+        { aggregate: entityKey, aggregateId: id },
+      );
       return {
         outcome: 'pending' as const,
         state: t.pendingState ?? from,

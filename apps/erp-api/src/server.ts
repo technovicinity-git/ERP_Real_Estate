@@ -49,6 +49,7 @@ import { MetaService } from './meta/service.js';
 import { MetadataStore, ValkeyMetadataCache } from './metadata/store.js';
 import { installModuleRuntimes } from './modules/runtime.js';
 import { NumberSeriesAdmin } from './numbering/number-series-admin.js';
+import { PrintDataRegistry } from './print/data.js';
 import { PrintService } from './print/service.js';
 import { RbacAdminService } from './rbac/admin-service.js';
 import { AssignmentTargetRegistry } from './rbac/assignment-targets.js';
@@ -160,6 +161,15 @@ const systemQueue = new Queue<SystemJobData>(QUEUES.system, {
 const fileStorage = new LocalStorageDriver(config.files.dir);
 // Coded transition actions (`serviceHook`), registered by modules as they are built (P2-12).
 const workflowHooks = new WorkflowHookRegistry();
+// Messages through the client's own providers; the env SMTP only as the e-mail fallback (P1-10).
+const messaging = createMessaging({
+  db: database.db,
+  templates: catalog.messageTemplates,
+  secretKey: config.auth.secretKey,
+  fallbackMailer: mailer,
+});
+// Data modules add to their print templates (P5-17).
+const printData = new PrintDataRegistry();
 // Licensed modules' coded parts: hooks, action routes, public services (P4-01..P4-03).
 const assignmentTargets = new AssignmentTargetRegistry();
 const runtimes = installModuleRuntimes({
@@ -170,6 +180,8 @@ const runtimes = installModuleRuntimes({
   numbering,
   settings: (tenantId) => settingsService.values(tenantId),
   targets: assignmentTargets,
+  messages: messaging.messaging,
+  printData,
   publicKit: {
     inTenant: (fn) => auth.inTenant(fn),
     hit: async (key, windowSeconds) => (await counters.hit(key, windowSeconds)).count,
@@ -196,13 +208,6 @@ const files = new FilesService({
   maxBytes: config.files.maxBytes,
   requireScan: config.files.requireScan,
   tenant: () => auth.tenant(),
-});
-// Messages through the client's own providers; the env SMTP only as the e-mail fallback (P1-10).
-const messaging = createMessaging({
-  db: database.db,
-  templates: catalog.messageTemplates,
-  secretKey: config.auth.secretKey,
-  fallbackMailer: mailer,
 });
 const actionRunner = new ActionRunner({
   messaging: messaging.messaging,
@@ -251,7 +256,7 @@ const app = createApp({
   // Number series (P1-09): document types of enabled modules/features only.
   numberSeries: new NumberSeriesAdmin(database.db, catalog.documentTypes),
   entities: { service: entityService, comments: new CommentService(entityService) },
-  print: new PrintService(entityService),
+  print: new PrintService(entityService, printData),
   imports: new ImportService(entityService, fileStorage),
   reports: reportService,
   dashboards: new DashboardService(entityService, reportService),

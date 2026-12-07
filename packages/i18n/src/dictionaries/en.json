@@ -3136,5 +3136,16 @@
   "re.construction.head.finishing": "Finishing",
   "re.construction.head.marketing": "Marketing",
   "re.construction.head.admin": "Administration",
-  "re.construction.head.other": "Other"
+  "re.construction.head.other": "Other",
+  "re.reminder.button": "Send reminder",
+  "re.reminder.title": "Send a payment reminder",
+  "re.reminder.to": "By SMS to {name} at {phone}.",
+  "re.reminder.noApplicant": "This sale has no applicant.",
+  "re.reminder.noPhone": "The customer has no phone number. Add one to the customer first.",
+  "re.reminder.overdue": "Says that {count} installments are overdue, in all",
+  "re.reminder.due": "Says that the next installment is due on {date}:",
+  "re.reminder.nothingDue": "Nothing is due on this sale.",
+  "re.reminder.language": "Language of the SMS",
+  "re.reminder.send": "Send SMS",
+  "re.reminder.sent": "Reminder sent to {to}."
 }

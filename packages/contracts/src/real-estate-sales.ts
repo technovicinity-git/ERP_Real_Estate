@@ -119,6 +119,20 @@ export const SaleDetailSchema = z.object({
 });
 export type SaleDetail = z.infer<typeof SaleDetailSchema>;
 
+/**
+ * "Send reminder" on Sale 360 (P5-17): an SMS to the primary applicant — the overdue reminder
+ * when something is overdue, else the next due. The language is the user's choice.
+ */
+export const SendReminderRequestSchema = z.object({ locale: z.enum(['en', 'bn']) });
+export type SendReminderRequest = z.infer<typeof SendReminderRequestSchema>;
+export const SendReminderResponseSchema = z.object({
+  kind: z.enum(['overdue', 'due']),
+  /** The number it was sent to. */
+  to: z.string(),
+  messageId: z.uuid(),
+});
+export type SendReminderResponse = z.infer<typeof SendReminderResponseSchema>;
+
 export const UpdateSaleRequestSchema = z.object({
   version: z.number().int(),
   agreementNo: z.string().trim().max(60).nullish(),

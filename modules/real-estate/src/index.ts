@@ -39,9 +39,11 @@ export {
   PROGRESS_ENTITY,
 } from './construction-service.js';
 export {
+  AUTOMATION_EVENTS,
   bookingCancelled,
   bookingConfirmed,
   collectionReceived,
+  holdExpired,
   milestoneReachedEvent,
   saleCancelled,
   saleCreated,
@@ -91,6 +93,7 @@ export {
   checkSchedule,
   commissionTotal,
   computePrice,
+  daysUntil,
   DEFAULT_HOLD_HOURS,
   DEFAULT_HOLD_MAX_HOURS,
   discountAmount,
@@ -112,6 +115,7 @@ export {
   type OpenDue,
   type OpenRentInvoice,
   pickCommissionRule,
+  pickReminder,
   type PlanDef,
   PlanError,
   type PlanItem,
@@ -120,6 +124,7 @@ export {
   type PriceRule,
   type PriceUnit,
   type ProgressEntry,
+  type ReminderKind,
   rentOn,
   type RentPeriodDue,
   roundPlan,
@@ -127,6 +132,10 @@ export {
   saleSummary,
   settingHours,
   splitCommission,
+  type StatementDue,
+  type StatementLine,
+  statementLines,
+  type StatementReceipt,
   UNIT_TRANSITIONS,
   unitCode,
 } from './rules.js';
@@ -149,3 +158,6 @@ export {
  * rental and the report views (P5-15, P5-16).
  */
 export const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));
+export * from './metadata-notices.js';
+export * from './metadata-prints.js';
+export * from './notice-service.js';

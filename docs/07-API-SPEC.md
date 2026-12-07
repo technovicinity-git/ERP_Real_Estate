@@ -524,6 +524,8 @@ Commission rules use the generic entity API (`/e/real_estate.commission_rule`); 
 | `POST /real-estate/leases/:id/receipts {date, amount, mode, accountId, chequeNo?, referenceNo?, remarks?, version}` → 201 lease (pays open invoices oldest due first; more than owed → 400 `more_than_owed`; receipt voucher Dr cash/bank / Cr rent receivable) | `re.lease.collect` |
 | `POST /real-estate/leases/:id/receipts/:receiptId/cancel {reason, version}` → lease (voucher reversed, invoices re-opened) | `re.lease.cancel` |
 
+| `POST /real-estate/sales/:id/remind {locale: en\|bn}` → 201 `{kind: overdue\|due, to, messageId}` — "Send reminder" (P5-17): the overdue reminder when something is overdue, else the next due, by SMS to the primary applicant through the client's SMS provider; 422 `no_phone`, `nothing_due`, `sale_not_active` | `re.sale.remind` |
+
 Leases are drafted and edited (draft only; an active lease's note only) through `/e/real_estate.lease`; rent invoices and receipts are read-only lists there. The daily job `real_estate.rent_invoices` bills every active lease (runs only with `real_estate.rental` on) and ends leases past their end date. `GET /real-estate/collections/deposit-accounts` is also open to `re.lease.collect`.
 
 ### 4.y Real-estate reports and dashboard (built P5-16)

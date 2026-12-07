@@ -94,3 +94,22 @@ export const milestoneReachedEvent = defineEvent(
     companyId: z.uuid(),
   }),
 );
+
+/**
+ * A customer hold ran out and its unit went back on offer (P5-17: the salesperson who held it is
+ * told by the default automation `re.hold_expired_notice`).
+ */
+export const holdExpired = defineEvent(
+  'real_estate.hold.expired',
+  z.object({
+    holdId: z.uuid(),
+    unitId: z.uuid(),
+    unitCode: z.string(),
+    customerName: z.string(),
+    heldBy: z.uuid().nullable(),
+    companyId: z.uuid(),
+  }),
+);
+
+/** Events the default automations of this module react to (the worker subscribes them). */
+export const AUTOMATION_EVENTS = [collectionReceived, holdExpired] as const;

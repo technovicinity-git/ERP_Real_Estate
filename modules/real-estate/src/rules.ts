@@ -1076,3 +1076,156 @@ export function allocateRent(
   }
   return { lines, over: toMoneyString(Decimal.max(left, 0)) };
 }
+
+// ---------------------------------------------------------------- statements & reminders (P5-17)
+
+export interface StatementDue {
+  dueType: string;
+  partNo: number;
+  partCount: number;
+  label: string | null;
+  dueDate: string | null;
+  amount: string;
+  waivedAmount: string;
+  status: string;
+}
+
+export interface StatementReceipt {
+  docNo: string;
+  receiptDate: string;
+  mode: string;
+  amount: string;
+  status: string;
+  chequeNo: string | null;
+}
+
+export interface StatementLine {
+  date: string;
+  kind: 'due' | 'receipt';
+  /** Due type (`installment`…) or receipt mode (`cheque`…), for the template's own words. */
+  type: string;
+  partNo: number;
+  partCount: number;
+  label: string | null;
+  ref: string | null;
+  /** A cheque not cleared yet ("subject to clearance"). */
+  pending: boolean;
+  debit: string;
+  credit: string;
+  /** What the customer owes after this line; negative = money held in advance. */
+  balance: string;
+}
+
+/**
+ * A customer statement as a ledger (P5-17): dues fallen due by `asOf` (less what was waived) and
+ * receipts (cancelled and bounced ones left out), by date — dues before receipts on the same day —
+ * with a running balance, exact to the paisa. Dues after `asOf` and milestone dues without a date
+ * are listed apart as `upcoming`.
+ */
+export function statementLines(
+  dues: readonly StatementDue[],
+  receipts: readonly StatementReceipt[],
+  asOf: string,
+) {
+  type Entry = Omit<StatementLine, 'balance'> & { order: number };
+  const entries: Entry[] = [];
+  const upcoming: StatementDue[] = [];
+  for (const d of dues) {
+    const net = new Decimal(d.amount).minus(d.waivedAmount);
+    if (d.status === 'waived' || net.lte(0)) continue;
+    if (!d.dueDate || d.dueDate > asOf) {
+      upcoming.push(d);
+      continue;
+    }
+    entries.push({
+      date: d.dueDate,
+      kind: 'due',
+      type: d.dueType,
+      partNo: d.partNo,
+      partCount: d.partCount,
+      label: d.label,
+      ref: null,
+      pending: false,
+      debit: toMoneyString(net),
+      credit: '0.00',
+      order: 0,
+    });
+  }
+  for (const r of receipts) {
+    if (r.status === 'cancelled' || r.status === 'bounced' || r.receiptDate > asOf) continue;
+    entries.push({
+      date: r.receiptDate,
+      kind: 'receipt',
+      type: r.mode,
+      partNo: 1,
+      partCount: 1,
+      label: null,
+      ref: r.docNo,
+      pending: r.mode === 'cheque' && r.status === 'received',
+      debit: '0.00',
+      credit: toMoneyString(new Decimal(r.amount)),
+      order: 1,
+    });
+  }
+  entries.sort((a, b) => (a.date === b.date ? a.order - b.order : a.date < b.date ? -1 : 1));
+  let balance = new Decimal(0);
+  let debit = new Decimal(0);
+  let credit = new Decimal(0);
+  const lines: StatementLine[] = entries.map((e) => {
+    debit = debit.plus(e.debit);
+    credit = credit.plus(e.credit);
+    balance = balance.plus(e.debit).minus(e.credit);
+    return {
+      date: e.date,
+      kind: e.kind,
+      type: e.type,
+      partNo: e.partNo,
+      partCount: e.partCount,
+      label: e.label,
+      ref: e.ref,
+      pending: e.pending,
+      debit: e.debit,
+      credit: e.credit,
+      balance: toMoneyString(balance),
+    };
+  });
+  upcoming.sort((a, b) =>
+    a.dueDate === b.dueDate ? 0 : !a.dueDate ? 1 : !b.dueDate ? -1 : a.dueDate < b.dueDate ? -1 : 1,
+  );
+  return {
+    lines,
+    upcoming: upcoming.map((d) => ({
+      ...d,
+      net: toMoneyString(new Decimal(d.amount).minus(d.waivedAmount)),
+    })),
+    totalDebit: toMoneyString(debit),
+    totalCredit: toMoneyString(credit),
+    /** Owed now (positive) or held in advance (negative). */
+    balance: toMoneyString(balance),
+    advance: balance.isNegative(),
+    asOf,
+  };
+}
+
+/** Days from `today` to `date` (both `YYYY-MM-DD`); negative when `date` is past. */
+export function daysUntil(today: string, date: string): number {
+  return Math.round(
+    (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000,
+  );
+}
+
+export type ReminderKind = 'overdue' | 'due';
+
+/**
+ * The reminder a customer should get now (P5-17, "Send reminder" on Sale 360): what is overdue
+ * first, else the next due; nothing when nothing is owed or there is no phone to send it to.
+ */
+export function pickReminder(facts: {
+  customerPhone: string | null;
+  overdueCount: number;
+  nextDueDate: string | null;
+}): { kind: ReminderKind } | { problem: 'no_phone' | 'nothing_due' } {
+  if (facts.overdueCount <= 0 && !facts.nextDueDate) return { problem: 'nothing_due' };
+  if (!facts.customerPhone?.trim()) return { problem: 'no_phone' };
+  return { kind: facts.overdueCount > 0 ? 'overdue' : 'due' };
+}

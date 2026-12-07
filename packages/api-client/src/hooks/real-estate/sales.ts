@@ -10,6 +10,8 @@ import {
   DepositAccountsResponseSchema,
   RecentCollectionsResponseSchema,
   SaleDetailSchema,
+  type SendReminderRequest,
+  SendReminderResponseSchema,
   TimelineResponseSchema,
   TransitionResponseSchema,
   type UpdateSaleRequest,
@@ -68,6 +70,15 @@ export function useUpdateSale(id: string) {
     mutationFn: (body: UpdateSaleRequest) =>
       http.patch(`/real-estate/sales/${id}`, { body, schema: SaleDetailSchema }),
     onSuccess: (d) => qc.setQueryData(saleKeys.detail(d.id), d),
+  });
+}
+
+/** "Send reminder" on Sale 360 (P5-17): queues the SMS that fits to the primary applicant. */
+export function useSendSaleReminder(id: string) {
+  const http = useHttp();
+  return useMutation({
+    mutationFn: (body: SendReminderRequest) =>
+      http.post(`/real-estate/sales/${id}/remind`, { body, schema: SendReminderResponseSchema }),
   });
 }
 

@@ -6,6 +6,7 @@ import { PdfRenderer } from '@nexus/core-print/pdf';
 import { createDb } from '@nexus/db';
 import {
   ActionRunner,
+  AutomationContextRegistry,
   AutomationEngine,
   effectiveMessageTemplates,
   fileLoader,
@@ -16,14 +17,17 @@ import {
   MetadataStore,
   modulesForLicense,
   NotificationService,
+  workflowSubmitted,
 } from '@nexus/engine';
 import { AccountingService, BankingService, PeriodEndService } from '@nexus/module-accounting';
 import { coreAdminPublic } from '@nexus/module-core-admin';
 import { CrmService } from '@nexus/module-crm';
 import {
   AfterSaleService,
+  AUTOMATION_EVENTS,
   BookingService,
   CollectionService,
+  NoticeService,
   RealEstateService,
   RentalService,
 } from '@nexus/module-real-estate';
@@ -117,9 +121,14 @@ const metadata = new MetadataStore({
   modules,
   onChange: (_tenant, loaded) => messaging.setTemplates(effectiveMessageTemplates(loaded)),
 });
+// Values modules add to automation runs (customer phone, dues…; P5-17), registered below.
+const automationContext = new AutomationContextRegistry();
 const automations = new AutomationEngine({
   db: database.db,
   metadata,
+  context: automationContext,
+  // The client's setting values (reminder days…), not only the package defaults.
+  settings: (tenantId) => settingsOf(tenantId),
   runner: new ActionRunner({
     messaging,
     notifications: new NotificationService(database.db, messaging),
@@ -194,6 +203,15 @@ const lateFees =
       }
     : undefined;
 
+// Reminders and notices of the default automations (P5-17): their facts per entity.
+if (collectionsForJobs) {
+  const notices = new NoticeService({ collections: collectionsForJobs });
+  for (const [entity, provider] of Object.entries(notices.automationContext()))
+    automationContext.register(entity, (repo, id) => provider(repo, id));
+}
+// Events automations can react to: approval requests (any workflow) and the modules' own.
+const automationEvents = [workflowSubmitted, ...(realEstate ? AUTOMATION_EVENTS : [])];
+
 // Monthly rent invoices of active leases (P5-15), daily; only with the rental feature on.
 const rentInvoices =
   realEstate && accounting
@@ -227,6 +245,7 @@ const worker = await startWorker({
       issueNumber: (tx, input) => numbering.next(tx, input),
     },
     crm,
+    automationEvents,
   ),
   // Same storage as erp-api (FILES_DIR): the orphan purge deletes their bytes (P1-08).
   catalog: createCatalog(

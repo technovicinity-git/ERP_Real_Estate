@@ -3,6 +3,8 @@
 // access as the API (hidden fields absent, masked fields masked). Preview renders HTML at once;
 // a PDF is a background job in the worker, cached per template version, record version,
 // language and requesting user.
+import { createHash } from 'node:crypto';
+
 import { AppError, todayIn } from '@nexus/contracts';
 import { publish } from '@nexus/core-events';
 import { type PrintTemplate, resolveText } from '@nexus/core-metadata';
@@ -14,9 +16,13 @@ import type { Request } from 'express';
 
 import type { EntityService } from '../entities/service.js';
 import { inTransaction } from '../repo-context.js';
+import type { PrintDataRegistry } from './data.js';
 
 export class PrintService {
-  constructor(private readonly entities: EntityService) {}
+  constructor(
+    private readonly entities: EntityService,
+    private readonly extra?: PrintDataRegistry,
+  ) {}
 
   private async template(req: Request, key: string, entity: string): Promise<PrintTemplate> {
     const models = await this.entities.models(req.ctx.tenantId!);
@@ -45,8 +51,11 @@ export class PrintService {
     return { items };
   }
 
-  /** What the template sees: the record as the user may see it, children, titles, company. */
-  private async data(req: Request, entity: string, id: string) {
+  /**
+   * What the template sees: the record as the user may see it, children, titles, company, and
+   * what the template's module computes for it (`extra`, P5-17).
+   */
+  private async data(req: Request, template: PrintTemplate, entity: string, id: string) {
     const { data: record, titles } = await this.entities.get(req, entity, id); // read + scope + field access
     const models = await this.entities.models(req.ctx.tenantId!);
     const model = models.get(entity);
@@ -71,6 +80,8 @@ export class PrintService {
           return c ?? {};
         })
       : {};
+    const provider = this.extra?.get(template.key);
+    const extra = provider ? await provider(req, { entity, id, record }) : undefined;
     return {
       record,
       children,
@@ -78,6 +89,7 @@ export class PrintService {
       company,
       user: { username: req.ctx.user?.username ?? '' },
       today: todayIn(),
+      ...(extra ? { extra } : {}),
     };
   }
 
@@ -104,7 +116,7 @@ export class PrintService {
     const template = await this.template(req, key, entity);
     const locale = this.localeOf(req, template, asked);
     const models = await this.entities.models(req.ctx.tenantId!);
-    const data = await this.data(req, entity, id);
+    const data = await this.data(req, template, entity, id);
     return renderPrint(template, data, {
       locale,
       translations: this.translations(template, models.metadata.translations, locale),
@@ -119,8 +131,15 @@ export class PrintService {
     if (req.ctx.viewAs) throw new AppError('FORBIDDEN', 'View-as sessions can’t print');
     const template = await this.template(req, input.template, input.entity);
     const locale = this.localeOf(req, template, input.locale);
-    const data = await this.data(req, input.entity, input.recordId);
-    const hash = templateHash(template);
+    const data = await this.data(req, template, input.entity, input.recordId);
+    // Computed data (a statement's receipts, today's date) changes without the record's version:
+    // it is part of the cache key, so a stale PDF is never served.
+    const hash = data.extra
+      ? createHash('sha256')
+          .update(`${templateHash(template)}:${JSON.stringify(data.extra)}`)
+          .digest('hex')
+          .slice(0, 32)
+      : templateHash(template);
     const version = Number(data.record['version']);
     const models = await this.entities.models(req.ctx.tenantId!);
     return inTransaction(req, this.entities.db, {}, async (repo) => {

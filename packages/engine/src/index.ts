@@ -2,6 +2,7 @@
 // and license resolution, the effective metadata store, entity models over metadata tables,
 // record events, message queueing and in-app notifications, and the automation engine.
 export * from './automation/actions.js';
+export * from './automation/context.js';
 export * from './automation/cron.js';
 export * from './automation/engine.js';
 export * from './entity-model.js';

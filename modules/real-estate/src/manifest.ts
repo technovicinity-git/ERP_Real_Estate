@@ -55,6 +55,13 @@ import {
   paymentPlanItem,
   projectMilestone,
 } from './metadata-bookings.js';
+import {
+  noticeAutomations,
+  noticeMessageTemplates,
+  noticeSettings,
+  rentReminderAutomation,
+} from './metadata-notices.js';
+import { salesPrintTemplates, salesPrintTranslations } from './metadata-prints.js';
 import { lease, rentalViews, rentInvoice, rentReceipt } from './metadata-rental.js';
 import { FEATURE_REPORTS, managementDashboard, reReports } from './metadata-reports.js';
 import {
@@ -129,6 +136,8 @@ export const manifest = defineModule({
         views: ['lease.list', 'rent_invoice.list'],
         menus: ['re.leases'],
         reports: [...FEATURE_REPORTS.rental],
+        automations: ['re.rent_reminder'],
+        messageTemplates: ['re.rent_reminder'],
         jobs: [RENT_INVOICE_JOB],
         routes: ['/real-estate/leases*'],
       },
@@ -220,6 +229,10 @@ export const manifest = defineModule({
       'cancel',
       'export',
       'print',
+      {
+        action: 'remind',
+        label: { en: 'Send customers a payment reminder', bn: 'গ্রাহককে পরিশোধের অনুস্মারক পাঠানো' },
+      },
     ]),
     ...entityPermissions('re.schedule', { en: 'payment schedules', bn: 'কিস্তির সূচি' }, [
       { action: 'edit', label: { en: 'Edit payment schedules', bn: 'কিস্তির সূচি সম্পাদনা' } },
@@ -548,6 +561,7 @@ export const manifest = defineModule({
         },
       },
     },
+    ...noticeMessageTemplates,
   ],
   // Menu groups (served by /meta/bootstrap, P2-11; visible per `menu.<item>`).
   metadata: {
@@ -597,9 +611,16 @@ export const manifest = defineModule({
     ],
     reports: reReports,
     dashboards: [managementDashboard],
-    settings: [...settings, ...bookingSettings, ...collectionSettings, ...afterSaleSettings],
-    printTemplates: [moneyReceiptTemplate],
-    translations: saleTranslations,
+    settings: [
+      ...settings,
+      ...bookingSettings,
+      ...collectionSettings,
+      ...afterSaleSettings,
+      ...noticeSettings,
+    ],
+    printTemplates: [moneyReceiptTemplate, ...salesPrintTemplates],
+    translations: [...saleTranslations, ...salesPrintTranslations],
+    automations: [...noticeAutomations, rentReminderAutomation],
     workflows: [bookingWorkflow, ...afterSaleWorkflows],
     menus: [
       {

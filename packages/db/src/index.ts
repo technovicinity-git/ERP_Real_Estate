@@ -8,6 +8,7 @@ export * from './dynamic-repository.js';
 export * from './filter-sql.js';
 export * from './ids.js';
 export * from './migrate.js';
+export * from './permission-holders.js';
 export * from './repository.js';
 export * from './schema/index.js';
 export * from './scope.js';

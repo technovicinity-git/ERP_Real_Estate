@@ -24,6 +24,7 @@ import { type EntityModel, EntityModels, flatValues } from '../entity-model.js';
 import type { MetadataStore } from '../metadata-store.js';
 import type { RecordChanged } from '../record-events.js';
 import { ActionFailedError, type ActionRunner } from './actions.js';
+import type { AutomationContextRegistry } from './context.js';
 import { cronMatches, dhakaParts } from './cron.js';
 
 export const MAX_AUTOMATION_DEPTH = 3;
@@ -32,6 +33,8 @@ export interface AutomationEngineDeps {
   db: Database;
   metadata: MetadataStore;
   runner: ActionRunner;
+  /** Values modules add to a run (customer phone, amounts due…; P5-17). */
+  context?: AutomationContextRegistry;
   /** Values of module settings (`settings.*` in conditions); default: the package's values. */
   settings?: (tenantId: string) => Promise<Record<string, unknown>>;
   /** Language of automated messages. */
@@ -239,9 +242,12 @@ export class AutomationEngine {
         }
         const record = flatValues(model, row);
         const today = dhakaParts(this.now()).stamp.slice(0, 10);
+        // Module facts: `facts.*` in conditions/expressions, `{{name}}` in message templates.
+        const facts = (await this.deps.context?.values(model.key, repo, id, record)) ?? {};
+        const extra = { ...facts, facts };
         if (
           automation.condition !== undefined &&
-          !condition(automation.condition, record, { today, settings })
+          !condition(automation.condition, { ...extra, ...record }, { today, settings })
         ) {
           await log('skipped', [], 'condition false');
           return 'skipped' as const;
@@ -260,6 +266,7 @@ export class AutomationEngine {
                 settings,
                 today,
                 locale,
+                extra,
               },
               automation.actions,
             ),
@@ -315,7 +322,18 @@ export class AutomationEngine {
         userId: null,
       };
       const today = dhakaParts(this.now()).stamp.slice(0, 10);
-      const extra = { event: payload };
+      // The event's record (its aggregate) can bring values too, e.g. the payer's phone.
+      const provided =
+        this.deps.context && envelope.aggregateId
+          ? await this.deps.context.values(model.key, repo, envelope.aggregateId, {})
+          : {};
+      const extra = { ...provided, facts: provided, event: payload };
+      // Messages in the language the event was made in (a receipt taken in Bangla), else the
+      // client's.
+      const locale =
+        payload['locale'] === 'en' || payload['locale'] === 'bn'
+          ? payload['locale']
+          : ((await this.deps.locale?.(envelope.tenantId)) ?? 'en');
       const status = {
         value: 'success' as 'success' | 'failed' | 'skipped',
         results: [] as unknown[],
@@ -335,11 +353,13 @@ export class AutomationEngine {
                 repo: { ...repo, tx: inner },
                 models,
                 model,
-                recordId: null,
+                // The event's record (its aggregate): notices link to it.
+                recordId: envelope.aggregateId ?? null,
                 record: {},
                 depth: 0,
                 settings,
                 today,
+                locale,
                 extra,
               },
               automation.actions,

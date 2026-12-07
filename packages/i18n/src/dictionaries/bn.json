@@ -3136,5 +3136,16 @@
   "re.construction.head.finishing": "ফিনিশিং",
   "re.construction.head.marketing": "বিপণন",
   "re.construction.head.admin": "প্রশাসন",
-  "re.construction.head.other": "অন্যান্য"
+  "re.construction.head.other": "অন্যান্য",
+  "re.reminder.button": "অনুস্মারক পাঠান",
+  "re.reminder.title": "পরিশোধের অনুস্মারক পাঠান",
+  "re.reminder.to": "{name}-কে {phone} নম্বরে এসএমএস।",
+  "re.reminder.noApplicant": "এই বিক্রয়ে কোনো আবেদনকারী নেই।",
+  "re.reminder.noPhone": "গ্রাহকের কোনো ফোন নম্বর নেই। আগে গ্রাহকের তথ্যে নম্বর যোগ করুন।",
+  "re.reminder.overdue": "জানাবে যে {count}টি কিস্তি বকেয়া, মোট",
+  "re.reminder.due": "জানাবে যে পরবর্তী কিস্তি {date} তারিখে প্রদেয়:",
+  "re.reminder.nothingDue": "এই বিক্রয়ে কিছু প্রদেয় নেই।",
+  "re.reminder.language": "এসএমএসের ভাষা",
+  "re.reminder.send": "এসএমএস পাঠান",
+  "re.reminder.sent": "{to} নম্বরে অনুস্মারক পাঠানো হয়েছে।"
 }

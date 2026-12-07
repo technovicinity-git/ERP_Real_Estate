@@ -15,10 +15,12 @@ import {
   type UnitStatus,
   type UnitType,
 } from '@nexus/contracts';
+import { publish } from '@nexus/core-events';
 import { type AuditAction, auditLog, newId, type RepoContext, scopeToSql } from '@nexus/db';
 import type { CoreAdminPublic } from '@nexus/module-core-admin';
 import { and, asc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 
+import { holdExpired } from './events.js';
 import {
   buildingLevels,
   canTransition,
@@ -783,6 +785,21 @@ export class RealEstateService {
       to: status,
       ...(reason ? { reason } : {}),
     });
+    // The salesperson hears about a customer hold that ran out (P5-17, automation).
+    if (status === 'expired' && h.kind === 'customer')
+      await publish(
+        repo,
+        holdExpired,
+        {
+          holdId: h.id,
+          unitId: h.unitId,
+          unitCode: u?.code ?? '',
+          customerName: h.customerName,
+          heldBy: h.heldBy,
+          companyId: h.companyId,
+        },
+        { aggregate: 'real_estate.hold', aggregateId: h.id },
+      );
     return {
       holdId: h.id,
       status,
