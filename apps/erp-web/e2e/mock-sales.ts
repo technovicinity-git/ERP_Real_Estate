@@ -135,6 +135,7 @@ function sale(
       registration: null,
       handover: null,
       cancellation: null,
+      commission: null,
       waivers: [],
       revenueOn: null,
     },

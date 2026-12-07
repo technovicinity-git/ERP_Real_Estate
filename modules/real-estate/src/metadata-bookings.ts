@@ -17,6 +17,7 @@ import {
   DISCOUNT_APPROVAL_SETTING,
 } from './booking-service.js';
 import { HOOK_KEYS } from './hooks.js';
+import { WORK_PACKAGE_OPTIONS } from './metadata-agents.js';
 
 const t = (en: string, bn: string) => ({ en, bn });
 type Extra = Partial<Omit<FieldDefinitionInput, 'key' | 'type' | 'label'>>;
@@ -83,6 +84,7 @@ export const booking = {
     }),
     f('note', 'textarea', t('Note', 'নোট'), ro),
     f('cancel_reason', 'text', t('Cancel reason', 'বাতিলের কারণ'), ro),
+    f('agent_id', 'lookup', t('Agent', 'এজেন্ট'), { ...ro, ...lookup('core_admin.party') }),
   ],
 } satisfies EntityDefinitionInput;
 
@@ -232,6 +234,24 @@ export const projectMilestone = {
       readOnly: true,
       help: t('Set with “Milestone reached”.', '“মাইলফলক অর্জিত” দিয়ে সেট হয়।'),
     }),
+    // P5-14: reached by itself when construction progress meets the trigger.
+    f('work_package', 'select', t('Reached when', 'অর্জিত হয় যখন'), {
+      options: WORK_PACKAGE_OPTIONS,
+      help: t(
+        'The work whose progress reaches this milestone (empty: by hand).',
+        'যে কাজের অগ্রগতিতে মাইলফলক অর্জিত হয় (খালি: হাতে)।',
+      ),
+    }),
+    f('trigger_percent', 'decimal', t('is done %', 'সম্পন্ন %'), {
+      validation: { min: 0, max: 100 },
+      required: { '!=': [{ var: 'work_package' }, null] },
+    }),
+    f(
+      'building_id',
+      'lookup',
+      t('In building (empty: all)', 'ভবনে (খালি: সব)'),
+      lookup('real_estate.building'),
+    ),
   ],
 } satisfies EntityDefinitionInput;
 

@@ -64,6 +64,17 @@ export class SaleService {
   private after:
     ((repo: RepoContext, saleId: string, bookingId: string) => Promise<SaleAfter>) | null = null;
 
+  /** Same-transaction listeners after a sale is made (commissions, P5-13). */
+  private readonly made: ((
+    repo: RepoContext,
+    bookingId: string,
+    saleId: string,
+  ) => Promise<void>)[] = [];
+
+  onSaleMade(fn: (repo: RepoContext, bookingId: string, saleId: string) => Promise<void>) {
+    this.made.push(fn);
+  }
+
   useAfter(fn: (repo: RepoContext, saleId: string, bookingId: string) => Promise<SaleAfter>) {
     this.after = fn;
   }
@@ -116,6 +127,7 @@ export class SaleService {
       agreementDate: today,
       totalPrice: b.amount,
       salespersonId: b.salespersonId,
+      agentId: b.agentId,
       note: b.note,
     });
     const applicants = await repo.tx
@@ -179,6 +191,7 @@ export class SaleService {
       },
       { aggregate: SALE_ENTITY, aggregateId: stamp.id },
     );
+    for (const fn of this.made) await fn(repo, b.id, stamp.id);
   }
 
   /** The sale made from a booking (booking page "Open sale"). */
@@ -307,6 +320,7 @@ export class SaleService {
             cancellation: null,
             waivers: [],
             revenueOn: s.revenueOn,
+            commission: null,
           },
     };
   }

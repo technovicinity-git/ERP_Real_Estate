@@ -88,6 +88,19 @@ export interface AccountingPublic {
   cashBankAccounts(repo: RepoContext): Promise<CashBankAccount[]>;
   /** Listens to cheque register changes (clear, bounce, cancel) of cheques a module recorded. */
   onChequeChange(listener: ChequeListener): () => void;
+  /**
+   * Debit − credit posted on these accounts with this cost centre, up to `to` (all time when
+   * omitted): a project's actual cost per account (P5-14).
+   */
+  costCenterActuals(
+    repo: RepoContext,
+    input: { costCenterId: string; accountIds: readonly string[]; to?: string },
+  ): Promise<Map<string, string>>;
+  /** Code and name of accounts (budget lines show them). */
+  accountNames(
+    repo: RepoContext,
+    ids: readonly string[],
+  ): Promise<Map<string, { code: string; name: string; nameBn: string | null }>>;
 }
 
 export interface NumberIssuer {
@@ -139,6 +152,44 @@ export class AccountingService implements AccountingPublic {
   /** @internal The banking service tells listeners after a cheque changed (same transaction). */
   async notifyCheque(repo: RepoContext, change: ChequeChange) {
     for (const l of this.chequeListeners) await l(repo, change);
+  }
+
+  async costCenterActuals(
+    repo: RepoContext,
+    input: { costCenterId: string; accountIds: readonly string[]; to?: string },
+  ) {
+    if (!input.accountIds.length) return new Map<string, string>();
+    const rows = await repo.tx
+      .select({
+        accountId: accLedgerEntries.accountId,
+        v: sql<string>`coalesce(sum(${accLedgerEntries.baseDebit} - ${accLedgerEntries.baseCredit}), 0)::text`,
+      })
+      .from(accLedgerEntries)
+      .where(
+        and(
+          eq(accLedgerEntries.companyId, companyOf(repo)),
+          eq(accLedgerEntries.costCenterId, input.costCenterId),
+          inArray(accLedgerEntries.accountId, [...input.accountIds]),
+          ...(input.to ? [lte(accLedgerEntries.postingDate, input.to)] : []),
+        ),
+      )
+      .groupBy(accLedgerEntries.accountId);
+    return new Map(rows.map((r) => [r.accountId, toMoneyString(new Decimal(r.v))]));
+  }
+
+  async accountNames(repo: RepoContext, ids: readonly string[]) {
+    if (!ids.length)
+      return new Map<string, { code: string; name: string; nameBn: string | null }>();
+    const rows = await repo.tx
+      .select({
+        id: accAccounts.id,
+        code: accAccounts.code,
+        name: accAccounts.name,
+        nameBn: accAccounts.nameBn,
+      })
+      .from(accAccounts)
+      .where(and(eq(accAccounts.companyId, companyOf(repo)), inArray(accAccounts.id, [...ids])));
+    return new Map(rows.map((r) => [r.id, { code: r.code, name: r.name, nameBn: r.nameBn }]));
   }
 
   async cashBankAccounts(repo: RepoContext): Promise<CashBankAccount[]> {

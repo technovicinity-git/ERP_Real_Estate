@@ -748,8 +748,48 @@ function AgreementTab({ s, onSaved }: { s: SaleDetail; onSaved: () => void }) {
             {s.booking.docNo ?? '—'}
           </Link>
         </p>
+        {s.after.commission ? <CommissionCard c={s.after.commission} /> : null}
       </div>
     </div>
+  );
+}
+
+/** The agent's commission on this sale (P5-13); opens the commission for its stages. */
+function CommissionCard({ c }: { c: NonNullable<SaleDetail['after']['commission']> }) {
+  const { t, locale } = useI18n();
+  const canRead = useCan('re.commission.read');
+  return (
+    <section
+      aria-labelledby="commission-h"
+      className="flex flex-col gap-1.5 rounded-card border p-3"
+    >
+      <h3 id="commission-h" className="font-medium">
+        {t('re.commission.title')}
+      </h3>
+      <dl className="flex flex-col gap-1">
+        {(
+          [
+            [t('re.commission.agent'), c.agentName],
+            [t('re.commission.total'), <MoneyText key="t" amount={c.total} locale={locale} />],
+            [t('re.commission.earned'), <MoneyText key="e" amount={c.earned} locale={locale} />],
+            [t('re.commission.paid'), <MoneyText key="p" amount={c.paid} locale={locale} />],
+          ] as const
+        ).map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="text-end tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {canRead ? (
+        <Link
+          href={`/real-estate/commissions/${c.id}`}
+          className="text-primary underline-offset-4 hover:underline"
+        >
+          {t('re.commission.open')}
+        </Link>
+      ) : null}
+    </section>
   );
 }
 

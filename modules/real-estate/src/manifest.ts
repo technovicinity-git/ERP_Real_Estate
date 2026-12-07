@@ -38,6 +38,14 @@ import {
   waiver,
 } from './metadata-after-sale.js';
 import {
+  agentViews,
+  commission,
+  commissionLine,
+  commissionRule,
+  commissionRuleStage,
+  constructionProgress,
+} from './metadata-agents.js';
+import {
   booking,
   bookingForms,
   bookingSettings,
@@ -111,7 +119,34 @@ export const manifest = defineModule({
     {
       key: 'real_estate.agents',
       label: { en: 'Agents & commission', bn: 'এজেন্ট ও কমিশন' },
-      owns: { permissions: ['re.commission.*'] },
+      description: {
+        en: 'Agents on bookings, commission rules paid in stages, accrual and payout.',
+        bn: 'বুকিংয়ে এজেন্ট, ধাপে পরিশোধযোগ্য কমিশনের নিয়ম, বকেয়া ও পরিশোধ।',
+      },
+      owns: {
+        permissions: ['re.commission.*', 'menu.re.commission_rules', 'menu.re.commissions'],
+        entities: [
+          'real_estate.commission_rule',
+          'real_estate.commission_rule_stage',
+          'real_estate.commission',
+          'real_estate.commission_line',
+        ],
+        views: ['commission_rule.list', 'commission.list'],
+        menus: ['re.commission_rules', 're.commissions'],
+      },
+    },
+    {
+      key: 'real_estate.construction',
+      label: { en: 'Construction progress & budget', bn: 'নির্মাণ অগ্রগতি ও বাজেট' },
+      description: {
+        en: 'Progress by building and work package (reaches milestones and their dues), project budget vs actual.',
+        bn: 'ভবন ও কাজ অনুযায়ী অগ্রগতি (মাইলফলক ও কিস্তি), প্রকল্প বাজেট বনাম প্রকৃত।',
+      },
+      owns: {
+        permissions: ['re.construction.*', 'menu.re.construction'],
+        entities: ['real_estate.construction_progress'],
+        menus: ['re.construction'],
+      },
     },
   ],
   permissions: [
@@ -213,6 +248,17 @@ export const manifest = defineModule({
       },
     ]),
     ...entityPermissions('re.waiver', { en: 'waivers', bn: 'মওকুফ' }, ['read', 'create']),
+    ...entityPermissions('re.construction', { en: 'construction progress', bn: 'নির্মাণ অগ্রগতি' }, [
+      'read',
+      {
+        action: 'create',
+        label: { en: 'Record construction progress', bn: 'নির্মাণ অগ্রগতি লিপিবদ্ধ' },
+      },
+      {
+        action: 'update',
+        label: { en: 'Set the construction budget', bn: 'নির্মাণ বাজেট নির্ধারণ' },
+      },
+    ]),
     ...entityPermissions('re.cancellation', { en: 'cancellations', bn: 'বাতিলকরণ' }, [
       'read',
       'create',
@@ -255,6 +301,9 @@ export const manifest = defineModule({
       { key: 're.sales', label: { en: 'Sales', bn: 'বিক্রয়' } },
       { key: 're.collections', label: { en: 'Collections', bn: 'আদায়' } },
       { key: 're.cancellations', label: { en: 'Cancellations', bn: 'বাতিলকরণ' } },
+      { key: 're.commission_rules', label: { en: 'Commission rules', bn: 'কমিশনের নিয়ম' } },
+      { key: 're.commissions', label: { en: 'Commissions', bn: 'কমিশন' } },
+      { key: 're.construction', label: { en: 'Construction', bn: 'নির্মাণ' } },
     ]),
   ],
   // Numbered documents (03 §10, P1-09): a number series per company for each.
@@ -477,9 +526,14 @@ export const manifest = defineModule({
       transfer,
       registration,
       handover,
+      commissionRule,
+      commissionRuleStage,
+      commission,
+      commissionLine,
+      constructionProgress,
     ],
     forms: [...forms, ...bookingForms],
-    views: [...views, ...bookingViews, ...saleViews, ...afterSaleViews],
+    views: [...views, ...bookingViews, ...saleViews, ...afterSaleViews, ...agentViews],
     settings: [...settings, ...bookingSettings, ...collectionSettings, ...afterSaleSettings],
     printTemplates: [moneyReceiptTemplate],
     translations: saleTranslations,
@@ -572,6 +626,24 @@ export const manifest = defineModule({
             label: { en: 'Cancellations', bn: 'বাতিলকরণ' },
             icon: 'history',
             path: '/real-estate/cancellations',
+          },
+          {
+            key: 're.commission_rules',
+            label: { en: 'Commission rules', bn: 'কমিশনের নিয়ম' },
+            icon: 'agent',
+            path: '/e/real_estate/commission_rule',
+          },
+          {
+            key: 're.commissions',
+            label: { en: 'Commissions', bn: 'কমিশন' },
+            icon: 'agent',
+            path: '/real-estate/commissions',
+          },
+          {
+            key: 're.construction',
+            label: { en: 'Construction', bn: 'নির্মাণ' },
+            icon: 'construction',
+            path: '/real-estate/construction',
           },
         ],
         order: 100,

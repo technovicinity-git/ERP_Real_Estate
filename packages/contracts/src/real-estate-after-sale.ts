@@ -238,5 +238,15 @@ export const SaleAfterSchema = z.object({
   cancellation: z.object({ id: z.uuid(), status: z.enum(CANCELLATION_STATUSES) }).nullable(),
   waivers: z.array(WaiverSchema),
   revenueOn: BusinessDate.nullable(),
+  /** The agent's commission (P5-13). */
+  commission: z
+    .object({
+      id: z.uuid(),
+      agentName: z.string(),
+      total: Money,
+      earned: Money,
+      paid: Money,
+    })
+    .nullable(),
 });
 export type SaleAfter = z.infer<typeof SaleAfterSchema>;

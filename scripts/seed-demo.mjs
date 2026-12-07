@@ -2,8 +2,10 @@
 // HR (departments, designations, employees), parties, accounting setup and bank accounts, three
 // real-estate projects with priced units, payment plans, bookings, sales, money receipts (cash,
 // transfer, cheques — one pending, one bounced), a transfer, a handover and a cancellation
-// waiting for approval, and CRM leads. Everything goes through the running erp-api, so the same
-// validation, numbering, accounting and audit rules apply as for real users.
+// waiting for approval, CRM leads, an agent commission rule with two agent bookings, and
+// construction progress (milestone triggers), a project budget and a contractor bill. Everything
+// goes through the running erp-api, so the same validation, numbering, accounting and audit rules
+// apply as for real users.
 //
 //   SEED_DEMO_ADMIN_PASSWORD='…' SEED_DEMO_PASSWORD='…' pnpm seed:demo
 //
@@ -127,7 +129,7 @@ const ROLES = [
     grants: [
       'menu.home.dashboard',
       'menu.home.approvals',
-      ...'projects,units,price_lists,holds,land,landowners,bookings,payment_plans,sales,collections,cancellations'
+      ...'projects,units,price_lists,holds,land,landowners,bookings,payment_plans,sales,collections,cancellations,commission_rules,commissions,construction'
         .split(',')
         .map((m) => `menu.re.${m}`),
       'menu.crm.leads',
@@ -153,6 +155,8 @@ const ROLES = [
       're.handover.approve',
       're.registration.read',
       're.report.read',
+      're.commission.read',
+      're.construction.read',
       'crm.lead.read',
       'acc.report.read',
       'acc.voucher.read',
@@ -170,7 +174,7 @@ const ROLES = [
     grants: [
       'menu.home.dashboard',
       'menu.home.approvals',
-      ...'projects,units,price_lists,holds,bookings,payment_plans,sales,collections,cancellations'
+      ...'projects,units,price_lists,holds,bookings,payment_plans,sales,collections,cancellations,commission_rules,commissions'
         .split(',')
         .map((m) => `menu.re.${m}`),
       'menu.crm.leads',
@@ -270,6 +274,12 @@ const ROLES = [
         .map((m) => `menu.acc.${m}`),
       'menu.re.collections',
       'menu.re.cancellations',
+      'menu.re.commissions',
+      'menu.re.construction',
+      're.commission.read',
+      're.commission.approve',
+      're.construction.read',
+      're.construction.update',
       'acc.account.read',
       'acc.voucher.read',
       'acc.voucher.create',
@@ -342,6 +352,9 @@ const ROLES = [
       'menu.re.units',
       'menu.re.sales',
       'menu.re.land',
+      'menu.re.construction',
+      're.construction.read',
+      're.construction.create',
       're.project.read',
       're.project.update',
       're.unit.read',
@@ -606,8 +619,20 @@ const PROJECTS = [
     launch_date: '2025-01-15',
     expected_handover_date: '2028-06-30',
     milestones: [
-      { key: 'piling', name: 'Piling done', expected_on: '2025-06-30' },
-      { key: 'roof_casting', name: 'Roof casting', expected_on: '2027-03-31' },
+      {
+        key: 'piling',
+        name: 'Piling done',
+        expected_on: '2025-06-30',
+        work_package: 'piling',
+        trigger_percent: '100',
+      },
+      {
+        key: 'roof_casting',
+        name: 'Roof casting',
+        expected_on: '2027-03-31',
+        work_package: 'roof_casting',
+        trigger_percent: '100',
+      },
       { key: 'handover', name: 'Handover', expected_on: '2028-06-30' },
     ],
     buildings: [
@@ -653,7 +678,13 @@ const PROJECTS = [
     launch_date: '2026-02-01',
     expected_handover_date: '2029-12-31',
     milestones: [
-      { key: 'foundation', name: 'Foundation', expected_on: '2026-12-31' },
+      {
+        key: 'foundation',
+        name: 'Foundation',
+        expected_on: '2026-12-31',
+        work_package: 'foundation',
+        trigger_percent: '100',
+      },
       { key: 'handover', name: 'Handover', expected_on: '2029-12-31' },
     ],
     buildings: [
@@ -1147,6 +1178,19 @@ for (const [i, [name, phone, s, p, type, status, why, follow]] of LEADS.entries(
 }
 console.log(`  ${LEADS.length} leads`);
 
+step('Agent commission rule');
+await ensure(admin, 'real_estate.commission_rule', (r) => r.name === 'Prime Agents 2%', {
+  name: 'Prime Agents 2%',
+  agent_id: partyId['AG-001'],
+  basis: 'percent',
+  value: '2',
+  active: true,
+  stages: [
+    { seq: 1, trigger: 'booking_confirmed', share_percent: '50' },
+    { seq: 2, trigger: 'collection_percent', threshold_percent: '30', share_percent: '50' },
+  ],
+});
+
 // ---------------------------------------------------------------- sales
 
 step('Bookings, sales and money receipts');
@@ -1187,6 +1231,7 @@ async function booking(seller, unitKey, who, opts = {}) {
     applicants: [{ partyId: party.data.id, role: 'primary' }],
     nominees: [{ name: `${name.split(' ')[0]} junior`, relation: 'Son', sharePercent: '100' }],
     planId: std.id,
+    ...(opts.agent ? { agentId: partyId['AG-001'] } : {}),
     ...(opts.discount
       ? {
           discountKind: 'amount',
@@ -1244,7 +1289,7 @@ const rahim = sessions['rahim.sales'];
 const nusrat = sessions['nusrat.sales'];
 
 // 1. On track: booking money, down payment and installments paid.
-const b1 = await booking(rahim, 'LVR:A-5', 'karim');
+const b1 = await booking(rahim, 'LVR:A-5', 'karim', { agent: true });
 if (b1) {
   const s = await makeSale(b1, 150);
   const due = await dueNow(s.id);
@@ -1353,7 +1398,7 @@ if (b7) {
   console.log(`  ${s.docNo} LVR A-9 Sharmin Akhter — cancellation waiting`);
 }
 // 8. Confirmed booking with booking money (not yet a sale).
-const b8 = await booking(rahim, 'GVH:A-3', 'jahangir');
+const b8 = await booking(rahim, 'GVH:A-3', 'jahangir', { agent: true });
 if (b8) {
   const d = await rahim.get(`/real-estate/bookings/${b8}`);
   await receipt(b8, d.bookingMoney, 'cash');
@@ -1386,6 +1431,76 @@ for (const [key, customerName, phone] of [
 const show = units['LVR:B-1'];
 if (show?.status === 'available')
   await manager.post(`/real-estate/units/${show.id}/block`, { reason: 'Show flat' });
+
+step('Construction: progress, budget and a contractor bill');
+const engineer = sessions.engineer;
+// building code (null = every building), work package, percent, days ago, note
+const PROGRESS = {
+  LVR: [
+    [null, 'piling', '100', 520, 'Piling complete'],
+    [null, 'foundation', '100', 430, null],
+    ['A', 'structure', '75', 40, '9th floor slab cast'],
+    ['B', 'structure', '60', 35, null],
+    ['A', 'brickwork', '30', 20, null],
+  ],
+  GVH: [
+    [null, 'piling', '100', 200, null],
+    [null, 'foundation', '70', 15, 'Raft foundation in progress'],
+  ],
+};
+for (const [code, entries] of Object.entries(PROGRESS)) {
+  const site = await engineer.get(`/real-estate/projects/${proj[code]}/construction`);
+  if (site.recent.length) {
+    console.log(`  ${code}: progress already recorded`);
+    continue;
+  }
+  for (const [building, workPackage, percent, daysAgo, note] of entries) {
+    const out = await engineer.post(`/real-estate/projects/${proj[code]}/progress`, {
+      buildingId: building ? site.buildings.find((b) => b.code === building).id : null,
+      workPackage,
+      percent,
+      date: day(-daysAgo),
+      ...(note ? { note } : {}),
+    });
+    for (const m of out.reached)
+      console.log(`  ${code}: ${m.name} reached (${m.dated} dues dated)`);
+  }
+  console.log(`  ${code}: ${entries.length} progress entries`);
+}
+const lvr = await accountant.get(`/real-estate/projects/${proj.LVR}/construction`);
+if (!lvr.budget.lines.length)
+  await accountant.put(`/real-estate/projects/${proj.LVR}/budget`, {
+    lines: [
+      { costHead: 'land', accountId: acc('5102'), amount: '120000000' },
+      { costHead: 'design_approval', accountId: acc('5105'), amount: '3500000' },
+      { costHead: 'civil', accountId: acc('5104'), amount: '250000000' },
+      { costHead: 'finishing', accountId: acc('5103'), amount: '60000000' },
+      { costHead: 'marketing', accountId: acc('5301'), amount: '8000000' },
+    ],
+  });
+const vouchers = await list(admin, 'accounting.voucher');
+if (!vouchers.some((v) => v.narration === 'Karim Construction — RA bill 3 (LVR)')) {
+  const ccId = (await admin.get(`/e/real_estate.project/${proj.LVR}`)).data.cost_center_id;
+  const v = (
+    await accountant.post('/e/accounting.voucher', {
+      voucher_type: 'payment',
+      posting_date: day(-10),
+      narration: 'Karim Construction — RA bill 3 (LVR)',
+      lines: [
+        { account_id: acc('5104'), debit: '18500000', cost_center_id: ccId },
+        { account_id: bankAcc, credit: '18500000' },
+      ],
+    })
+  ).data;
+  const sub = await accountant.post(
+    `/e/accounting.voucher/${v.id}/transition`,
+    { transition: 'submit' },
+    [200, 202],
+  );
+  if (sub.outcome === 'pending') await approveFor(md, v.id);
+  await accountant.post(`/e/accounting.voucher/${v.id}/transition`, { transition: 'post' });
+  console.log('  LVR: contractor bill ৳1,85,00,000 posted to the project cost centre');
+}
 
 console.log(
   '\n✓ Demo data is in. Approvals waiting for "director": the discount, the transfer and the cancellation.',

@@ -830,3 +830,153 @@ export function checkRefundPlan(
     });
   return issues;
 }
+
+// ---------------------------------------------------------------- commissions (P5-13)
+
+export type CommissionBasis = 'percent' | 'per_sft' | 'fixed';
+export type CommissionTrigger = 'booking_confirmed' | 'sale_made' | 'collection_percent';
+export interface CommissionStage {
+  trigger: CommissionTrigger;
+  thresholdPercent: string | null;
+  sharePercent: string;
+}
+
+/** Commission of a sale: % of the net price, taka per sft, or a fixed amount (to paisa). */
+export function commissionTotal(
+  basis: CommissionBasis,
+  value: string,
+  netPrice: string,
+  sizeSft: string | null,
+): string {
+  const v = D(value);
+  const out =
+    basis === 'percent'
+      ? D(netPrice).times(v).div(100)
+      : basis === 'per_sft'
+        ? D(sizeSft).times(v)
+        : v;
+  return m(out);
+}
+
+/** The stages' shares of `total`: rounded to paisa, the remainder on the last stage. */
+export function splitCommission(total: string, stages: readonly CommissionStage[]): string[] {
+  if (!stages.length) return [];
+  const t = D(total);
+  const parts = stages.map((s) =>
+    t.times(D(s.sharePercent)).div(100).toDecimalPlaces(2, Decimal.ROUND_DOWN),
+  );
+  const rest = t.minus(parts.reduce((a, b) => a.plus(b), new Decimal(0)));
+  parts[parts.length - 1] = parts[parts.length - 1]!.plus(rest);
+  return parts.map((p) => m(p));
+}
+
+/** Stages of a rule: at least one, shares add up to 100, a threshold only for collection. */
+export function checkCommissionStages(stages: readonly CommissionStage[]) {
+  const issues: { path: string; code: string; message: string }[] = [];
+  if (!stages.length)
+    issues.push({ path: 'stages', code: 'required', message: 'Add at least one payout stage' });
+  let sum = new Decimal(0);
+  stages.forEach((s, i) => {
+    sum = sum.plus(D(s.sharePercent));
+    const t = s.thresholdPercent === null ? null : D(s.thresholdPercent);
+    if (s.trigger === 'collection_percent' && (!t || t.lte(0) || t.gt(100)))
+      issues.push({
+        path: `stages.${i}.threshold_percent`,
+        code: 'required',
+        message: 'Collected % from 1 to 100',
+      });
+  });
+  if (stages.length && !sum.eq(100))
+    issues.push({
+      path: 'stages',
+      code: 'sum_mismatch',
+      message: `The stages add up to ${sum.toString()}%, not 100%`,
+    });
+  return issues;
+}
+
+/** The rule for an agent's sale: agent + project, then agent, then project, then any. */
+export function pickCommissionRule<
+  R extends { projectId: string | null; agentId: string | null; active: boolean },
+>(rules: readonly R[], projectId: string, agentId: string): R | null {
+  const ok = rules.filter(
+    (r) =>
+      r.active &&
+      (r.projectId === null || r.projectId === projectId) &&
+      (r.agentId === null || r.agentId === agentId),
+  );
+  const score = (r: R) => (r.agentId ? 2 : 0) + (r.projectId ? 1 : 0);
+  return ok.sort((a, b) => score(b) - score(a))[0] ?? null;
+}
+
+// ---------------------------------------------------------------- construction (P5-14)
+
+export const WORK_PACKAGES = [
+  'piling',
+  'foundation',
+  'structure',
+  'roof_casting',
+  'brickwork',
+  'plaster',
+  'electrical',
+  'plumbing',
+  'lift',
+  'finishing',
+  'external',
+] as const;
+export type WorkPackage = (typeof WORK_PACKAGES)[number];
+
+export interface ProgressEntry {
+  buildingId: string | null;
+  workPackage: string;
+  percent: string;
+  progressDate: string;
+  /** Tie-break for entries of the same date (later wins). */
+  order: number;
+}
+
+/**
+ * Where each building stands on a work package: its latest entry, where a project-wide entry
+ * (no building) counts for every building.
+ */
+export function latestProgress(
+  entries: readonly ProgressEntry[],
+  workPackage: string,
+  buildingIds: readonly string[],
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const mine = entries
+    .filter((e) => e.workPackage === workPackage)
+    .sort((a, b) =>
+      a.progressDate < b.progressDate
+        ? -1
+        : a.progressDate > b.progressDate
+          ? 1
+          : a.order - b.order,
+    );
+  for (const b of buildingIds) {
+    const last = [...mine].reverse().find((e) => e.buildingId === b || e.buildingId === null);
+    out.set(b, last ? m(D(last.percent)) : '0.00');
+  }
+  return out;
+}
+
+/**
+ * A milestone with a trigger is reached when its work package stands at the trigger percent or
+ * more — in its building, or in every building of the project.
+ */
+export function milestoneReached(
+  milestone: {
+    workPackage: string | null;
+    triggerPercent: string | null;
+    buildingId: string | null;
+  },
+  entries: readonly ProgressEntry[],
+  buildingIds: readonly string[],
+): boolean {
+  if (!milestone.workPackage || milestone.triggerPercent === null) return false;
+  const scope = milestone.buildingId ? [milestone.buildingId] : buildingIds;
+  if (!scope.length) return false;
+  const latest = latestProgress(entries, milestone.workPackage, scope);
+  return scope.every((b) => D(latest.get(b)).gte(D(milestone.triggerPercent)));
+}

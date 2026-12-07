@@ -125,6 +125,12 @@ function requestHash(input: CreateCollectionRequest): string {
 
 export class CollectionService {
   private readonly now: () => Date;
+  /** Same-transaction listeners after money comes in (commission stages, P5-13). */
+  private readonly received: ((repo: RepoContext, bookingId: string) => Promise<void>)[] = [];
+
+  onReceived(fn: (repo: RepoContext, bookingId: string) => Promise<void>) {
+    this.received.push(fn);
+  }
 
   constructor(
     private readonly re: RealEstateService,
@@ -786,6 +792,7 @@ export class CollectionService {
       },
       { aggregate: COLLECTION_ENTITY, aggregateId: id },
     );
+    for (const fn of this.received) await fn(repo, booking.id);
     return { detail: await this.detail(repo, id), replayed: false };
   }
 

@@ -206,6 +206,10 @@ export const reProjectMilestones = pgTable('re_project_milestones', {
   nameBn: text('name_bn'),
   expectedOn: date('expected_on'),
   reachedOn: date('reached_on'),
+  /** P5-14: the work package (and percent, building) whose progress reaches the milestone. */
+  workPackage: text('work_package'),
+  triggerPercent: numeric('trigger_percent', { precision: 5, scale: 2 }),
+  buildingId: uuid('building_id'),
 });
 
 export const reBookings = pgTable('re_bookings', {
@@ -219,6 +223,7 @@ export const reBookings = pgTable('re_bookings', {
   leadId: uuid('lead_id'),
   holdId: uuid('hold_id'),
   salespersonId: uuid('salesperson_id'),
+  agentId: uuid('agent_id'),
   priceListId: uuid('price_list_id'),
   priceSnapshot: jsonb('price_snapshot'),
   unitPrice: money('unit_price').notNull().default('0'),
@@ -323,6 +328,7 @@ export const reSales = pgTable('re_sales', {
   handoverStatus: text('handover_status').notNull().default('not_started'),
   salespersonId: uuid('salesperson_id'),
   note: text('note'),
+  agentId: uuid('agent_id'),
   revenueVoucherId: uuid('revenue_voucher_id'),
   revenueOn: date('revenue_on'),
   completedOn: date('completed_on'),
@@ -502,6 +508,81 @@ export const reHandovers = pgTable('re_handovers', {
   ready: boolean('ready').notNull().default(false),
   status: text('status').notNull().default('in_progress'),
   completedOn: date('completed_on'),
+});
+
+// ---------------------------------------------------------------- agents & construction (P5-13, P5-14)
+
+export const reCommissionRules = pgTable('re_commission_rules', {
+  ...standardColumns({ companyScoped: true }),
+  name: text('name').notNull(),
+  projectId: uuid('project_id'),
+  agentId: uuid('agent_id'),
+  basis: text('basis').notNull().default('percent'),
+  value: qty('value').notNull(),
+  active: boolean('active').notNull().default(true),
+});
+
+export const reCommissionRuleStages = pgTable('re_commission_rule_stages', {
+  ...standardColumns({ companyScoped: true }),
+  ruleId: uuid('rule_id').notNull(),
+  seq: integer('seq').notNull().default(1),
+  trigger: text('trigger').notNull(),
+  thresholdPercent: numeric('threshold_percent', { precision: 5, scale: 2 }),
+  sharePercent: numeric('share_percent', { precision: 5, scale: 2 }).notNull(),
+});
+
+export const reCommissions = pgTable('re_commissions', {
+  ...standardColumns({ companyScoped: true }),
+  bookingId: uuid('booking_id').notNull(),
+  saleId: uuid('sale_id'),
+  projectId: uuid('project_id').notNull(),
+  unitId: uuid('unit_id').notNull(),
+  agentId: uuid('agent_id').notNull(),
+  ruleId: uuid('rule_id'),
+  basis: text('basis').notNull(),
+  value: qty('value').notNull(),
+  baseAmount: qty('base_amount').notNull(),
+  total: money('total').notNull(),
+  earned: money('earned').notNull().default('0'),
+  paid: money('paid').notNull().default('0'),
+  status: text('status').notNull().default('active'),
+  cancelledOn: date('cancelled_on'),
+});
+
+export const reCommissionLines = pgTable('re_commission_lines', {
+  ...standardColumns({ companyScoped: true }),
+  commissionId: uuid('commission_id').notNull(),
+  seq: integer('seq').notNull(),
+  trigger: text('trigger').notNull(),
+  thresholdPercent: numeric('threshold_percent', { precision: 5, scale: 2 }),
+  sharePercent: numeric('share_percent', { precision: 5, scale: 2 }).notNull(),
+  amount: money('amount').notNull(),
+  status: text('status').notNull().default('pending'),
+  earnedOn: date('earned_on'),
+  accrualVoucherId: uuid('accrual_voucher_id'),
+  paidOn: date('paid_on'),
+  accountId: uuid('account_id'),
+  chequeNo: text('cheque_no'),
+  payoutVoucherId: uuid('payout_voucher_id'),
+});
+
+export const reConstructionProgress = pgTable('re_construction_progress', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  buildingId: uuid('building_id'),
+  workPackage: text('work_package').notNull(),
+  percent: numeric('percent', { precision: 5, scale: 2 }).notNull(),
+  progressDate: date('progress_date').notNull(),
+  note: text('note'),
+});
+
+export const reConstructionBudgetLines = pgTable('re_construction_budget_lines', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  costHead: text('cost_head').notNull(),
+  accountId: uuid('account_id').notNull(),
+  amount: money('amount').notNull(),
+  note: text('note'),
 });
 
 /** core_admin's shared master (read here; written only through core_admin's public helper). */

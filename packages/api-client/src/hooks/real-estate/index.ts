@@ -1,3 +1,4 @@
+export * from './agents-construction.js';
 // Real estate (P5-01..P5-04, P5-06): the availability grid's data (projects the user may see, one
 // project's buildings, floors and units), a unit's price breakdown, holds, block/unblock, applying
 // a price list and generating units. Projects, buildings, units, land, landowner agreements and

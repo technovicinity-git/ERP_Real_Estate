@@ -57,6 +57,7 @@ import {
   reCancellations,
   reCollectionAllocations,
   reCollections,
+  reCommissions,
   reHandovers,
   reProjects,
   reRefunds,
@@ -117,6 +118,12 @@ type Checklist = { key: string; done: boolean; note?: string | null }[];
 
 export class AfterSaleService {
   private readonly now: () => Date;
+  /** Same-transaction listeners after a cancellation is carried out (commissions, P5-13). */
+  private readonly cancelled: ((repo: RepoContext, bookingId: string) => Promise<void>)[] = [];
+
+  onCancelled(fn: (repo: RepoContext, bookingId: string) => Promise<void>) {
+    this.cancelled.push(fn);
+  }
 
   constructor(
     private readonly re: RealEstateService,
@@ -636,6 +643,7 @@ export class AfterSaleService {
       },
       { aggregate: CANCELLATION_ENTITY, aggregateId: c.id },
     );
+    for (const fn of this.cancelled) await fn(repo, c.bookingId);
   }
 
   async cancellationDetail(repo: RepoContext, id: string): Promise<CancellationDetail> {
@@ -1329,6 +1337,29 @@ export class AfterSaleService {
 
   // ---------------------------------------------------------------- Sale 360°
 
+  private async commissionOf(repo: RepoContext, bookingId: string) {
+    const [c] = await repo.tx
+      .select({
+        id: reCommissions.id,
+        total: reCommissions.total,
+        earned: reCommissions.earned,
+        paid: reCommissions.paid,
+        agentName: coreParties.name,
+      })
+      .from(reCommissions)
+      .innerJoin(coreParties, eq(coreParties.id, reCommissions.agentId))
+      .where(and(eq(reCommissions.bookingId, bookingId), isNull(reCommissions.deletedAt)));
+    return c
+      ? {
+          id: c.id,
+          agentName: c.agentName,
+          total: m2(c.total),
+          earned: m2(c.earned),
+          paid: m2(c.paid),
+        }
+      : null;
+  }
+
   async afterOf(repo: RepoContext, saleId: string, bookingId: string): Promise<SaleAfter> {
     const [reg] = await repo.tx
       .select()
@@ -1366,6 +1397,7 @@ export class AfterSaleService {
       cancellation: can ? { id: can.id, status: can.status as CancellationDetail['status'] } : null,
       waivers: waivers.map((w) => this.waiverView(w)),
       revenueOn: s?.revenueOn ?? null,
+      commission: await this.commissionOf(repo, bookingId),
     };
   }
 }

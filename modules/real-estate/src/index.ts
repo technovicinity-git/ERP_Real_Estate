@@ -32,7 +32,21 @@ export {
   LATE_FEE_ORDER_SETTING,
   MONEY_RECEIPT_DOC_TYPE,
 } from './collection-service.js';
-export { bookingCancelled, bookingConfirmed, collectionReceived, saleCreated } from './events.js';
+export { COMMISSION_ENTITY, type CommissionDeps, CommissionService } from './commission-service.js';
+export {
+  type ConstructionDeps,
+  ConstructionService,
+  PROGRESS_ENTITY,
+} from './construction-service.js';
+export {
+  bookingCancelled,
+  bookingConfirmed,
+  collectionReceived,
+  milestoneReachedEvent,
+  saleCancelled,
+  saleCreated,
+  saleTransferred,
+} from './events.js';
 export { type EntityHookContext, type EntityHookSet, HOOK_KEYS, realEstateHooks } from './hooks.js';
 export {
   advanceApplyJob,
@@ -53,9 +67,11 @@ export {
   buildingLevels,
   cancellationAmounts,
   canTransition,
+  checkCommissionStages,
   checkManualAllocation,
   checkRefundPlan,
   checkSchedule,
+  commissionTotal,
   computePrice,
   DEFAULT_HOLD_HOURS,
   DEFAULT_HOLD_MAX_HOURS,
@@ -69,9 +85,12 @@ export {
   isExtraDue,
   lateFeeForDue,
   type LateFeePolicy,
+  latestProgress,
   listInForce,
   matchRate,
+  milestoneReached,
   type OpenDue,
+  pickCommissionRule,
   type PlanDef,
   PlanError,
   type PlanItem,
@@ -79,10 +98,12 @@ export {
   type PriceRate,
   type PriceRule,
   type PriceUnit,
+  type ProgressEntry,
   roundPlan,
   ruleApplies,
   saleSummary,
   settingHours,
+  splitCommission,
   UNIT_TRANSITIONS,
   unitCode,
 } from './rules.js';

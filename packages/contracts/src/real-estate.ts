@@ -370,6 +370,8 @@ export const BookingDetailSchema = z.object({
   }),
   hold: z.object({ id: z.uuid(), expiresAt: z.string(), status: z.enum(HOLD_STATUSES) }).nullable(),
   leadId: z.uuid().nullable(),
+  /** The agent who brought the sale (commission, P5-13). */
+  agent: z.object({ id: z.uuid(), name: z.string() }).nullable(),
   applicants: z.array(BookingApplicantSchema),
   nominees: z.array(NomineeSchema),
   /** The price the booking uses (frozen when it was made ready), with its breakdown. */
@@ -433,6 +435,7 @@ export const UpdateBookingRequestSchema = z.object({
   schedule: z.array(ScheduleRowInputSchema).max(400).nullish(),
   documentsMissing: z.boolean().optional(),
   note: z.string().trim().max(2000).nullish(),
+  agentId: z.uuid().nullable().optional(),
   /** Take today's price (after the review banner). */
   acceptPrice: z.literal(true).optional(),
 });

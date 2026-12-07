@@ -82,3 +82,15 @@ export const saleTransferred = defineEvent(
     companyId: z.uuid(),
   }),
 );
+
+/** A project milestone was reached (construction progress or by hand); its dues were dated. */
+export const milestoneReachedEvent = defineEvent(
+  'real_estate.milestone.reached',
+  z.object({
+    projectId: z.uuid(),
+    milestoneKey: z.string(),
+    date: z.string(),
+    dated: z.number().int(),
+    companyId: z.uuid(),
+  }),
+);

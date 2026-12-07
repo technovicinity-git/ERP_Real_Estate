@@ -3,6 +3,8 @@
 // `/e/:entity` API; these are the business operations and the availability grid's data. erp-api
 // hands in its plumbing (`RouteKit`) so the module never imports the app.
 import {
+  AddProgressRequestSchema,
+  AddProgressResponseSchema,
   AllocationPreviewRequestSchema,
   AllocationPreviewSchema,
   AppError,
@@ -21,6 +23,8 @@ import {
   CollectionDetailSchema,
   CollectionSearchQuerySchema,
   CollectionSearchResponseSchema,
+  CommissionDetailSchema,
+  ConstructionOverviewSchema,
   CreateApplicantRequestSchema,
   CreateApplicantResponseSchema,
   CreateBookingRequestSchema,
@@ -32,6 +36,7 @@ import {
   DepositAccountsResponseSchema,
   HandoverSchema,
   HoldSchema,
+  PayCommissionRequestSchema,
   PaymentPlanOptionsResponseSchema,
   PayRefundRequestSchema,
   ProjectPickerResponseSchema,
@@ -42,6 +47,7 @@ import {
   ReleaseHoldRequestSchema,
   RescheduleRequestSchema,
   SaleDetailSchema,
+  SetBudgetRequestSchema,
   TimelineResponseSchema,
   TransferSchema,
   UnblockUnitRequestSchema,
@@ -62,6 +68,8 @@ import { z } from 'zod';
 import type { AfterSaleService } from './after-sale-service.js';
 import type { BookingService } from './booking-service.js';
 import type { CollectionService } from './collection-service.js';
+import type { CommissionService } from './commission-service.js';
+import type { ConstructionService } from './construction-service.js';
 import type { SaleService } from './sale-service.js';
 import type { RealEstateService } from './service.js';
 
@@ -138,12 +146,20 @@ export function realEstateRoutes(
   service: RealEstateService,
   kit: RouteKit,
   bookings?: BookingService,
-  sales?: { sales: SaleService; collections: CollectionService; afterSale?: AfterSaleService },
+  sales?: {
+    sales: SaleService;
+    collections: CollectionService;
+    afterSale?: AfterSaleService;
+    commissions?: CommissionService;
+    construction?: ConstructionService;
+  },
 ): Router {
   const r = Router();
   if (bookings) bookingRoutes(r, bookings, kit);
   if (sales) saleRoutes(r, sales.sales, sales.collections, kit);
   if (sales?.afterSale) afterSaleRoutes(r, sales.afterSale, kit);
+  if (sales?.commissions) commissionRoutes(r, sales.commissions, kit);
+  if (sales?.construction) constructionRoutes(r, sales.construction, kit);
 
   r.get(
     '/real-estate/projects',
@@ -445,11 +461,14 @@ function saleRoutes(r: Router, sales: SaleService, collections: CollectionServic
 
   r.get(
     '/real-estate/collections/deposit-accounts',
-    kit.requirePermission('re.collection.create'),
+    // Cash and bank accounts money is received into or paid out of (receipts, refunds, commissions).
+    kit.requireAnyPermission([
+      're.collection.create',
+      're.cancellation.refund',
+      're.commission.approve',
+    ]),
     async (req, res) => {
-      const items = await kit.transaction(req, 're.collection.create', (repo) =>
-        collections.depositAccounts(repo),
-      );
+      const items = await kit.transaction(req, null, (repo) => collections.depositAccounts(repo));
       res.json(DepositAccountsResponseSchema.parse({ items }));
     },
   );
@@ -652,6 +671,78 @@ function afterSaleRoutes(r: Router, after: AfterSaleService, kit: RouteKit) {
           after.updateHandover(repo, params.id, body),
         );
         res.json(HandoverSchema.parse(out));
+      },
+    ),
+  );
+}
+
+const LineParams = z.object({ id: z.uuid(), lineId: z.uuid() });
+
+/** Commissions (P5-13): a commission and paying an earned stage. */
+function commissionRoutes(r: Router, commissions: CommissionService, kit: RouteKit) {
+  r.get(
+    '/real-estate/commissions/:id',
+    kit.requirePermission('re.commission.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 're.commission.read', (repo) =>
+        commissions.detail(repo, params.id),
+      );
+      res.json(CommissionDetailSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/real-estate/commissions/:id/lines/:lineId/pay',
+    kit.requirePermission('re.commission.approve'),
+    kit.validated(
+      { params: LineParams, body: PayCommissionRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.commission.approve', (repo) =>
+          commissions.pay(repo, params.id, params.lineId, body),
+        );
+        res.json(CommissionDetailSchema.parse(out));
+      },
+    ),
+  );
+}
+
+/** Construction (P5-14): overview, recording progress (reaches milestones), the budget. */
+function constructionRoutes(r: Router, construction: ConstructionService, kit: RouteKit) {
+  r.get(
+    '/real-estate/projects/:id/construction',
+    kit.requirePermission('re.construction.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 're.construction.read', (repo) =>
+        construction.overview(repo, params.id),
+      );
+      res.json(ConstructionOverviewSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/real-estate/projects/:id/progress',
+    kit.requirePermission('re.construction.create'),
+    kit.validated(
+      { params: Id, body: AddProgressRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.construction.create', (repo) =>
+          construction.addProgress(repo, params.id, body),
+        );
+        res.status(201).json(AddProgressResponseSchema.parse(out));
+      },
+    ),
+  );
+
+  r.put(
+    '/real-estate/projects/:id/budget',
+    kit.requirePermission('re.construction.update'),
+    kit.validated(
+      { params: Id, body: SetBudgetRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 're.construction.update', (repo) =>
+          construction.setBudget(repo, params.id, body),
+        );
+        res.json(ConstructionOverviewSchema.parse(out));
       },
     ),
   );

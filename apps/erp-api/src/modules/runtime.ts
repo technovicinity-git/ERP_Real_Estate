@@ -30,6 +30,8 @@ import {
   BookingService,
   type ChequePort,
   CollectionService,
+  CommissionService,
+  ConstructionService,
   projectAssignmentTargets,
   realEstateHooks,
   realEstateRoutes,
@@ -74,6 +76,8 @@ export interface ModuleRuntimes {
   sales: SaleService | null;
   collections: CollectionService | null;
   afterSale: AfterSaleService | null;
+  commissions: CommissionService | null;
+  construction: ConstructionService | null;
   crm: CrmService | null;
 }
 
@@ -136,6 +140,8 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let sales: SaleService | null = null;
   let collections: CollectionService | null = null;
   let afterSale: AfterSaleService | null = null;
+  let commissions: CommissionService | null = null;
+  let construction: ConstructionService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -210,6 +216,15 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
       deps.workflowHooks.register('real_estate.handover.complete', (ctx) =>
         after.onHandoverComplete(ctx),
       );
+      // Agents & commissions (P5-13): earned as the booking, sale and payments move on.
+      const com = new CommissionService(realEstate, col, { accounting });
+      bk.onConfirmed((repo, id) => com.onBookingConfirmed(repo, id));
+      bk.onCancelled((repo, id) => com.onCancelled(repo, id));
+      sl.onSaleMade((repo, bookingId, saleId) => com.onSaleMade(repo, bookingId, saleId));
+      col.onReceived((repo, id) => com.onCollection(repo, id));
+      after.onCancelled((repo, id) => com.onCancelled(repo, id));
+      commissions = com;
+      construction = new ConstructionService(realEstate, bk, { accounting });
       collections = col;
       sales = sl;
       afterSale = after;
@@ -220,7 +235,13 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
         routeKit(deps.db),
         bk,
         sales && collections
-          ? { sales, collections, ...(afterSale ? { afterSale } : {}) }
+          ? {
+              sales,
+              collections,
+              ...(afterSale ? { afterSale } : {}),
+              ...(commissions ? { commissions } : {}),
+              ...(construction ? { construction } : {}),
+            }
           : undefined,
       ),
     );
@@ -245,6 +266,8 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     sales,
     collections,
     afterSale,
+    commissions,
+    construction,
     crm,
   };
 }

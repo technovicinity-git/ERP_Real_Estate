@@ -503,6 +503,17 @@ Sales and receipts are read through the generic API (`/e/real_estate.sale`, `/e/
 
 `GET /real-estate/sales/:id` returns `after {transfers, registration, handover, cancellation, waivers, revenueOn}`. Waivers, cancellations (child `refunds`), transfers, registrations and handovers are readable through the generic API; generic writes are refused. Jobs: `real_estate.late_fees` (daily, charges whole past months once). Events: `real_estate.sale.cancelled`, `real_estate.sale.transferred`.
 
+### 4.w Agents & commissions, construction (built P5-13, P5-14)
+| Route | Key |
+|---|---|
+| `GET /real-estate/commissions/:id` → commission with agent, booking/sale, rule, basis, total, earned, paid, `collectedPercent`, stages | `re.commission.read` |
+| `POST /real-estate/commissions/:id/lines/:lineId/pay {date, accountId, chequeNo?, version}` → commission (earned stage only; payment voucher Dr agent payable / Cr cash or bank; 409 `INVALID_STATE` otherwise) | `re.commission.approve` |
+| `GET /real-estate/projects/:id/construction` → `{project, buildings, packages[{workPackage, byBuilding, average}], overall, milestones, recent, budget{lines, totals}}` | `re.construction.read` |
+| `POST /real-estate/projects/:id/progress {buildingId?, workPackage, percent, date, note?}` → 201 `{overview, reached[{key, name, dated}]}` (no future date; reaches milestones whose trigger is now met) | `re.construction.create` |
+| `PUT /real-estate/projects/:id/budget {lines[{costHead, accountId, amount, note?}]}` → overview (replaces the lines; one per cost head) | `re.construction.update` |
+
+Commission rules use the generic entity API (`/e/real_estate.commission_rule`); commissions and progress are read-only there (lists). The booking `PATCH` takes `agentId`; booking detail returns `agent`, Sale 360° `after.commission`. `GET /real-estate/collections/deposit-accounts` is open to `re.collection.create`, `re.cancellation.refund` or `re.commission.approve`.
+
 ### 4.t CRM (built P5-05)
 | Route | Key |
 |---|---|

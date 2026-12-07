@@ -22,6 +22,7 @@ import {
 } from '@nexus/module-real-estate';
 import type { Route } from '@playwright/test';
 
+import { MockAgents } from './mock-agents';
 import { MockBookings } from './mock-bookings';
 import { MockSales } from './mock-sales';
 
@@ -108,6 +109,8 @@ export class MockRealEstate {
   readonly bookings: MockBookings;
   /** Sales, Sale 360° and money receipts (P5-09, P5-10). */
   readonly sales = new MockSales();
+  /** Agents & commissions, construction (P5-13, P5-14). */
+  readonly agents = new MockAgents();
   /** Set by a test: the next hold loses the race (someone else held the unit first). */
   stealNextHold = false;
   holds: Hold[] = [];
@@ -301,6 +304,7 @@ export class MockRealEstate {
     query: URLSearchParams,
     headers: Record<string, string> = {},
   ) {
+    if (this.agents.claims(path)) return this.agents.handle(route, method, path, body);
     if (this.sales.claims(path))
       return this.sales.handle(route, method, path, body, query, headers);
     if (this.bookings.claims(path)) return this.bookings.handle(route, method, path, body, query);

@@ -286,6 +286,7 @@ export class MockBookings {
       bookingMoney: pv.lines.find((l) => l.dueType === 'booking_money')?.amount ?? '0.00',
       discountApprovalAbove: DISCOUNT_ABOVE,
       planId: b.planId,
+      agent: null,
       scheduleCustom: b.custom !== null,
       schedule: pv.lines,
       scheduleError: pv.error,

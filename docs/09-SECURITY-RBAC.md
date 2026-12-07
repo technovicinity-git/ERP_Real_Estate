@@ -154,6 +154,9 @@ Money receipts take an `Idempotency-Key` (07 §1): the key is stored with the re
 ### 4.3 After-sale approvals (P5-11, P5-12)
 Asking and approving are separate keys: waivers (`re.waiver.create` + `wf.waiver.apply` / approver `re.schedule.waive`), cancellations (`re.cancellation.create` + `wf.cancellation.approve` / approver `re.cancellation.approve`; paying refunds `re.cancellation.refund`), transfers (`re.transfer.create` + `wf.transfer.approve` / approver `re.sale.transfer`), handover with dues open (`wf.handover.complete` / approver `re.handover.approve`). Approval re-checks the facts (a cancellation whose money changed meanwhile is refused).
 
+### 4.4 Commissions and construction (P5-13, P5-14)
+Commission rules: `re.commission.create/update`; viewing commissions `re.commission.read`; paying an earned stage `re.commission.approve` (commissions themselves are made only by the server). Construction (feature `real_estate.construction`): `re.construction.read`, recording progress `re.construction.create` (it can date customers' milestone dues), the budget `re.construction.update` (its editor also needs an accounting key that lists accounts).
+
 ## 5. Application security checklist
 - Zod validation on all inputs; output serialization through schemas.
 - Parameterized SQL only; identifier whitelist for dynamic metadata SQL.

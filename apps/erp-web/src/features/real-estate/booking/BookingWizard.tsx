@@ -294,6 +294,7 @@ function Summary({ b }: { b: BookingDetail }) {
         {row(t('re.wizard.project'), b.project.name)}
         {row(t('re.wizard.unit'), b.unit.code)}
         {row(t('re.wizard.applicant'), primary?.name ?? '—')}
+        {b.agent ? row(t('re.wizard.agent'), b.agent.name) : null}
         {row(t('re.panel.total'), <MoneyText amount={b.price.total} locale={locale} />)}
         {new Decimal(b.discountAmount).gt(0)
           ? row(t('re.wizard.discount'), <MoneyText amount={b.discountAmount} locale={locale} />)
@@ -625,6 +626,7 @@ function PriceStep({ b, pending, edit, save }: StepProps & { save: SaveFn }) {
           })}
         </InlineAlert>
       ) : null}
+      <AgentField b={b} save={save} />
       <dl className="flex flex-col gap-1 rounded-card bg-muted/40 p-3">
         {line(t('re.wizard.discount'), b.discountAmount)}
         <div className="font-semibold">{line(t('re.wizard.netPrice'), b.amount)}</div>
@@ -633,6 +635,28 @@ function PriceStep({ b, pending, edit, save }: StepProps & { save: SaveFn }) {
         </p>
       </dl>
     </div>
+  );
+}
+
+/** The agent who brought the customer (P5-13): commission is made when the booking is confirmed. */
+function AgentField({ b, save }: { b: BookingDetail; save: SaveFn }) {
+  const { t } = useI18n();
+  const search = useLookupSearch();
+  const formLabels = useFormLabels();
+  return (
+    <FormField label={t('re.wizard.agent')} hint={t('re.wizard.agentHint')}>
+      {(p) => (
+        <LookupInput
+          id={p.id}
+          describedBy={p['aria-describedby']}
+          value={b.agent?.id ?? null}
+          title={b.agent?.name ?? null}
+          search={(q) => search('core_admin.party', q)}
+          onChange={(id) => void save({ agentId: id }).catch(() => undefined)}
+          labels={formLabels}
+        />
+      )}
+    </FormField>
   );
 }
 

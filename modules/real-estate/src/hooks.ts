@@ -19,8 +19,10 @@ import type { RepoContext } from '@nexus/db';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import type { BookingService } from './booking-service.js';
+import { checkCommissionStages } from './rules.js';
 import {
   reBuildings,
+  reCommissionRuleStages,
   reFloors,
   reHolds,
   reLandownerAllocations,
@@ -59,6 +61,7 @@ export const HOOK_KEYS = {
   sale: 'real_estate.sale',
   collection: 'real_estate.collection',
   afterSale: 'real_estate.after_sale',
+  commissionRule: 'real_estate.commission_rule',
 } as const;
 
 const fieldError = (path: string, code: string, message: string) =>
@@ -390,6 +393,26 @@ export function realEstateHooks(
       throw viaService('Sales');
     },
   };
+  // Commission rules (P5-13): the payout stages add up to 100%.
+  async function checkRule(ctx: EntityHookContext) {
+    const rows = await ctx.repo.tx
+      .select()
+      .from(reCommissionRuleStages)
+      .where(
+        and(eq(reCommissionRuleStages.ruleId, idOf(ctx)), isNull(reCommissionRuleStages.deletedAt)),
+      );
+    const issues = checkCommissionStages(
+      rows.map((r) => ({
+        trigger: r.trigger as 'booking_confirmed' | 'sale_made' | 'collection_percent',
+        thresholdPercent: r.thresholdPercent,
+        sharePercent: r.sharePercent,
+      })),
+    );
+    if (issues.length)
+      throw new AppError('VALIDATION_FAILED', issues[0]!.message, { details: issues });
+  }
+  const commissionRule: EntityHookSet = { afterCreate: checkRule, afterUpdate: checkRule };
+
   // Waivers, cancellations, transfers, registrations and handovers: their own endpoints.
   const afterSale: EntityHookSet = {
     beforeCreate: () => {
@@ -428,6 +451,7 @@ export function realEstateHooks(
           [HOOK_KEYS.sale]: sale,
           [HOOK_KEYS.collection]: collection,
           [HOOK_KEYS.afterSale]: afterSale,
+          [HOOK_KEYS.commissionRule]: commissionRule,
         }
       : {}),
   };

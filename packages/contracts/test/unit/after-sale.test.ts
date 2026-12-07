@@ -175,6 +175,13 @@ describe('after-sale payloads', () => {
         registration,
         handover,
         cancellation: { id: ID, status: 'pending_approval' },
+        commission: {
+          id: ID,
+          agentName: 'Prime Agents',
+          total: '200000.00',
+          earned: '100000.00',
+          paid: '0.00',
+        },
         waivers: [
           {
             id: ID,

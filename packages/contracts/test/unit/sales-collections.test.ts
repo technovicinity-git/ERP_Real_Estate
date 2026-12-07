@@ -225,6 +225,7 @@ describe('collection and sale payloads', () => {
         registration: null,
         handover: null,
         cancellation: null,
+        commission: null,
         waivers: [],
         revenueOn: null,
       },

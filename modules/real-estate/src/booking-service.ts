@@ -114,6 +114,17 @@ const moneySetting = (v: unknown, fallback: string) => {
 
 export class BookingService {
   private readonly now: () => Date;
+  /** Same-transaction listeners (commissions, P5-13): after a confirm / a cancel. */
+  private readonly confirmed: ((repo: RepoContext, bookingId: string) => Promise<void>)[] = [];
+  private readonly cancelled: ((repo: RepoContext, bookingId: string) => Promise<void>)[] = [];
+
+  onConfirmed(fn: (repo: RepoContext, bookingId: string) => Promise<void>) {
+    this.confirmed.push(fn);
+  }
+
+  onCancelled(fn: (repo: RepoContext, bookingId: string) => Promise<void>) {
+    this.cancelled.push(fn);
+  }
 
   constructor(
     private readonly re: RealEstateService,
@@ -348,6 +359,19 @@ export class BookingService {
     if (input.bookingDate !== undefined) set.bookingDate = input.bookingDate;
     if (input.documentsMissing !== undefined) set.documentsMissing = input.documentsMissing;
     if (input.note !== undefined) set.note = input.note || null;
+    if (input.agentId !== undefined) {
+      if (input.agentId) {
+        const [agent] = await repo.tx
+          .select({ id: coreParties.id })
+          .from(coreParties)
+          .where(and(eq(coreParties.id, input.agentId), isNull(coreParties.deletedAt)));
+        if (!agent)
+          throw new AppError('VALIDATION_FAILED', 'Unknown agent', {
+            details: [{ path: 'agentId', code: 'invalid', message: 'Unknown agent' }],
+          });
+      }
+      set.agentId = input.agentId;
+    }
     if (input.planId !== undefined) set.planId = input.planId;
     if (input.schedule !== undefined) {
       set.scheduleCustom = input.schedule !== null;
@@ -708,6 +732,7 @@ export class BookingService {
           }
         : null,
       leadId: b.leadId,
+      agent: b.agentId ? await this.partyRef(repo, b.agentId) : null,
       applicants: applicants.map((a) => ({ ...a, role: a.role as 'primary' | 'co_applicant' })),
       nominees: nominees.map((n) => ({
         ...n,
@@ -863,6 +888,15 @@ export class BookingService {
       },
       { aggregate: BOOKING_ENTITY, aggregateId: b.id },
     );
+    for (const fn of this.confirmed) await fn(repo, b.id);
+  }
+
+  private async partyRef(repo: RepoContext, id: string) {
+    const [p] = await repo.tx
+      .select({ id: coreParties.id, name: coreParties.name })
+      .from(coreParties)
+      .where(eq(coreParties.id, id));
+    return p ?? null;
   }
 
   /** `real_estate.booking.cancel`: the unit is offered again; open dues are cancelled. */
@@ -916,6 +950,7 @@ export class BookingService {
       { bookingId: b.id, unitId: b.unitId, leadId: b.leadId, companyId: companyOf(repo) },
       { aggregate: BOOKING_ENTITY, aggregateId: b.id },
     );
+    for (const fn of this.cancelled) await fn(repo, b.id);
   }
 
   // ---------------------------------------------------------------- schedules (P5-08)
