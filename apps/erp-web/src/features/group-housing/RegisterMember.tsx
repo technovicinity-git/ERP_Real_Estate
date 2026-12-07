@@ -2,12 +2,13 @@
 // Register a member (P5b-03, group-housing.md §2): one record per person. A new person is
 // checked against everyone on file by phone and NID: someone already a member is refused; a
 // person on file who isn't a member yet (e.g. a customer) is offered instead of a duplicate.
-import { isApiError, useRegisterMember } from '@nexus/api-client';
+// "Register and sell units" (P5b-04) continues to the unit sale with the new member chosen.
+import { isApiError, useCan, useRegisterMember } from '@nexus/api-client';
 import { todayIn } from '@nexus/contracts';
 import { useI18n } from '@nexus/i18n/react';
 import { Button, FormField, InlineAlert, Input, PageHeader, Textarea, toast } from '@nexus/ui';
-import { useRouter } from 'next/navigation';
-import { type FormEvent, useId, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { type FormEvent, useId, useRef, useState } from 'react';
 
 type Values = Record<string, string>;
 const FIELDS = [
@@ -26,6 +27,10 @@ export function RegisterMember() {
   const id = useId();
   const router = useRouter();
   const register = useRegisterMember();
+  const canSell = useCan('gh.unit_sale.create');
+  const fromSale = useSearchParams().get('sell') === '1';
+  // Which submit button was used: register only, or register and go on to sell units.
+  const andSell = useRef(false);
   const [v, setV] = useState<Values>({ registeredOn: todayIn() });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [match, setMatch] = useState<{ partyId: string; who: string; message: string } | null>(
@@ -35,7 +40,11 @@ export function RegisterMember() {
 
   const done = (memberId: string, memberNo: string) => {
     toast.success(t('gh.member.registered', { no: memberNo }));
-    router.push(`/e/group_housing/member/${memberId}`);
+    router.push(
+      andSell.current
+        ? `/group-housing/unit-sales/new?memberId=${memberId}`
+        : `/e/group_housing/member/${memberId}`,
+    );
   };
   const onError = (error: unknown) => {
     if (isApiError(error) && error.rule === 'duplicate_person') {
@@ -147,7 +156,22 @@ export function RegisterMember() {
           >
             {t('security.cancel')}
           </Button>
-          <Button type="submit" disabled={register.isPending}>
+          {canSell ? (
+            <Button
+              type="submit"
+              variant={fromSale ? 'default' : 'outline'}
+              disabled={register.isPending}
+              onClick={() => (andSell.current = true)}
+            >
+              {t('gh.member.registerAndSell')}
+            </Button>
+          ) : null}
+          <Button
+            type="submit"
+            variant={fromSale && canSell ? 'outline' : 'default'}
+            disabled={register.isPending}
+            onClick={() => (andSell.current = false)}
+          >
             {register.isPending ? t('admin.saving') : t('gh.member.register')}
           </Button>
         </div>

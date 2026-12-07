@@ -10,6 +10,14 @@ import {
 
 import { HOOK_KEYS } from './hooks.js';
 import { decisionWorkflow, entities, forms, views } from './metadata.js';
+import {
+  committeeWorkflow,
+  projectEntities,
+  projectForms,
+  projectTranslations,
+  projectViews,
+  unitSaleReceiptTemplate,
+} from './metadata-projects.js';
 
 const act = (
   action: string,
@@ -104,7 +112,16 @@ export const manifest = defineModule({
         en: 'Land unit sales to members, payments and receipts (company books).',
         bn: 'সদস্যদের কাছে জমির ইউনিট বিক্রয়, পেমেন্ট ও রসিদ (কোম্পানির হিসাব)।',
       },
-      { permissions: ['gh.unit_sale.*'] },
+      {
+        permissions: ['gh.unit_sale.*', 'menu.gh.unit_sales'],
+        documentTypes: ['gh.unit_sale', 'gh.unit_sale_receipt'],
+        entities: ['group_housing.unit_sale', 'group_housing.unit_sale_payment'],
+        forms: ['gh_unit_sale.default', 'gh_unit_sale_payment.default'],
+        views: ['gh_unit_sale.list', 'gh_unit_sale_payment.list'],
+        printTemplates: ['gh_unit_sale_receipt'],
+        menus: ['gh.unit_sales'],
+        routes: ['/group-housing/unit-sales*'],
+      },
     ),
     feature(
       'projects',
@@ -114,7 +131,14 @@ export const manifest = defineModule({
         en: 'Group projects, requirements, the roster and unassigned lands and Groups.',
         bn: 'গ্রুপ প্রকল্প, চাহিদা, সদস্য তালিকা ও প্রকল্পবিহীন জমি ও গ্রুপ।',
       },
-      { permissions: ['gh.project.*'] },
+      {
+        permissions: ['gh.project.*', 'menu.gh.projects', 'menu.gh.unassigned'],
+        entities: ['group_housing.project_requirement', 'group_housing.apartment_type'],
+        forms: ['gh_project_requirement.default'],
+        views: ['gh_project_requirement.list'],
+        menus: ['gh.projects', 'gh.unassigned'],
+        routes: ['/group-housing/projects*', '/group-housing/unassigned'],
+      },
     ),
     feature(
       'committees',
@@ -124,7 +148,14 @@ export const manifest = defineModule({
         en: 'Project committees and seats held by roster members.',
         bn: 'প্রকল্প কমিটি ও তালিকাভুক্ত সদস্যদের পদ।',
       },
-      { permissions: ['gh.committee.*'] },
+      {
+        permissions: ['gh.committee.*', 'menu.gh.committees'],
+        entities: ['group_housing.committee', 'group_housing.committee_seat'],
+        forms: ['gh_committee.default'],
+        views: ['gh_committee.list'],
+        workflows: ['committee_registration'],
+        menus: ['gh.committees'],
+      },
     ),
     feature(
       'planning',
@@ -201,11 +232,14 @@ export const manifest = defineModule({
       act('record', 'Record group decisions', 'গ্রুপের সিদ্ধান্ত লিপিবদ্ধ'),
       'approve',
     ]),
-    ...entityPermissions(
-      'gh.unit_sale',
-      { en: 'land unit sales', bn: 'জমির ইউনিট বিক্রয়' },
-      CRUD_ACTIONS,
-    ),
+    ...entityPermissions('gh.unit_sale', { en: 'land unit sales', bn: 'জমির ইউনিট বিক্রয়' }, [
+      'read',
+      'create',
+      act('collect', 'Receive land unit payments', 'জমির ইউনিটের টাকা গ্রহণ'),
+      act('cancel', 'Cancel land unit sales and receipts', 'জমির ইউনিট বিক্রয় ও রসিদ বাতিল', {
+        risk: 'high',
+      }),
+    ]),
     ...entityPermissions('gh.project', { en: 'group projects', bn: 'গ্রুপ প্রকল্প' }, CRUD_ACTIONS),
     ...entityPermissions(
       'gh.roster',
@@ -313,6 +347,10 @@ export const manifest = defineModule({
       { key: 'gh.groups', label: { en: 'Groups', bn: 'গ্রুপ' } },
       { key: 'gh.decisions', label: { en: 'Group decisions', bn: 'গ্রুপের সিদ্ধান্ত' } },
       { key: 'gh.roster', label: { en: 'Project roster', bn: 'প্রকল্পের সদস্য তালিকা' } },
+      { key: 'gh.unit_sales', label: { en: 'Land unit sales', bn: 'জমির ইউনিট বিক্রয়' } },
+      { key: 'gh.projects', label: { en: 'Group projects', bn: 'গ্রুপ প্রকল্প' } },
+      { key: 'gh.unassigned', label: { en: 'Unassigned', bn: 'প্রকল্পবিহীন' } },
+      { key: 'gh.committees', label: { en: 'Committees', bn: 'কমিটি' } },
     ]),
   ],
   // Numbered documents (03 §10, P1-09).
@@ -330,6 +368,43 @@ export const manifest = defineModule({
       prefix: 'LND',
       defaultFormat: '{PREFIX}-{####}',
       defaultReset: 'never',
+    },
+    {
+      key: 'gh.unit_sale',
+      label: { en: 'Land unit sale', bn: 'জমির ইউনিট বিক্রয়' },
+      prefix: 'LUS',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 'gh.unit_sale_receipt',
+      label: { en: 'Land unit money receipt', bn: 'জমির ইউনিটের মানি রিসিট' },
+      prefix: 'LR',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+  ],
+  // Company-book accounts of land unit sales (company template 1125, 4105, 1144, 5102).
+  accountMappings: [
+    {
+      key: 'gh.land_receivable',
+      label: { en: 'Land unit receivable', bn: 'জমির ইউনিটের প্রাপ্য' },
+      accountType: 'asset',
+    },
+    {
+      key: 'gh.land_sales',
+      label: { en: 'Land unit sales', bn: 'জমির ইউনিট বিক্রয়' },
+      accountType: 'income',
+    },
+    {
+      key: 'gh.land_inventory',
+      label: { en: 'Land held for sale', bn: 'বিক্রয়যোগ্য জমি' },
+      accountType: 'asset',
+    },
+    {
+      key: 'gh.land_cost',
+      label: { en: 'Cost of land sold', bn: 'বিক্রীত জমির খরচ' },
+      accountType: 'expense',
     },
   ],
   components: [
@@ -361,12 +436,22 @@ export const manifest = defineModule({
       },
       entity: 'group_housing.group_decision',
     },
+    {
+      key: HOOK_KEYS.committeeRegister,
+      label: {
+        en: 'Register the committee: needs seats; stamps the date',
+        bn: 'কমিটি নিবন্ধন: পদ পূরণ আবশ্যক; তারিখ লিপিবদ্ধ',
+      },
+      entity: 'group_housing.committee',
+    },
   ],
   metadata: {
-    entities,
-    forms,
-    views,
-    workflows: [decisionWorkflow],
+    entities: [...entities, ...projectEntities],
+    forms: [...forms, ...projectForms],
+    views: [...views, ...projectViews],
+    workflows: [decisionWorkflow, committeeWorkflow],
+    printTemplates: [unitSaleReceiptTemplate],
+    translations: projectTranslations,
     menus: [
       {
         key: 'gh',
@@ -401,6 +486,30 @@ export const manifest = defineModule({
             label: { en: 'Project roster', bn: 'প্রকল্পের সদস্য তালিকা' },
             icon: 'contract',
             path: '/e/group_housing/roster',
+          },
+          {
+            key: 'gh.unit_sales',
+            label: { en: 'Land unit sales', bn: 'জমির ইউনিট বিক্রয়' },
+            icon: 'money-receipt',
+            path: '/group-housing/unit-sales',
+          },
+          {
+            key: 'gh.projects',
+            label: { en: 'Group projects', bn: 'গ্রুপ প্রকল্প' },
+            icon: 'project',
+            path: '/group-housing/projects',
+          },
+          {
+            key: 'gh.unassigned',
+            label: { en: 'Unassigned', bn: 'প্রকল্পবিহীন' },
+            icon: 'alert',
+            path: '/group-housing/unassigned',
+          },
+          {
+            key: 'gh.committees',
+            label: { en: 'Committees', bn: 'কমিটি' },
+            icon: 'agent',
+            path: '/e/group_housing/committee',
           },
         ],
         order: 320,

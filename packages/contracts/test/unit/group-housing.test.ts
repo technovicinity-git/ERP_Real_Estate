@@ -1,6 +1,6 @@
-// P5b-01 … P5b-03 contract shapes: land unit generation (the company keeps at least one unit),
+// P5b-01 … P5b-06 contract shapes: land unit generation (the company keeps at least one unit),
 // member registration (an existing person or a new one with name and phone), Group builder
-// requests, and inter-book transfers.
+// requests, inter-book transfers, land unit sales and payments, group projects.
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -8,7 +8,10 @@ import {
   CreateInterBookTransferRequestSchema,
 } from '../../src/accounting.js';
 import {
+  CreateGroupProjectRequestSchema,
+  CreateUnitSaleRequestSchema,
   GenerateLandUnitsRequestSchema,
+  ReceiveUnitSalePaymentRequestSchema,
   RegisterMemberRequestSchema,
   RemoveGroupMemberRequestSchema,
   ReserveLandUnitsRequestSchema,
@@ -91,5 +94,53 @@ describe('inter-book transfers', () => {
         .success,
     ).toBe(true);
     expect(CancelInterBookTransferRequestSchema.safeParse({ version: 1 }).success).toBe(false);
+  });
+});
+
+describe('land unit sales (P5b-04)', () => {
+  it('a sale needs units and takes the land’s price by default', () => {
+    const ok = CreateUnitSaleRequestSchema.safeParse({
+      landId: ID,
+      unitIds: [ID],
+      memberId: ID,
+      saleDate: '2026-12-07',
+    });
+    expect(ok.success).toBe(true);
+    expect(
+      CreateUnitSaleRequestSchema.safeParse({
+        landId: ID,
+        unitIds: [],
+        memberId: ID,
+        saleDate: '2026-12-07',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('a cheque or pay order payment needs its number', () => {
+    const base = { date: '2026-12-07', amount: '1000', accountId: ID, version: 1 };
+    expect(ReceiveUnitSalePaymentRequestSchema.safeParse({ ...base, mode: 'cash' }).success).toBe(
+      true,
+    );
+    const r = ReceiveUnitSalePaymentRequestSchema.safeParse({ ...base, mode: 'cheque' });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.path).toEqual(['chequeNo']);
+    expect(
+      ReceiveUnitSalePaymentRequestSchema.safeParse({
+        ...base,
+        mode: 'pay_order',
+        chequeNo: 'PO-123',
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe('group projects (P5b-05)', () => {
+  it('a project code is short letters and digits; lands default to none', () => {
+    expect(
+      CreateGroupProjectRequestSchema.parse({ code: 'HSG', name: 'Hill Side' }).landIds,
+    ).toEqual([]);
+    expect(
+      CreateGroupProjectRequestSchema.safeParse({ code: 'has space', name: 'Hill Side' }).success,
+    ).toBe(false);
   });
 });

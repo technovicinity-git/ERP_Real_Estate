@@ -1,8 +1,10 @@
 // Group housing (P5b-02, P5b-03): a deal land’s units are generated (the last ones are the
 // landowner's and can't be picked), reserved and released from the land's units grid; a person
 // already on file is offered instead of a duplicate when registering a member; the Group builder
-// adds a unit holder of the land and removes one with a reason (kept in the history). The API is
-// mocked with the module's real unit plan and metadata (e2e/mock-group-housing.ts).
+// adds a unit holder of the land and removes one with a reason (kept in the history); land units
+// are sold in one step and paid (never more than is due); a group project is created with its
+// joint account and a stayed Group joins it, emptying the unassigned list. The API is mocked with
+// the module's real unit plan, pricing and metadata (e2e/mock-group-housing.ts).
 import type { Page } from '@playwright/test';
 
 import { ALL_MENU_PERMISSIONS, meFixture } from '../test/fixtures/me';
@@ -38,6 +40,19 @@ const PERMISSIONS = [
   'gh.member.create',
   'gh.group.read',
   'gh.group.update',
+];
+const SALES_PROJECTS = [
+  ...PERMISSIONS,
+  'menu.gh.unit_sales',
+  'menu.gh.projects',
+  'menu.gh.unassigned',
+  'gh.unit_sale.read',
+  'gh.unit_sale.create',
+  'gh.unit_sale.collect',
+  'gh.unit_sale.cancel',
+  'gh.project.read',
+  'gh.project.create',
+  'gh.project.update',
 ];
 
 test.describe('group housing', () => {
@@ -162,5 +177,122 @@ test.describe('group housing', () => {
       action: 'remove',
       body: { reason: 'Sold the unit to his brother' },
     });
+  });
+});
+
+test.describe('group housing sales and projects', () => {
+  test.beforeEach(({ api }) => {
+    api.me = meFixture({ permissions: SALES_PROJECTS });
+    api.groupHousing = new MockGroupHousing().withSoldUnits();
+  });
+
+  test('land units are sold in one step and a payment is received (never more than is due)', async ({
+    page,
+    api,
+  }) => {
+    allowConsoleError(page, /status of 400/);
+    await page.goto('/group-housing/unit-sales/new');
+    await ready(page);
+    // Nothing chosen: every problem is shown before the round trip.
+    await page.getByRole('button', { name: 'Confirm sale' }).click();
+    await expect(page.getByText('Pick at least one unit.')).toBeVisible();
+    expect(api.groupHousing.calls).toEqual([]);
+
+    await page.getByLabel('Land', { exact: true }).selectOption(LAND_ID);
+    await page.getByRole('button', { name: 'LND-0007/U-04' }).click();
+    await page.getByRole('button', { name: 'LND-0007/U-05' }).click();
+    await expect(page.getByText('2 selected')).toBeVisible();
+    await page.getByRole('combobox', { name: 'Member' }).click();
+    await page.getByRole('option', { name: /M-0003/ }).click();
+    // The land's price per unit × 2 units.
+    await expect(page.getByText('70,00,000.00').first()).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'unit-sale-new');
+    await page.getByRole('button', { name: 'Confirm sale' }).click();
+
+    await expect(page).toHaveURL(/\/group-housing\/unit-sales\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('heading', { name: 'Land unit sale LUS-00001' })).toBeVisible();
+    expect(api.groupHousing.calls.at(-1)).toMatchObject({
+      action: 'sell',
+      body: { landId: LAND_ID, unitPrice: '3500000.00' },
+    });
+
+    await page.getByRole('button', { name: 'Receive payment' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Receive from Shirin Sultana' });
+    await dialog.getByLabel('Amount').fill('8000000');
+    await dialog.getByRole('button', { name: 'Receive payment' }).click();
+    await expect(dialog.getByText('Not more than is due (7000000.00).')).toBeVisible();
+    await dialog.getByLabel('Amount').fill('1500000');
+    await dialog.getByRole('button', { name: 'Receive payment' }).click();
+    await expect(page.getByText('Payment received: receipt LR-00001.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Print receipt LR-00001' })).toBeVisible();
+    // A sale with payments can't be cancelled (the button is gone).
+    await expect(page.getByRole('button', { name: 'Cancel sale' })).toHaveCount(0);
+    await noToasts(page);
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'unit-sale');
+    expect(api.groupHousing.calls.at(-1)).toMatchObject({
+      action: 'receive',
+      body: { amount: '1500000', mode: 'cash', version: 1 },
+    });
+  });
+
+  test('a group project opens its joint account; a stayed Group joins and nothing is left unassigned', async ({
+    page,
+    api,
+  }) => {
+    await page.goto('/group-housing/unassigned');
+    await ready(page);
+    await expect(page.getByText('Lands without a project (1)')).toBeVisible();
+    await expect(page.getByText('Stayed Groups without a project (1)')).toBeVisible();
+    await expectNoA11yViolations(page);
+
+    await page.goto('/group-housing/projects');
+    await ready(page);
+    await expect(page.getByText('No group projects yet')).toBeVisible();
+    await page.getByRole('link', { name: 'New group project' }).first().click();
+    await expect(page).toHaveURL(/\/group-housing\/projects\/new$/);
+    await page.getByLabel('Project code').fill('LVG');
+    await page.getByLabel('Project name', { exact: true }).fill('Lake View Group Project');
+    await page.getByLabel(/LND-0007 · Lake View plot 7/).check();
+    await expectNoA11yViolations(page);
+    await page.getByRole('button', { name: 'Create project' }).click();
+
+    await expect(page).toHaveURL(/\/group-housing\/projects\/[0-9a-f-]{36}$/);
+    await expect(page.getByText('Joint account LVG-JA')).toBeVisible();
+    await page
+      .getByLabel('Add a stayed Group')
+      .selectOption({ label: 'GRP-0004 · River Bank Group (LND-0009)' });
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByText('Group joined: 3 members added to the roster.')).toBeVisible();
+    await expect(page.getByText('3 members joined')).toBeVisible();
+    await noToasts(page);
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'group-project');
+    expect(api.groupHousing.calls.map((c) => c.action)).toEqual(['project', 'joinGroup']);
+
+    await page.goto('/group-housing/unassigned');
+    await expect(page.getByText('Every land is in a project or closed.')).toBeVisible();
+    await expect(page.getByText('Every stayed Group is in a project.')).toBeVisible();
+  });
+});
+
+test.describe('group housing in Bangla', () => {
+  test.use({ locale: 'bn-BD' });
+
+  test('the unassigned list and a new project read in Bangla', async ({ page, api }) => {
+    api.me = meFixture({ permissions: SALES_PROJECTS });
+    await page.goto('/group-housing/unassigned');
+    await ready(page);
+    await expect(
+      page.getByText('প্রকল্পবিহীন জমি (১)').or(page.getByText('প্রকল্পবিহীন জমি (1)')),
+    ).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'unassigned-bn');
+    await page.goto('/group-housing/projects/new');
+    await ready(page);
+    await expect(page.getByRole('heading', { name: 'নতুন গ্রুপ প্রকল্প' })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'group-project-new-bn');
   });
 });

@@ -64,6 +64,9 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     A('1122', 'Installments receivable', 'প্রাপ্য কিস্তি', 'asset', '1120', { control: 'receivable' }),
     A('1123', 'Cheques in hand (PDC)', 'হাতে থাকা চেক (পিডিসি)', 'asset', '1120'),
     A('1124', 'Rent receivable', 'প্রাপ্য ভাড়া', 'asset', '1120', { control: 'receivable' }),
+    A('1125', 'Land unit receivable', 'জমির ইউনিটের প্রাপ্য', 'asset', '1120', {
+      control: 'receivable',
+    }),
     G('1130', 'Advances and deposits', 'অগ্রিম ও জামানত', 'asset', '1100'),
     A('1131', 'Advance to suppliers', 'সরবরাহকারীকে অগ্রিম', 'asset', '1130', {
       control: 'advance',
@@ -169,6 +172,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
       costCenter: true,
     }),
     A('4104', 'Car parking sales', 'কার পার্কিং বিক্রয়', 'income', '4100', { costCenter: true }),
+    A('4105', 'Land unit sales', 'জমির ইউনিট বিক্রয়', 'income', '4100', { costCenter: true }),
     G('4200', 'Other income', 'অন্যান্য আয়', 'income', '4000'),
     A('4201', 'Rental income', 'ভাড়া আয়', 'income', '4200'),
     A('4202', 'Late payment fees', 'বিলম্ব ফি', 'income', '4200'),
@@ -248,6 +252,10 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     're.rent_income': '4201',
     're.service_charge_income': '4208',
     're.security_deposit_held': '2107',
+    'gh.land_receivable': '1125',
+    'gh.land_sales': '4105',
+    'gh.land_inventory': '1144',
+    'gh.land_cost': '5102',
     'hr.salary_expense': '5201',
     'hr.salary_payable': '2131',
   },

@@ -20,6 +20,8 @@ import {
   ghLands,
   ghLandUnits,
   ghMembers,
+  ghProjectGroups,
+  ghProjectLands,
   ghRoster,
   parties,
   reProjects,
@@ -58,6 +60,11 @@ export interface PartyPort {
     repo: RepoContext,
     input: { phone?: string | null; nid?: string | null },
   ): Promise<PartyMatch[]>;
+  /** The company's cost centre with this code, created when missing (lands get one, §11). */
+  ensureCostCenter(
+    repo: RepoContext,
+    input: { code: string; name: string; nameBn?: string | null; ccType?: 'other' | 'project' },
+  ): Promise<string>;
 }
 
 export interface NumberIssuer {
@@ -886,74 +893,21 @@ export class GroupHousingService {
     const repo = ctx.repo;
     const d = await this.decision(repo, ctx.recordId);
     const g = await this.group(repo, d.groupId, true);
-    const active = await repo.tx
-      .select()
-      .from(ghGroupMembers)
-      .where(
-        and(
-          eq(ghGroupMembers.groupId, g.id),
-          isNull(ghGroupMembers.leftOn),
-          isNull(ghGroupMembers.deletedAt),
-        ),
-      );
     let copied = 0;
     let projectId: string | null = null;
     if (d.decision === 'stay') {
       const land = await this.land(repo, g.landId);
       projectId = d.projectId ?? g.projectId ?? land.projectId;
-      if (!projectId)
-        throw rule(
-          'no_project',
-          'Move the land into a group project first: the roster belongs to a project',
-          'project_id',
-        );
-      const [project] = await repo.tx
-        .select({ id: reProjects.id, deliveryModel: reProjects.deliveryModel })
-        .from(reProjects)
-        .where(and(eq(reProjects.id, projectId), isNull(reProjects.deletedAt)));
-      if (!project) throw notFound('Project');
-      if (project.deliveryModel !== 'group')
-        throw rule('not_group_project', 'The project isn’t a group project', 'project_id');
-      const onRoster = new Set(
-        (
-          await repo.tx
-            .select({ memberId: ghRoster.memberId })
-            .from(ghRoster)
-            .where(and(eq(ghRoster.projectId, projectId), isNull(ghRoster.deletedAt)))
-        ).map((r) => r.memberId),
-      );
-      const fresh = active.filter((a) => !onRoster.has(a.memberId));
-      if (fresh.length) {
-        const stamp = this.stamp(repo);
-        await repo.tx.insert(ghRoster).values(
-          fresh.map((a) => ({
-            id: newId(),
-            ...stamp,
-            projectId: projectId!,
-            memberId: a.memberId,
-            sourceGroupId: g.id,
-            unitsCount: a.unitsCount,
-            joinedOn: d.decidedOn,
-          })),
-        );
+      if (projectId) {
+        // Into the project now: its members join the roster.
+        copied = await this.joinProject(repo, g.id, projectId, d.decidedOn);
+      } else {
+        // Stayed, no project yet: listed as unassigned until a project takes the Group in.
         await repo.tx
-          .update(ghMembers)
-          .set({ status: 'active', updatedAt: this.now(), updatedBy: repo.userId })
-          .where(
-            and(
-              inArray(
-                ghMembers.id,
-                fresh.map((a) => a.memberId),
-              ),
-              eq(ghMembers.status, 'registered'),
-            ),
-          );
+          .update(ghGroups)
+          .set({ status: 'stayed', version: g.version + 1, updatedAt: this.now() })
+          .where(eq(ghGroups.id, g.id));
       }
-      copied = fresh.length;
-      await repo.tx
-        .update(ghGroups)
-        .set({ status: 'stayed', projectId, version: g.version + 1, updatedAt: this.now() })
-        .where(eq(ghGroups.id, g.id));
     } else {
       await repo.tx
         .update(ghGroupMembers)
@@ -984,5 +938,186 @@ export class GroupHousingService {
       projectId,
       membersCopied: copied,
     });
+  }
+
+  // ---------------------------------------------------------------- projects (P5b-05)
+
+  /** A group project of this company (404 otherwise, 422 when it is a developer project). */
+  async groupProject(repo: RepoContext, projectId: string) {
+    const [project] = await repo.tx
+      .select()
+      .from(reProjects)
+      .where(
+        and(
+          eq(reProjects.id, projectId),
+          eq(reProjects.companyId, companyOf(repo)),
+          isNull(reProjects.deletedAt),
+        ),
+      );
+    if (!project) throw notFound('Project');
+    if (project.deliveryModel !== 'group')
+      throw rule('not_group_project', 'The project isn’t a group project', 'project_id');
+    return project;
+  }
+
+  /**
+   * A land moves into a group project: its unit sales stop (status `in_project`), open
+   * reservations must be released first, and its Groups wait for their stay-or-exit decision.
+   */
+  async linkLand(repo: RepoContext, projectId: string, landId: string, on: string) {
+    await this.groupProject(repo, projectId);
+    const land = await this.land(repo, landId, true);
+    if (land.projectId === projectId) return land;
+    if (land.projectId)
+      throw rule('land_in_other_project', `${land.name} is already in another project`, 'landId');
+    if (land.status === 'closed') throw rule('land_closed', `${land.name} is closed`, 'landId');
+    const [reserved] = await repo.tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(ghLandUnits)
+      .where(
+        and(
+          eq(ghLandUnits.landId, landId),
+          eq(ghLandUnits.status, 'reserved'),
+          sql`${ghLandUnits.reservedUntil} > now()`,
+          isNull(ghLandUnits.deletedAt),
+        ),
+      );
+    if ((reserved?.n ?? 0) > 0)
+      throw rule(
+        'units_reserved',
+        `${land.name} has reserved units: sell or release them first`,
+        'landId',
+      );
+    await repo.tx
+      .update(ghLands)
+      .set({
+        projectId,
+        status: 'in_project',
+        version: land.version + 1,
+        updatedAt: this.now(),
+        updatedBy: repo.userId,
+      })
+      .where(eq(ghLands.id, landId));
+    await repo.tx.insert(ghProjectLands).values({
+      id: newId(),
+      ...this.stamp(repo),
+      projectId,
+      landId,
+      addedOn: on,
+    });
+    // The land's open Groups now have a project to decide about.
+    await repo.tx
+      .update(ghGroups)
+      .set({ projectId, updatedAt: this.now(), updatedBy: repo.userId })
+      .where(
+        and(
+          eq(ghGroups.landId, landId),
+          inArray(ghGroups.status, ['forming', 'assigned', 'decision_pending', 'stayed']),
+          isNull(ghGroups.deletedAt),
+        ),
+      );
+    await this.audit(repo, 'update', LAND_ENTITY, landId, { projectId, status: 'in_project' });
+    return land;
+  }
+
+  /**
+   * A Group joins a group project (after its stay decision): its land moves in too, its active
+   * members are copied into the roster (once per member and project) and become active members;
+   * the Group is `in_project`. Returns how many members were added to the roster.
+   */
+  async joinProject(repo: RepoContext, groupId: string, projectId: string, on: string) {
+    const g = await this.group(repo, groupId, true);
+    if (g.status === 'in_project' && g.projectId === projectId) return 0;
+    if (g.status === 'exited') throw rule('group_closed', `${g.name} has exited`, 'groupId');
+    await this.linkLand(repo, projectId, g.landId, on);
+    const active = await repo.tx
+      .select({
+        memberId: ghGroupMembers.memberId,
+        unitsCount: ghGroupMembers.unitsCount,
+        memberNo: ghMembers.memberNo,
+        name: parties.name,
+      })
+      .from(ghGroupMembers)
+      .innerJoin(ghMembers, eq(ghMembers.id, ghGroupMembers.memberId))
+      .innerJoin(parties, eq(parties.id, ghMembers.partyId))
+      .where(
+        and(
+          eq(ghGroupMembers.groupId, g.id),
+          isNull(ghGroupMembers.leftOn),
+          isNull(ghGroupMembers.deletedAt),
+        ),
+      );
+    const onRoster = new Set(
+      (
+        await repo.tx
+          .select({ memberId: ghRoster.memberId })
+          .from(ghRoster)
+          .where(and(eq(ghRoster.projectId, projectId), isNull(ghRoster.deletedAt)))
+      ).map((r) => r.memberId),
+    );
+    const fresh = active.filter((a) => !onRoster.has(a.memberId));
+    if (fresh.length) {
+      const stamp = this.stamp(repo);
+      await repo.tx.insert(ghRoster).values(
+        fresh.map((a) => ({
+          id: newId(),
+          ...stamp,
+          projectId,
+          memberId: a.memberId,
+          sourceGroupId: g.id,
+          unitsCount: a.unitsCount,
+          joinedOn: on,
+          displayName: `${a.memberNo} · ${a.name}`,
+        })),
+      );
+      await repo.tx
+        .update(ghMembers)
+        .set({ status: 'active', updatedAt: this.now(), updatedBy: repo.userId })
+        .where(
+          and(
+            inArray(
+              ghMembers.id,
+              fresh.map((a) => a.memberId),
+            ),
+            eq(ghMembers.status, 'registered'),
+          ),
+        );
+    }
+    await repo.tx
+      .update(ghGroups)
+      .set({ status: 'in_project', projectId, version: g.version + 1, updatedAt: this.now() })
+      .where(eq(ghGroups.id, g.id));
+    await repo.tx.insert(ghProjectGroups).values({
+      id: newId(),
+      ...this.stamp(repo),
+      projectId,
+      groupId: g.id,
+      addedOn: on,
+      membersAdded: fresh.length,
+    });
+    await this.audit(repo, 'update', GROUP_ENTITY, g.id, {
+      projectId,
+      status: 'in_project',
+      rosterAdded: fresh.length,
+    });
+    return fresh.length;
+  }
+
+  /** Units of a cancelled sale go back on sale (P5b-04). */
+  async unsell(repo: RepoContext, saleId: string) {
+    const rows = await repo.tx
+      .update(ghLandUnits)
+      .set({
+        status: 'available',
+        memberId: null,
+        saleId: null,
+        updatedAt: this.now(),
+        updatedBy: repo.userId,
+        version: sql`${ghLandUnits.version} + 1`,
+      })
+      .where(and(eq(ghLandUnits.saleId, saleId), eq(ghLandUnits.status, 'sold')))
+      .returning({ landId: ghLandUnits.landId });
+    for (const landId of new Set(rows.map((r) => r.landId))) await this.refreshLand(repo, landId);
+    return rows.length;
   }
 }

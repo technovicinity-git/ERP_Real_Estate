@@ -1,6 +1,7 @@
 // Register a member (P5b-03).
 import { getTranslator } from '@nexus/i18n';
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 
 import { RequirePermission } from '../../../../../features/admin/common';
 import { RegisterMember } from '../../../../../features/group-housing/RegisterMember';
@@ -14,7 +15,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function Page() {
   return (
     <RequirePermission permission="gh.member.create">
-      <RegisterMember />
+      <Suspense>
+        <RegisterMember />
+      </Suspense>
     </RequirePermission>
   );
 }

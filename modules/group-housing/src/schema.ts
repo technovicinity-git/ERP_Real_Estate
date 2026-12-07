@@ -26,6 +26,11 @@ export const ghLands = pgTable('gh_lands', {
   status: text('status').notNull().default('acquiring'),
   projectId: uuid('project_id'),
   ownerShareUnits: integer('owner_share_units'),
+  purchaseCost: money('purchase_cost'),
+  registrationCost: money('registration_cost'),
+  otherCosts: money('other_costs'),
+  costCenterId: uuid('cost_center_id'),
+  costAllocated: money('cost_allocated').notNull().default('0'),
 });
 
 export const ghLandOwners = pgTable('gh_land_owners', {
@@ -108,6 +113,112 @@ export const ghRoster = pgTable('gh_roster', {
   entitlement: text('entitlement'),
   joinedOn: date('joined_on').notNull(),
   status: text('status').notNull().default('active'),
+  displayName: text('display_name'),
+});
+
+// ---------------------------------------------------------------- unit sales (P5b-04)
+
+export const ghUnitSales = pgTable('gh_unit_sales', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no').notNull(),
+  saleDate: date('sale_date').notNull(),
+  landId: uuid('land_id').notNull(),
+  memberId: uuid('member_id').notNull(),
+  partyId: uuid('party_id').notNull(),
+  groupId: uuid('group_id'),
+  unitsCount: integer('units_count').notNull(),
+  unitPrice: money('unit_price').notNull(),
+  price: money('price').notNull(),
+  landCost: money('land_cost').notNull().default('0'),
+  collected: money('collected').notNull().default('0'),
+  status: text('status').notNull().default('confirmed'),
+  voucherId: uuid('voucher_id'),
+  cancelledOn: date('cancelled_on'),
+  cancelReason: text('cancel_reason'),
+  notes: text('notes'),
+});
+
+export const ghUnitSaleUnits = pgTable('gh_unit_sale_units', {
+  ...standardColumns({ companyScoped: true }),
+  saleId: uuid('sale_id').notNull(),
+  landUnitId: uuid('land_unit_id').notNull(),
+  code: text('code').notNull(),
+});
+
+export const ghUnitSalePayments = pgTable('gh_unit_sale_payments', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no').notNull(),
+  saleId: uuid('sale_id').notNull(),
+  memberId: uuid('member_id').notNull(),
+  partyId: uuid('party_id').notNull(),
+  landId: uuid('land_id').notNull(),
+  paymentDate: date('payment_date').notNull(),
+  amount: money('amount').notNull(),
+  mode: text('mode').notNull(),
+  accountId: uuid('account_id').notNull(),
+  chequeNo: text('cheque_no'),
+  chequeDate: date('cheque_date'),
+  bankName: text('bank_name'),
+  referenceNo: text('reference_no'),
+  remarks: text('remarks'),
+  voucherId: uuid('voucher_id'),
+  status: text('status').notNull().default('received'),
+  cancelledOn: date('cancelled_on'),
+  cancelReason: text('cancel_reason'),
+});
+
+// ---------------------------------------------------------------- group projects (P5b-05)
+
+export const ghProjectLands = pgTable('gh_project_lands', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  landId: uuid('land_id').notNull(),
+  addedOn: date('added_on').notNull(),
+});
+
+export const ghProjectGroups = pgTable('gh_project_groups', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  groupId: uuid('group_id').notNull(),
+  addedOn: date('added_on').notNull(),
+  membersAdded: integer('members_added').notNull().default(0),
+});
+
+export const ghProjectRequirements = pgTable('gh_project_requirements', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  amenities: text('amenities'),
+  parkingCount: integer('parking_count'),
+  budgetExpectation: money('budget_expectation'),
+  notes: text('notes'),
+});
+
+export const ghApartmentTypes = pgTable('gh_apartment_types', {
+  ...standardColumns({ companyScoped: true }),
+  requirementId: uuid('requirement_id').notNull(),
+  type: text('type').notNull(),
+  sizeSft: qty('size_sft').notNull(),
+  apartments: integer('apartments').notNull(),
+});
+
+// ---------------------------------------------------------------- committees (P5b-06)
+
+export const ghCommittees = pgTable('gh_committees', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  name: text('name').notNull(),
+  formedOn: date('formed_on').notNull(),
+  status: text('status').notNull().default('proposed'),
+  registeredOn: date('registered_on'),
+});
+
+export const ghCommitteeSeats = pgTable('gh_committee_seats', {
+  ...standardColumns({ companyScoped: true }),
+  committeeId: uuid('committee_id').notNull(),
+  rosterId: uuid('roster_id').notNull(),
+  seat: text('seat').notNull(),
+  fromDate: date('from_date').notNull(),
+  toDate: date('to_date'),
 });
 
 /** Columns of core_admin's parties used here (names, contact on member screens). */
@@ -130,5 +241,8 @@ export const reProjects = pgTable('re_projects', {
   deletedAt: tz('deleted_at'),
   code: text('code').notNull(),
   name: text('name').notNull(),
+  nameBn: text('name_bn'),
+  status: text('status').notNull(),
   deliveryModel: text('delivery_model').notNull(),
+  costCenterId: uuid('cost_center_id'),
 });

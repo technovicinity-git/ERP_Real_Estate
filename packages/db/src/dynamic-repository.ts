@@ -174,6 +174,13 @@ export function dynamicRepository(config: DynamicTableConfig): DynamicRepository
           details: [{ path: config.entity, code: 'reference', message: 'Reference' }],
         });
       }
+      if (code === '23514') {
+        // A table check or a module trigger's rule (the module hook normally says it first).
+        throw new AppError('BUSINESS_RULE', 'A value breaks a rule of this record', {
+          rule: 'check_violation',
+          details: [{ path: config.entity, code: 'check', message: 'Not allowed' }],
+        });
+      }
       if (code === '22P02' || code === '22003' || code === '22007' || code === '22008') {
         throw new AppError('VALIDATION_FAILED', 'A value has the wrong format', {
           details: [{ path: config.entity, code: 'invalid', message: 'Invalid value' }],

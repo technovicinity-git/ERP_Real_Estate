@@ -30,6 +30,9 @@ export const reProjects = pgTable('re_projects', {
   costCenterId: uuid('cost_center_id'),
   totalUnits: integer('total_units').notNull().default(0),
   status: text('status').notNull().default('planning'),
+  district: text('district'),
+  address: text('address'),
+  description: text('description'),
 });
 
 export const reBuildings = pgTable('re_buildings', {

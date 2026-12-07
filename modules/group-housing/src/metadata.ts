@@ -310,8 +310,8 @@ export const roster = {
   labelPlural: t('Project roster', 'প্রকল্পের সদস্য তালিকা'),
   scope: 'company',
   kind: 'master',
-  titleField: 'member_id',
-  searchFields: [],
+  titleField: 'display_name',
+  searchFields: ['display_name'],
   permissionsKey: 'gh.roster',
   scopeFields: { project: 'project_id' },
   fields: [
@@ -323,6 +323,7 @@ export const roster = {
       readOnly: true,
       ...lookup('group_housing.member'),
     }),
+    f('display_name', 'text', t('Member', 'সদস্য'), { readOnly: true }),
     f('source_group_id', 'lookup', t('From Group', 'যে গ্রুপ থেকে'), {
       readOnly: true,
       ...lookup('group_housing.group'),

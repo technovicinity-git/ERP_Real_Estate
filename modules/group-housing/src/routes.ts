@@ -8,21 +8,49 @@
 //   GET  /group-housing/groups/:id/preview              Group builder (gh.group.read)
 //   POST /group-housing/groups/:id/members              add (gh.group.update)
 //   POST /group-housing/groups/:id/members/:memberId/remove   (gh.group.update)
+// Land unit sales (P5b-04, company books):
+//   GET  /group-housing/unit-sales/options               lands on sale, cash/bank (gh.unit_sale.create)
+//   POST /group-housing/unit-sales                       one-step sale (gh.unit_sale.create)
+//   GET  /group-housing/unit-sales/:id                   sale page (gh.unit_sale.read)
+//   POST /group-housing/unit-sales/:id/payments          receipt (gh.unit_sale.collect)
+//   POST /group-housing/unit-sales/:id/payments/:paymentId/cancel   (gh.unit_sale.cancel)
+//   POST /group-housing/unit-sales/:id/cancel            (gh.unit_sale.cancel)
+// Group projects (P5b-05):
+//   GET  /group-housing/projects                         (gh.project.read)
+//   POST /group-housing/projects                         project + joint account (gh.project.create)
+//   GET  /group-housing/projects/:id                     (gh.project.read)
+//   POST /group-housing/projects/:id/lands               (gh.project.update)
+//   POST /group-housing/projects/:id/groups              stayed Group joins (gh.project.update)
+//   GET  /group-housing/unassigned                       (gh.project.read)
 import {
   AddGroupMemberRequestSchema,
+  AddProjectGroupRequestSchema,
+  AddProjectLandRequestSchema,
+  CancelUnitSalePaymentRequestSchema,
+  CancelUnitSaleRequestSchema,
+  CreateGroupProjectRequestSchema,
+  CreateUnitSaleRequestSchema,
   GenerateLandUnitsRequestSchema,
   GroupPreviewSchema,
+  GroupProjectDetailSchema,
+  GroupProjectListResponseSchema,
   LandUnitsResponseSchema,
   MemberResponseSchema,
+  ReceiveUnitSalePaymentRequestSchema,
   RegisterMemberRequestSchema,
   ReleaseLandUnitsRequestSchema,
   RemoveGroupMemberRequestSchema,
   ReserveLandUnitsRequestSchema,
+  UnassignedResponseSchema,
+  UnitSaleOptionsSchema,
+  UnitSaleResponseSchema,
 } from '@nexus/contracts';
 import type { RepoContext } from '@nexus/db';
 import { type Request, type RequestHandler, type Response, Router } from 'express';
 import { z } from 'zod';
 
+import type { GroupProjectService } from './project-service.js';
+import type { UnitSaleService } from './sale-service.js';
 import type { GroupHousingService } from './service.js';
 
 /** erp-api's plumbing (structural; the same shape the other modules use). */
@@ -46,9 +74,23 @@ export interface RouteKit {
 
 const Id = z.object({ id: z.uuid() });
 const GroupMember = z.object({ id: z.uuid(), memberId: z.uuid() });
+const SalePayment = z.object({ id: z.uuid(), paymentId: z.uuid() });
 
-export function groupHousingRoutes(service: GroupHousingService, kit: RouteKit): Router {
+export interface GroupHousingRouteServices {
+  sales: UnitSaleService;
+  projects: GroupProjectService;
+}
+
+export function groupHousingRoutes(
+  service: GroupHousingService,
+  kit: RouteKit,
+  more?: GroupHousingRouteServices,
+): Router {
   const r = Router();
+  if (more) {
+    saleRoutes(r, more.sales, kit);
+    projectRoutes(r, more.projects, kit);
+  }
 
   r.get(
     '/group-housing/lands/:id/units',
@@ -146,4 +188,141 @@ export function groupHousingRoutes(service: GroupHousingService, kit: RouteKit):
   );
 
   return r;
+}
+
+function saleRoutes(r: Router, sales: UnitSaleService, kit: RouteKit) {
+  r.get(
+    '/group-housing/unit-sales/options',
+    kit.requirePermission('gh.unit_sale.create'),
+    async (req, res) => {
+      const out = await kit.transaction(req, 'gh.unit_sale.create', (repo) => sales.options(repo));
+      res.json(UnitSaleOptionsSchema.parse(out));
+    },
+  );
+
+  r.post(
+    '/group-housing/unit-sales',
+    kit.requirePermission('gh.unit_sale.create'),
+    kit.validated({ body: CreateUnitSaleRequestSchema }, async ({ body }, req, res) => {
+      const sale = await kit.transaction(req, 'gh.unit_sale.create', (repo) =>
+        sales.create(repo, body),
+      );
+      res.status(201).json(UnitSaleResponseSchema.parse({ sale }));
+    }),
+  );
+
+  r.get(
+    '/group-housing/unit-sales/:id',
+    kit.requirePermission('gh.unit_sale.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const sale = await kit.transaction(req, 'gh.unit_sale.read', (repo) =>
+        sales.detail(repo, params.id),
+      );
+      res.json(UnitSaleResponseSchema.parse({ sale }));
+    }),
+  );
+
+  r.post(
+    '/group-housing/unit-sales/:id/payments',
+    kit.requirePermission('gh.unit_sale.collect'),
+    kit.validated(
+      { params: Id, body: ReceiveUnitSalePaymentRequestSchema },
+      async ({ params, body }, req, res) => {
+        const sale = await kit.transaction(req, 'gh.unit_sale.collect', (repo) =>
+          sales.receive(repo, params.id, body),
+        );
+        res.status(201).json(UnitSaleResponseSchema.parse({ sale }));
+      },
+    ),
+  );
+
+  r.post(
+    '/group-housing/unit-sales/:id/payments/:paymentId/cancel',
+    kit.requirePermission('gh.unit_sale.cancel'),
+    kit.validated(
+      { params: SalePayment, body: CancelUnitSalePaymentRequestSchema },
+      async ({ params, body }, req, res) => {
+        const sale = await kit.transaction(req, 'gh.unit_sale.cancel', (repo) =>
+          sales.cancelPayment(repo, params.id, params.paymentId, body),
+        );
+        res.json(UnitSaleResponseSchema.parse({ sale }));
+      },
+    ),
+  );
+
+  r.post(
+    '/group-housing/unit-sales/:id/cancel',
+    kit.requirePermission('gh.unit_sale.cancel'),
+    kit.validated(
+      { params: Id, body: CancelUnitSaleRequestSchema },
+      async ({ params, body }, req, res) => {
+        const sale = await kit.transaction(req, 'gh.unit_sale.cancel', (repo) =>
+          sales.cancel(repo, params.id, body),
+        );
+        res.json(UnitSaleResponseSchema.parse({ sale }));
+      },
+    ),
+  );
+}
+
+function projectRoutes(r: Router, projects: GroupProjectService, kit: RouteKit) {
+  r.get('/group-housing/projects', kit.requirePermission('gh.project.read'), async (req, res) => {
+    const out = await kit.transaction(req, 'gh.project.read', (repo) => projects.list(repo));
+    res.json(GroupProjectListResponseSchema.parse(out));
+  });
+
+  r.post(
+    '/group-housing/projects',
+    kit.requirePermission('gh.project.create'),
+    kit.validated({ body: CreateGroupProjectRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, 'gh.project.create', (repo) =>
+        projects.create(repo, body),
+      );
+      res.status(201).json(GroupProjectDetailSchema.parse(out));
+    }),
+  );
+
+  r.get(
+    '/group-housing/projects/:id',
+    kit.requirePermission('gh.project.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 'gh.project.read', (repo) =>
+        projects.detail(repo, params.id),
+      );
+      res.json(GroupProjectDetailSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/group-housing/projects/:id/lands',
+    kit.requirePermission('gh.project.update'),
+    kit.validated(
+      { params: Id, body: AddProjectLandRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 'gh.project.update', (repo) =>
+          projects.addLand(repo, params.id, body.landId),
+        );
+        res.json(GroupProjectDetailSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/group-housing/projects/:id/groups',
+    kit.requirePermission('gh.project.update'),
+    kit.validated(
+      { params: Id, body: AddProjectGroupRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 'gh.project.update', (repo) =>
+          projects.addGroup(repo, params.id, body.groupId),
+        );
+        res.json(GroupProjectDetailSchema.parse(out));
+      },
+    ),
+  );
+
+  r.get('/group-housing/unassigned', kit.requirePermission('gh.project.read'), async (req, res) => {
+    const out = await kit.transaction(req, 'gh.project.read', (repo) => projects.unassigned(repo));
+    res.json(UnassignedResponseSchema.parse(out));
+  });
 }

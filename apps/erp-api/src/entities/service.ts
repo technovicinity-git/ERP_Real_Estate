@@ -82,6 +82,10 @@ const STD_OUT = [
   'company_id',
 ];
 
+/** The request's child table rows by table field key, for hooks (absent = unchanged). */
+const childRows = (children: Map<FieldDefinition, Record<string, unknown>[]>) =>
+  Object.fromEntries([...children].map(([f, rows]) => [f.key, rows]));
+
 export class EntityService {
   private modelsCache: EntityModels | null = null;
 
@@ -392,6 +396,7 @@ export class EntityService {
           record: values,
           previous: null,
           changed,
+          children: childRows(children),
         };
         await this.deps.hooks.run('beforeCreate', hookCtx);
         const row = await model.repo.insert(repo, toStorage(model, values));
@@ -447,6 +452,7 @@ export class EntityService {
           record: { ...values, id },
           previous,
           changed,
+          children: childRows(children),
         };
         await this.deps.hooks.run('beforeUpdate', hookCtx);
         const patch = Object.fromEntries(

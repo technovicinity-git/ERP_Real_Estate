@@ -15,6 +15,11 @@ export interface HookContext {
   previous: Record<string, unknown> | null;
   /** Field keys the request changes. */
   changed: string[];
+  /**
+   * Child table rows the request writes, by table field key (before create/update; a table the
+   * request leaves out is not here: its rows stay as they are).
+   */
+  children?: Record<string, Record<string, unknown>[]>;
 }
 
 export interface EntityHook {

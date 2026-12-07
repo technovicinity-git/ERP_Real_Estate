@@ -1,14 +1,28 @@
-// Mock of the group-housing API (P5b-02, P5b-03) for browser flows: a deal land whose units are
+// Mock of the group-housing API (P5b-02 … P5b-06) for browser flows: a deal land whose units are
 // generated with the REAL `planLandUnits` (the last units are the landowner's), reserved and
-// released; member registration with the duplicate-person check; and a Group whose builder adds
-// and removes members. Entities and forms come from the REAL @nexus/module-group-housing
-// metadata. erp-api's test/api/group-housing.test.ts covers the database side (concurrent sale,
-// landowner units, one Group per land, stay → roster).
-import type { GroupPreview, LandSummary, LandUnit, MemberSummary } from '@nexus/contracts';
+// released; member registration with the duplicate-person check; a Group whose builder adds
+// and removes members; land unit sales priced with the REAL `unitSalePrice` and their payments
+// (never more than is due); group projects with their joint account and the unassigned list.
+// Entities and forms come from the REAL @nexus/module-group-housing metadata. erp-api's
+// test/api/group-housing*.test.ts cover the database side (concurrent sale, postings, roster,
+// committee seats).
+import {
+  Decimal,
+  type GroupPreview,
+  type GroupProjectDetail,
+  type LandSummary,
+  type LandUnit,
+  type MemberSummary,
+  type UnitSaleDetail,
+} from '@nexus/contracts';
 import { type EntityDefinition, mergeMetadata, resolveModules } from '@nexus/core-metadata';
 import { manifest as accounting } from '@nexus/module-accounting';
 import { manifest as coreAdmin } from '@nexus/module-core-admin';
-import { manifest as groupHousing, planLandUnits } from '@nexus/module-group-housing';
+import {
+  manifest as groupHousing,
+  planLandUnits,
+  unitSalePrice,
+} from '@nexus/module-group-housing';
 import { manifest as realEstate } from '@nexus/module-real-estate';
 import type { Route } from '@playwright/test';
 
@@ -48,6 +62,9 @@ const META: Record<
 
 export const LAND_ID = uuid(0x9a01);
 export const GROUP_ID = uuid(0x9a02);
+export const PROJECT_ID = uuid(0x9a04);
+export const STAYED_GROUP_ID = uuid(0x9a05);
+const CASH = { id: uuid(0x9a06), code: '1101', name: 'Cash in hand' };
 /** A customer already on file (phone 01711-000111) who isn't a member yet. */
 export const KNOWN_PARTY = {
   id: uuid(0x9a03),
@@ -104,6 +121,18 @@ export class MockGroupHousing {
     updated_at: NOW,
   };
   private inGroup: { memberId: string; joinedOn: string; leftOn?: string; reason?: string }[] = [];
+  readonly sales: UnitSaleDetail[] = [];
+  project: GroupProjectDetail | null = null;
+  /** A Group that decided to stay but has no project yet (the unassigned list). */
+  readonly stayed = {
+    id: STAYED_GROUP_ID,
+    code: 'GRP-0004',
+    name: 'River Bank Group',
+    status: 'stayed' as const,
+    membersCount: 3,
+    unitsCount: 5,
+    land: { id: uuid(0x9a07), docNo: 'LND-0009', name: 'River Bank plot 9' },
+  };
 
   private nextId() {
     return uuid((this.seq += 1));
@@ -229,6 +258,172 @@ export class MockGroupHousing {
     };
   }
 
+  private saleOf(id: string) {
+    return this.sales.find((s) => s.id === id) ?? null;
+  }
+
+  private unassigned() {
+    return {
+      lands:
+        this.project || this.land['project_id']
+          ? []
+          : [
+              {
+                id: LAND_ID,
+                docNo: String(this.land['doc_no']),
+                name: String(this.land['name']),
+                status: this.summary().status,
+                companyUnits: this.summary().companyUnits,
+                ownerUnits: this.summary().ownerUnits,
+                unitsSold: this.summary().unitsSold,
+                unitsReserved: this.summary().unitsReserved,
+              },
+            ],
+      groups: this.project?.groups.some((g) => g.id === STAYED_GROUP_ID) ? [] : [this.stayed],
+    };
+  }
+
+  private handleSales(route: Route, method: string, path: string, body: unknown) {
+    if (path === '/group-housing/unit-sales/options')
+      return json(route, 200, { lands: [this.summary()], accounts: [CASH] });
+    if (path === '/group-housing/unit-sales' && method === 'POST') {
+      this.calls.push({ action: 'sell', body });
+      const b = body as {
+        unitIds: string[];
+        memberId: string;
+        saleDate: string;
+        unitPrice: string;
+      };
+      const m = this.members.find((x) => x.id === b.memberId)!;
+      const picked = this.units.filter((u) => b.unitIds.includes(u.id));
+      if (picked.some((u) => u.status !== 'available'))
+        return error(route, 422, 'BUSINESS_RULE', 'A unit was taken meanwhile', {
+          rule: 'unit_unavailable',
+        });
+      for (const u of picked) this.sell(u, m);
+      const price = unitSalePrice(b.unitPrice, picked.length);
+      const sale: UnitSaleDetail = {
+        id: this.nextId(),
+        docNo: `LUS-${String(this.sales.length + 1).padStart(5, '0')}`,
+        version: 1,
+        saleDate: b.saleDate,
+        status: 'confirmed',
+        land: { id: LAND_ID, docNo: String(this.land['doc_no']), name: String(this.land['name']) },
+        member: { id: m.id, memberNo: m.memberNo, name: m.name, phone: m.phone },
+        group: null,
+        units: picked.map((u) => ({ id: u.id, code: u.code })),
+        unitPrice: new Decimal(b.unitPrice).toFixed(2),
+        price,
+        landCost: '0.00',
+        collected: '0.00',
+        due: price,
+        voucher: { id: this.nextId(), docNo: 'JV-2026-00031' },
+        cancelledOn: null,
+        cancelReason: null,
+        notes: null,
+        payments: [],
+      };
+      this.sales.push(sale);
+      return json(route, 201, { sale });
+    }
+    const one = /^\/group-housing\/unit-sales\/([0-9a-f-]{36})(\/.*)?$/.exec(path);
+    if (!one) return null;
+    const sale = this.saleOf(one[1]!);
+    if (!sale) return error(route, 404, 'NOT_FOUND', 'Unit sale not found');
+    if (!one[2] && method === 'GET') return json(route, 200, { sale });
+    if (one[2] === '/payments' && method === 'POST') {
+      this.calls.push({ action: 'receive', body });
+      const b = body as { amount: string; date: string; mode: 'cash'; version: number };
+      if (b.version !== sale.version)
+        return error(route, 409, 'VERSION_CONFLICT', 'Someone else changed this sale.');
+      if (new Decimal(b.amount).gt(sale.due))
+        return error(route, 400, 'VALIDATION_FAILED', `More than is due (${sale.due})`);
+      sale.payments.unshift({
+        id: this.nextId(),
+        docNo: `LR-${String(sale.payments.length + 1).padStart(5, '0')}`,
+        paymentDate: b.date,
+        amount: new Decimal(b.amount).toFixed(2),
+        mode: b.mode,
+        account: CASH,
+        chequeNo: null,
+        chequeDate: null,
+        bankName: null,
+        referenceNo: null,
+        remarks: null,
+        status: 'received',
+        cancelledOn: null,
+        cancelReason: null,
+        voucher: { id: this.nextId(), docNo: 'RV-2026-00012' },
+      });
+      sale.collected = new Decimal(sale.collected).plus(b.amount).toFixed(2);
+      sale.due = new Decimal(sale.price).minus(sale.collected).toFixed(2);
+      sale.version += 1;
+      return json(route, 201, { sale });
+    }
+    return error(route, 404, 'NOT_FOUND', `No mock for ${method} ${path}`);
+  }
+
+  private handleProjects(route: Route, method: string, path: string, body: unknown) {
+    if (path === '/group-housing/unassigned') return json(route, 200, this.unassigned());
+    if (path === '/group-housing/projects' && method === 'GET')
+      return json(route, 200, {
+        items: this.project
+          ? [
+              {
+                ...this.project.project,
+                lands: this.project.lands.length,
+                groups: this.project.groups.length,
+                roster: this.project.roster.active,
+              },
+            ]
+          : [],
+      });
+    if (path === '/group-housing/projects' && method === 'POST') {
+      this.calls.push({ action: 'project', body });
+      const b = body as { code: string; name: string; landIds: string[] };
+      const lands = b.landIds.includes(LAND_ID) ? this.unassigned().lands : [];
+      for (const l of lands) l.status = 'in_project';
+      if (lands.length) this.land['project_id'] = PROJECT_ID;
+      this.project = {
+        project: {
+          id: PROJECT_ID,
+          code: b.code,
+          name: b.name,
+          nameBn: null,
+          status: 'planning',
+          fundBook: { id: this.nextId(), code: `${b.code}-JA`, name: `${b.name} joint account` },
+        },
+        lands,
+        groups: [],
+        pendingGroups: [],
+        roster: { total: 0, active: 0, units: 0 },
+        requirementId: null,
+        committees: [],
+      };
+      return json(route, 201, this.project);
+    }
+    if (path === `/group-housing/projects/${PROJECT_ID}` && this.project)
+      return json(route, 200, this.project);
+    if (path === `/group-housing/projects/${PROJECT_ID}/groups` && this.project) {
+      this.calls.push({ action: 'joinGroup', body });
+      const { status: _status, ...g } = this.stayed;
+      void _status;
+      this.project.groups.push({
+        ...g,
+        status: 'in_project',
+        addedOn: TODAY,
+        membersAdded: g.membersCount,
+      });
+      this.project.roster = {
+        total: g.membersCount,
+        active: g.membersCount,
+        units: g.unitsCount,
+      };
+      return json(route, 200, this.project);
+    }
+    return null;
+  }
+
   claims(path: string) {
     return (
       path.startsWith('/group-housing/') ||
@@ -283,7 +478,13 @@ export class MockGroupHousing {
     }
     const rec = /^\/e\/(group_housing\.[a-z_]+)(?:\/([0-9a-f-]{36}))?(\/[a-z]+)?$/.exec(path);
     if (rec) {
-      if (path.endsWith('/lookup')) return json(route, 200, { data: [] });
+      if (path.endsWith('/lookup'))
+        return json(route, 200, {
+          data:
+            rec[1] === 'group_housing.member'
+              ? this.members.map((m) => ({ id: m.id, title: m.memberNo, subtitle: m.name }))
+              : [],
+        });
       if (!rec[2])
         return json(route, 200, {
           data: [],
@@ -299,6 +500,10 @@ export class MockGroupHousing {
       return json(route, 200, { data: row, titles: this.titles() });
     }
 
+    const sales = this.handleSales(route, method, path, body);
+    if (sales) return sales;
+    const projects = this.handleProjects(route, method, path, body);
+    if (projects) return projects;
     if (path === `/group-housing/lands/${LAND_ID}/units` && method === 'GET')
       return json(route, 200, { land: this.summary(), units: this.units });
     if (path === `/group-housing/lands/${LAND_ID}/units/generate`) {

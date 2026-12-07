@@ -31,6 +31,8 @@ import {
   groupHousingHooks,
   groupHousingRoutes,
   GroupHousingService,
+  GroupProjectService,
+  UnitSaleService,
 } from '@nexus/module-group-housing';
 import {
   AfterSaleService,
@@ -305,7 +307,19 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
       deps.entityHooks.register(key, hook);
     for (const [key, hook] of Object.entries(hooks.workflowHooks))
       deps.workflowHooks.register(key, hook);
-    router.use(groupHousingRoutes(groupHousing, routeKit(deps.db)));
+    // Land unit sales post to the company books; group projects open the joint account.
+    const more =
+      accounting && fundBooks && realEstate
+        ? {
+            sales: new UnitSaleService(groupHousing, {
+              accounting,
+              numbering: deps.numbering,
+              parties: coreAdminPublic,
+            }),
+            projects: new GroupProjectService(groupHousing, { projects: realEstate, fundBooks }),
+          }
+        : undefined;
+    router.use(groupHousingRoutes(groupHousing, routeKit(deps.db), more));
   }
 
   return {

@@ -295,7 +295,7 @@ describe('Groups and decisions (P5b-03)', () => {
     expect(preview.history.map((h) => h.memberId)).toEqual([members['karim']]);
   });
 
-  it('stay needs a group project; approving copies the members into the roster', async () => {
+  it('approving stay with a project copies the members into its roster', async () => {
     const decision = await create('group_housing.group_decision', {
       group_id: groupA.id,
       trigger: 'Lake View land moves into a project',
@@ -315,8 +315,6 @@ describe('Groups and decisions (P5b-03)', () => {
     );
     expect((await transition(decision.id, 'record')).status).toBe(200);
     expect((await get('group_housing.group', groupA.id))['status']).toBe('decision_pending');
-    // No project yet.
-    expectError(await transition(decision.id, 'approve'), 422, 'BUSINESS_RULE');
     const project = await create('real_estate.project', {
       code: 'LVG',
       name: 'Lake View Group Project',
@@ -335,7 +333,7 @@ describe('Groups and decisions (P5b-03)', () => {
       { member_id: members['rahim'], units_count: 1 },
     ]);
     expect(await get('group_housing.group', groupA.id)).toMatchObject({
-      status: 'stayed',
+      status: 'in_project',
       project_id: project.id,
     });
     expect((await get('group_housing.member', members['salma']!))['status']).toBe('active');

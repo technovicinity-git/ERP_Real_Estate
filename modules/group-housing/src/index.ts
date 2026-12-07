@@ -10,8 +10,24 @@ export {
   HOOK_KEYS,
 } from './hooks.js';
 export { manifest } from './manifest.js';
-export { groupHousingRoutes, type RouteKit } from './routes.js';
-export { landStatusOf, planLandUnits, saleProgress } from './rules.js';
+export {
+  type FundBookPort,
+  type GroupProjectDeps,
+  GroupProjectService,
+  type ProjectPort,
+} from './project-service.js';
+export { groupHousingRoutes, type GroupHousingRouteServices, type RouteKit } from './routes.js';
+export { landCostFor, landStatusOf, planLandUnits, saleProgress, unitSalePrice } from './rules.js';
+export {
+  type AccountingPort,
+  LAND_MAPPINGS,
+  UNIT_SALE_DOC_TYPE,
+  UNIT_SALE_ENTITY,
+  UNIT_SALE_PAYMENT_ENTITY,
+  UNIT_SALE_RECEIPT_DOC_TYPE,
+  type UnitSaleDeps,
+  UnitSaleService,
+} from './sale-service.js';
 export {
   DECISION_ENTITY,
   GROUP_ENTITY,
@@ -25,5 +41,5 @@ export {
   type TransitionHookContext,
 } from './service.js';
 
-/** This module's migrations: lands, land units, owners, members, Groups, decisions, roster (P5b-02, P5b-03). */
+/** This module's migrations: lands, units, members, Groups, decisions, roster, unit sales, projects, committees (P5b-02..06). */
 export const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));

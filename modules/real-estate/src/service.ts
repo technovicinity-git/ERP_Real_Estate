@@ -288,6 +288,66 @@ export class RealEstateService {
 
   // ---------------------------------------------------------------- projects, floors, units
 
+  /**
+   * Creates a project for another module (public, AGENTS §3 rule 14): group housing opens its
+   * group projects here (`deliveryModel: 'group'`, P5b-05). Same result as the generic create:
+   * a unique code, the project's own cost centre and an audit entry. The caller checked its
+   * permission.
+   */
+  async createProject(
+    repo: RepoContext,
+    input: {
+      code: string;
+      name: string;
+      nameBn?: string | null;
+      deliveryModel: 'developer' | 'group';
+      projectType?: 'apartment' | 'plot' | 'commercial' | 'mixed';
+      district?: string | null;
+      address?: string | null;
+      description?: string | null;
+    },
+  ): Promise<{ id: string; code: string; name: string; costCenterId: string | null }> {
+    const [taken] = await repo.tx
+      .select({ id: reProjects.id })
+      .from(reProjects)
+      .where(
+        and(
+          eq(reProjects.companyId, companyOf(repo)),
+          sql`lower(${reProjects.code}) = lower(${input.code})`,
+          isNull(reProjects.deletedAt),
+        ),
+      );
+    if (taken) throw rule('project_code_taken', `Project code ${input.code} is taken`, 'code');
+    const row = this.stamp(repo);
+    await repo.tx.insert(reProjects).values({
+      ...row,
+      code: input.code,
+      name: input.name,
+      nameBn: input.nameBn ?? null,
+      deliveryModel: input.deliveryModel,
+      projectType: input.projectType ?? 'apartment',
+      ...(input.district ? { district: input.district } : {}),
+      ...(input.address ? { address: input.address } : {}),
+      ...(input.description ? { description: input.description } : {}),
+    });
+    await this.ensureProjectCostCenter(repo, row.id);
+    const [p] = await repo.tx
+      .select({ costCenterId: reProjects.costCenterId })
+      .from(reProjects)
+      .where(eq(reProjects.id, row.id));
+    await this.audit(repo, 'create', 'real_estate.project', row.id, {
+      code: input.code,
+      name: input.name,
+      deliveryModel: input.deliveryModel,
+    });
+    return {
+      id: row.id,
+      code: input.code,
+      name: input.name,
+      costCenterId: p?.costCenterId ?? null,
+    };
+  }
+
   /** A new project gets its own cost centre (code = project code), through core_admin. */
   async ensureProjectCostCenter(repo: RepoContext, projectId: string) {
     const [p] = await repo.tx
