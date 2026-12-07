@@ -23,12 +23,12 @@ differ, this folder wins.
 | [studio-workflow-designer.md](studio-workflow-designer.md) | Studio · Workflow designer | P3-10 | Approved |
 | [studio-report-builder.md](studio-report-builder.md) | Studio · Report builder | P3-11 | Approved |
 | [studio-print-template-editor.md](studio-print-template-editor.md) | Studio · Print template editor | P3-11 | Approved |
-| [gh-boq-budget-editor.md](gh-boq-budget-editor.md) | Group housing · BOQ & budget editor | P5b-07 | Draft |
-| [gh-joint-account-dashboard.md](gh-joint-account-dashboard.md) | Group housing · Joint account dashboard | P5b-08 | Draft |
-| [gh-execution-task-board.md](gh-execution-task-board.md) | Group housing · Execution task board | P5b-09 | Draft |
-| [gh-replacement-wizard.md](gh-replacement-wizard.md) | Group housing · Replacement wizard | P5b-10 | Draft |
-| [gh-lottery-draw.md](gh-lottery-draw.md) | Group housing · Lottery draw | P5b-11 | Draft |
-| [gh-member-portal.md](gh-member-portal.md) | Group housing · Member portal | P5b-12 | Draft |
+| [gh-boq-budget-editor.md](gh-boq-budget-editor.md) | Group housing · BOQ & budget editor | P5b-07 | Approved |
+| [gh-joint-account-dashboard.md](gh-joint-account-dashboard.md) | Group housing · Joint account dashboard | P5b-08 | Approved |
+| [gh-execution-task-board.md](gh-execution-task-board.md) | Group housing · Execution task board | P5b-09 | Approved |
+| [gh-replacement-wizard.md](gh-replacement-wizard.md) | Group housing · Replacement wizard | P5b-10 | Approved |
+| [gh-lottery-draw.md](gh-lottery-draw.md) | Group housing · Lottery draw | P5b-11 | Approved |
+| [gh-member-portal.md](gh-member-portal.md) | Group housing · Member portal | P5b-12 | Approved |
 
 Status values: **Draft** → **Changes requested** → **Approved**. Only an approved wireframe
 may be built; a change to an approved screen's flow updates the wireframe first.
@@ -90,3 +90,9 @@ A reviewer approves a wireframe when:
 | 2026-12-02 | studio-workflow-designer.md | Approved | Selim Reja | Approved as proposed; open questions decided per the proposed answers |
 | 2026-12-02 | studio-report-builder.md | Approved | Selim Reja | Approved as proposed; open questions decided per the proposed answers |
 | 2026-12-02 | studio-print-template-editor.md | Approved | Selim Reja | Approved as proposed; open questions decided per the proposed answers |
+| 2026-12-07 | gh-boq-budget-editor.md | Approved | Selim Reja | Approved as proposed; open questions decided per the proposed answers |
+| 2026-12-07 | gh-joint-account-dashboard.md | Approved | Selim Reja | Approved as proposed; open questions decided per the proposed answers |
+| 2026-12-07 | gh-execution-task-board.md | Approved | Selim Reja | Approved as proposed; open questions decided per the proposed answers |
+| 2026-12-07 | gh-replacement-wizard.md | Approved | Selim Reja | Approved as proposed; open questions decided per the proposed answers |
+| 2026-12-07 | gh-lottery-draw.md | Approved | Selim Reja | Approved as proposed; open questions decided per the proposed answers |
+| 2026-12-07 | gh-member-portal.md | Approved | Selim Reja | Approved as proposed; open questions decided per the proposed answers |

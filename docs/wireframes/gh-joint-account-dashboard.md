@@ -1,6 +1,6 @@
 # Joint account dashboard
 
-**Status:** Draft · **Gates:** P5b-08 · **Sources:** docs/14 §4, §14, docs/08-MODULES/group-housing.md §0, §7, §15, docs/08-MODULES/accounting.md §1.1
+**Status:** Approved · **Gates:** P5b-08 · **Sources:** docs/14 §4, §14, docs/08-MODULES/group-housing.md §0, §7, §15, docs/08-MODULES/accounting.md §1.1
 
 ## 1. Purpose & context
 
@@ -112,6 +112,8 @@ movements as cards; sticky bottom `[ Record deposit ▸ ]`.
 - Phone: treasurer reads balance, available and month progress; accountant records a deposit.
 
 ## 8. Open questions
+
+**Decided 2026-12-07:** all proposed answers below were accepted with the approval (see the README approval log). The build task implements them as written.
 
 1. Runway basis: next 3 months of planned task spend (proposed) or average actual spend of the
    last 3 months? *Proposed:* planned, with actual shown in the tooltip.

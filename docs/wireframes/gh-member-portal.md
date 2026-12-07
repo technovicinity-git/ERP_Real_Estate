@@ -1,6 +1,6 @@
 # Member portal
 
-**Status:** Draft · **Gates:** P5b-12 · **Sources:** docs/14 §3.2, §4, §14, docs/08-MODULES/group-housing.md §13, §15, §17, docs/09 §1.1, §2.3
+**Status:** Approved · **Gates:** P5b-12 · **Sources:** docs/14 §3.2, §4, §14, docs/08-MODULES/group-housing.md §13, §15, §17, docs/09 §1.1, §2.3
 
 ## 1. Purpose & context
 
@@ -118,6 +118,8 @@ tab bar. No office shell, no sidebar, no company switcher.
 - Invitation → set password → Home works end to end.
 
 ## 8. Open questions
+
+**Decided 2026-12-07:** all proposed answers below were accepted with the approval (see the README approval log). The build task implements them as written.
 
 1. Login by phone number + OTP instead of username/password? *Proposed:* phone + password now
    (SMS cost per login avoided), OTP later as an option.

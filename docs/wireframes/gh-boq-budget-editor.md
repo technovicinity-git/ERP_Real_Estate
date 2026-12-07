@@ -1,6 +1,6 @@
 # BOQ & budget editor
 
-**Status:** Draft · **Gates:** P5b-07 · **Sources:** docs/14 §4, §14, docs/08-MODULES/group-housing.md §6, §15, §17, docs/03 §8 (field approvers)
+**Status:** Approved · **Gates:** P5b-07 · **Sources:** docs/14 §4, §14, docs/08-MODULES/group-housing.md §6, §15, §17, docs/03 §8 (field approvers)
 
 ## 1. Purpose & context
 
@@ -130,6 +130,8 @@ approvers. Editing shows "Open on a larger screen to edit the BOQ."
 - Phone: an approver reads the diff and approves.
 
 ## 8. Open questions
+
+**Decided 2026-12-07:** all proposed answers below were accepted with the approval (see the README approval log). The build task implements them as written.
 
 1. Should contingency be one % for the whole budget (simpler) instead of per category?
    *Proposed:* per category, with a "same % for all" shortcut.

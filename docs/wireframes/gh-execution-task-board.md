@@ -1,6 +1,6 @@
 # Execution task board (with funding check)
 
-**Status:** Draft · **Gates:** P5b-09 · **Sources:** docs/14 §4, §14, docs/08-MODULES/group-housing.md §7, §8, §15, §16
+**Status:** Approved · **Gates:** P5b-09 · **Sources:** docs/14 §4, §14, docs/08-MODULES/group-housing.md §7, §8, §15, §16
 
 ## 1. Purpose & context
 
@@ -131,6 +131,8 @@ Funding is possible but shows the full Fund dialog; drag and drop is replaced by
 - Keyboard-only move between columns with announcements; phone "Move to" works.
 
 ## 8. Open questions
+
+**Decided 2026-12-07:** all proposed answers below were accepted with the approval (see the README approval log). The build task implements them as written.
 
 1. Should starting work (funded → in progress) re-check funds, or is the check at funding
    enough? *Proposed:* at funding only; the money is committed from then on.

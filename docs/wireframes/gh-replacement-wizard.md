@@ -1,6 +1,6 @@
 # Replacement wizard (with settlement preview)
 
-**Status:** Draft · **Gates:** P5b-10 · **Sources:** docs/14 §4, §14, docs/08-MODULES/group-housing.md §2, §7, §9, §14, §15
+**Status:** Approved · **Gates:** P5b-10 · **Sources:** docs/14 §4, §14, docs/08-MODULES/group-housing.md §2, §7, §9, §14, §15
 
 ## 1. Purpose & context
 
@@ -123,6 +123,8 @@ cards and the postings, sticky bottom `[ Approve ▸ ] [ Reject ]`. Preparing a 
 - A committee approver approves from a phone.
 
 ## 8. Open questions
+
+**Decided 2026-12-07:** all proposed answers below were accepted with the approval (see the README approval log). The build task implements them as written.
 
 1. Forfeiture base: total paid in (proposed) or only installments (excluding land-unit price paid
    to the company, which is in the company books anyway)? *Proposed:* joint-account paid-in only.

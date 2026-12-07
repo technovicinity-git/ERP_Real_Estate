@@ -1,6 +1,6 @@
 # Lottery draw (commit, draw, reveal, verify)
 
-**Status:** Draft · **Gates:** P5b-11 · **Sources:** docs/14 §4, §14, docs/08-MODULES/group-housing.md §10, §15, §16, §18
+**Status:** Approved · **Gates:** P5b-11 · **Sources:** docs/14 §4, §14, docs/08-MODULES/group-housing.md §10, §15, §16, §18
 
 ## 1. Purpose & context
 
@@ -120,6 +120,8 @@ Running a draw on a phone is not offered.
 - Result is recorded both ways (member → apartment, apartment → member).
 
 ## 8. Open questions
+
+**Decided 2026-12-07:** all proposed answers below were accepted with the approval (see the README approval log). The build task implements them as written.
 
 1. Should members also be able to verify (a portal page with seed, hash and their result)?
    *Proposed:* yes, a read-only verification page in the portal after reveal.
