@@ -34,8 +34,10 @@ import {
   groupHousingRoutes,
   GroupHousingService,
   GroupProjectService,
+  LotteryService,
   PlanningService,
   ProjectFunds,
+  ReplacementService,
   UnitSaleService,
 } from '@nexus/module-group-housing';
 import {
@@ -328,6 +330,14 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
               planning,
               funding: new FundingService(groupHousing, funds, planning, deps.numbering),
               execution: new ExecutionService(groupHousing, funds, planning),
+            },
+            // Defaults & replacement, lottery & allocation, closure (P5b-10, P5b-11).
+            alloc: {
+              replacements: new ReplacementService(groupHousing, funds, planning, deps.numbering),
+              lottery: new LotteryService(groupHousing, funds, deps.numbering, {
+                projects: realEstate,
+                fundBooks,
+              }),
             },
           }
         : undefined;

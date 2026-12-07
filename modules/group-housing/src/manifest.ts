@@ -12,6 +12,14 @@ import { RECONCILE_JOB } from './funding-service.js';
 import { HOOK_KEYS } from './hooks.js';
 import { decisionWorkflow, entities, forms, views } from './metadata.js';
 import {
+  allocEntities,
+  allocForms,
+  allocTranslations,
+  allocViews,
+  allotmentLetterTemplate,
+  settlementStatementTemplate,
+} from './metadata-alloc.js';
+import {
   committeeWorkflow,
   projectEntities,
   projectForms,
@@ -19,6 +27,7 @@ import {
   projectViews,
   unitSaleReceiptTemplate,
 } from './metadata-projects.js';
+import { DEFAULTER_JOB } from './replacement-service.js';
 
 const act = (
   action: string,
@@ -210,7 +219,22 @@ export const manifest = defineModule({
         en: 'Defaulters, member replacement with settlement and the ownership transfer checklist.',
         bn: 'খেলাপি, নিষ্পত্তিসহ সদস্য প্রতিস্থাপন ও মালিকানা হস্তান্তর চেকলিস্ট।',
       },
-      { permissions: ['gh.replacement.*', 'gh.settlement.*', 'gh.transfer_checklist.*'] },
+      {
+        permissions: [
+          'gh.replacement.*',
+          'gh.settlement.*',
+          'gh.transfer_checklist.*',
+          'menu.gh.replacement',
+        ],
+        documentTypes: ['gh.replacement'],
+        entities: ['group_housing.settlement'],
+        forms: ['gh_settlement.default'],
+        views: ['gh_settlement.list'],
+        printTemplates: ['gh_settlement_statement'],
+        menus: ['gh.replacement'],
+        jobs: [DEFAULTER_JOB],
+        routes: ['/group-housing/replacement*', '/group-housing/replacements*'],
+      },
     ),
     feature(
       'allocation',
@@ -220,7 +244,20 @@ export const manifest = defineModule({
         en: 'Entitlement check, verifiable lottery, allocation, handover and project closure.',
         bn: 'প্রাপ্যতা যাচাই, যাচাইযোগ্য লটারি, বরাদ্দ, হস্তান্তর ও প্রকল্প সমাপ্তি।',
       },
-      { permissions: ['gh.lottery.*', 'gh.allocation.*', 'gh.closure.*'] },
+      {
+        permissions: ['gh.lottery.*', 'gh.allocation.*', 'gh.closure.*', 'menu.gh.allocation'],
+        documentTypes: ['gh.lottery'],
+        entities: ['group_housing.allocation'],
+        forms: ['gh_allocation.default'],
+        views: ['gh_allocation.list'],
+        printTemplates: ['gh_allotment_letter'],
+        menus: ['gh.allocation'],
+        routes: [
+          '/group-housing/allocation*',
+          '/group-housing/draws*',
+          '/group-housing/allocations*',
+        ],
+      },
     ),
     feature(
       'portal',
@@ -288,11 +325,11 @@ export const manifest = defineModule({
     ...entityPermissions('gh.reconcile', { en: 'fund reconciliation', bn: 'তহবিল মিলানো' }, [
       act('run', 'Run fund reconciliation', 'তহবিল মিলানো চালানো'),
     ]),
-    ...entityPermissions(
-      'gh.replacement',
-      { en: 'member replacements', bn: 'সদস্য প্রতিস্থাপন' },
-      CRUD_ACTIONS,
-    ),
+    ...entityPermissions('gh.replacement', { en: 'member replacements', bn: 'সদস্য প্রতিস্থাপন' }, [
+      ...CRUD_ACTIONS,
+      act('submit', 'Submit member replacements', 'সদস্য প্রতিস্থাপন জমা'),
+      act('approve', 'Approve member replacements', 'সদস্য প্রতিস্থাপন অনুমোদন', { risk: 'high' }),
+    ]),
     ...entityPermissions('gh.settlement', { en: 'settlements', bn: 'নিষ্পত্তি' }, CRUD_ACTIONS),
     ...entityPermissions(
       'gh.transfer_checklist',
@@ -300,6 +337,7 @@ export const manifest = defineModule({
       [act('complete', 'Complete transfer checklists', 'হস্তান্তর চেকলিস্ট সম্পন্ন')],
     ),
     ...entityPermissions('gh.lottery', { en: 'lotteries', bn: 'লটারি' }, [
+      'read',
       act('prepare', 'Prepare lottery draws', 'লটারি প্রস্তুত'),
       act('draw', 'Run lottery draws', 'লটারি ড্র', { risk: 'high' }),
       act('redraw', 'Redraw lotteries', 'পুনরায় লটারি ড্র', { risk: 'high' }),
@@ -371,6 +409,8 @@ export const manifest = defineModule({
       { key: 'gh.planning', label: { en: 'Planning', bn: 'পরিকল্পনা' } },
       { key: 'gh.funding', label: { en: 'Joint accounts', bn: 'যৌথ হিসাব' } },
       { key: 'gh.execution', label: { en: 'Task board', bn: 'কাজের বোর্ড' } },
+      { key: 'gh.replacement', label: { en: 'Defaults & replacement', bn: 'খেলাপি ও প্রতিস্থাপন' } },
+      { key: 'gh.allocation', label: { en: 'Lottery & allocation', bn: 'লটারি ও বরাদ্দ' } },
     ]),
   ],
   // Numbered documents (03 §10, P1-09).
@@ -394,6 +434,20 @@ export const manifest = defineModule({
       label: { en: 'Land unit sale', bn: 'জমির ইউনিট বিক্রয়' },
       prefix: 'LUS',
       defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 'gh.replacement',
+      label: { en: 'Member replacement', bn: 'সদস্য প্রতিস্থাপন' },
+      prefix: 'RP',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: 'gh.lottery',
+      label: { en: 'Lottery draw', bn: 'লটারি ড্র' },
+      prefix: 'LD',
+      defaultFormat: '{PREFIX}-{FY}-{####}',
       defaultReset: 'fiscal_yearly',
     },
     {
@@ -547,12 +601,12 @@ export const manifest = defineModule({
     },
   ],
   metadata: {
-    entities: [...entities, ...projectEntities],
-    forms: [...forms, ...projectForms],
-    views: [...views, ...projectViews],
+    entities: [...entities, ...projectEntities, ...allocEntities],
+    forms: [...forms, ...projectForms, ...allocForms],
+    views: [...views, ...projectViews, ...allocViews],
     workflows: [decisionWorkflow, committeeWorkflow],
-    printTemplates: [unitSaleReceiptTemplate],
-    translations: projectTranslations,
+    printTemplates: [unitSaleReceiptTemplate, settlementStatementTemplate, allotmentLetterTemplate],
+    translations: [...projectTranslations, ...allocTranslations],
     menus: [
       {
         key: 'gh',
@@ -629,6 +683,18 @@ export const manifest = defineModule({
             label: { en: 'Task board', bn: 'কাজের বোর্ড' },
             icon: 'construction',
             path: '/group-housing/execution',
+          },
+          {
+            key: 'gh.replacement',
+            label: { en: 'Defaults & replacement', bn: 'খেলাপি ও প্রতিস্থাপন' },
+            icon: 'agent',
+            path: '/group-housing/replacement',
+          },
+          {
+            key: 'gh.allocation',
+            label: { en: 'Lottery & allocation', bn: 'লটারি ও বরাদ্দ' },
+            icon: 'key',
+            path: '/group-housing/allocation',
           },
         ],
         order: 320,

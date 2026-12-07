@@ -26,6 +26,7 @@ import {
 import { manifest as realEstate } from '@nexus/module-real-estate';
 import type { Route } from '@playwright/test';
 
+import { MockGroupAlloc } from './mock-group-alloc';
 import { MockGroupPlan } from './mock-group-plan';
 
 const uuid = (n: number) => `0190f5a2-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -89,6 +90,8 @@ export class MockGroupHousing {
   readonly calls: { action: string; body: unknown }[] = [];
   /** Planning, joint account and task board of a second project (P5b-07 … P5b-09). */
   readonly plan = new MockGroupPlan();
+  /** Defaults & replacement, lottery & allocation of a third project (P5b-10, P5b-11). */
+  readonly alloc = new MockGroupAlloc();
   private seq = 0x9b00;
   readonly members: MemberSummary[] = [
     this.member('M-0001', 'Nasima Akter', '01811-000222'),
@@ -464,6 +467,10 @@ export class MockGroupHousing {
   }
 
   handle(route: Route, method: string, path: string, body: unknown) {
+    if (this.alloc.claims(path)) {
+      const done = this.alloc.handle(route, method, path, body);
+      if (done) return done;
+    }
     if (this.plan.claims(path)) {
       const planned = this.plan.handle(route, method, path, body);
       if (planned) return planned;

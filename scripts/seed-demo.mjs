@@ -861,6 +861,8 @@ for (const [key, docType, name] of [
   ['lus', 'gh.unit_sale', 'Land unit sales'],
   ['lr', 'gh.unit_sale_receipt', 'Land unit money receipts'],
   ['dp', 'gh.deposit', 'Member deposits (joint accounts)'],
+  ['rp', 'gh.replacement', 'Member replacements'],
+  ['ld', 'gh.lottery', 'Lottery draws'],
 ]) {
   if (series.some((s) => s.docType === docType)) continue;
   await admin.post('/admin/number-series', {

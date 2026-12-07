@@ -22,7 +22,8 @@
 //   POST /group-housing/projects/:id/lands               (gh.project.update)
 //   POST /group-housing/projects/:id/groups              stayed Group joins (gh.project.update)
 //   GET  /group-housing/unassigned                       (gh.project.read)
-// Planning, funding and execution (P5b-07 … P5b-09): see plan-routes.ts.
+// Planning, funding and execution (P5b-07 … P5b-09): see plan-routes.ts; replacement, lottery,
+// allocation and closure (P5b-10, P5b-11): see alloc-routes.ts.
 import {
   AddGroupMemberRequestSchema,
   AddProjectGroupRequestSchema,
@@ -50,6 +51,7 @@ import type { RepoContext } from '@nexus/db';
 import { type Request, type RequestHandler, type Response, Router } from 'express';
 import { z } from 'zod';
 
+import { allocRoutes, type AllocRouteServices } from './alloc-routes.js';
 import { planRoutes, type PlanRouteServices } from './plan-routes.js';
 import type { GroupProjectService } from './project-service.js';
 import type { UnitSaleService } from './sale-service.js';
@@ -83,6 +85,8 @@ export interface GroupHousingRouteServices {
   projects: GroupProjectService;
   /** Planning, funding and execution (P5b-07 … P5b-09). */
   plan?: PlanRouteServices;
+  /** Defaults & replacement, lottery & allocation, closure (P5b-10, P5b-11). */
+  alloc?: AllocRouteServices;
 }
 
 export function groupHousingRoutes(
@@ -95,6 +99,7 @@ export function groupHousingRoutes(
     saleRoutes(r, more.sales, kit);
     projectRoutes(r, more.projects, kit);
     if (more.plan) planRoutes(r, more.plan, kit);
+    if (more.alloc) allocRoutes(r, more.alloc, kit);
   }
 
   r.get(

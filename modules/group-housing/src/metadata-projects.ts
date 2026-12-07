@@ -189,6 +189,36 @@ export const requirement = {
         default: false,
       },
     ),
+    f(
+      'default_after_months',
+      'int',
+      t('Defaulter after (months overdue)', 'কত মাস বকেয়া হলে খেলাপি'),
+      {
+        required: true,
+        default: 2,
+        validation: { min: 1, max: 24 },
+      },
+    ),
+    f('default_after_amount', 'money', t('…or after an overdue amount of', '…অথবা বকেয়ার পরিমাণ'), {
+      validation: { min: 0 },
+    }),
+    f('forfeiture_pct', 'decimal', t('Forfeiture on replacement (%)', 'প্রতিস্থাপনে বাজেয়াপ্ত (%)'), {
+      required: true,
+      default: 10,
+      validation: { min: 0, max: 100 },
+    }),
+    f('forfeiture_fixed', 'money', t('…or a fixed forfeiture', '…অথবা নির্দিষ্ট বাজেয়াপ্ত অঙ্ক'), {
+      validation: { min: 0 },
+    }),
+    f('admin_fee', 'money', t('Replacement admin fee', 'প্রতিস্থাপনের প্রশাসনিক ফি'), {
+      default: 0,
+      validation: { min: 0 },
+    }),
+    f('min_witnesses', 'int', t('Lottery witnesses (at least)', 'লটারির সাক্ষী (কমপক্ষে)'), {
+      required: true,
+      default: 2,
+      validation: { min: 1, max: 20 },
+    }),
   ],
 } satisfies EntityDefinitionInput;
 
@@ -401,6 +431,14 @@ export const projectForms: FormDefinitionInput[] = [
     [
       section('main', ['project_id', 'parking_count', 'budget_expectation']),
       section('policies', ['overrun_policy', 'show_member_amounts']),
+      section('defaults', [
+        'default_after_months',
+        'default_after_amount',
+        'forfeiture_pct',
+        'forfeiture_fixed',
+        'admin_fee',
+        'min_witnesses',
+      ]),
       section('types', [{ field: 'apartment_types', colSpan: 1 }], 1),
       section(
         'more',

@@ -292,4 +292,5 @@ export function useAddProjectGroup(projectId: string) {
   );
 }
 
+export * from './alloc.js';
 export * from './plan.js';

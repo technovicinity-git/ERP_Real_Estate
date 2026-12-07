@@ -329,7 +329,13 @@ export const roster = {
       ...lookup('group_housing.group'),
     }),
     f('units_count', 'int', t('Units', 'ইউনিট'), { readOnly: true }),
-    f('entitlement', 'text', t('Entitlement', 'প্রাপ্যতা'), { validation: { maxLength: 120 } }),
+    f('entitlement', 'text', t('Entitlement', 'প্রাপ্যতা'), {
+      validation: { maxLength: 120 },
+      help: t(
+        'The apartment type the member is entitled to, as in the project’s requirements (e.g. 3B).',
+        'সদস্য যে ফ্ল্যাটের ধরন পাবেন, প্রকল্পের চাহিদা অনুযায়ী (যেমন 3B)।',
+      ),
+    }),
     f('joined_on', 'date', t('Joined on', 'যোগদানের তারিখ'), { readOnly: true }),
     f('status', 'select', t('Status', 'অবস্থা'), {
       readOnly: true,

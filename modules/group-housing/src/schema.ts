@@ -124,6 +124,9 @@ export const ghRoster = pgTable('gh_roster', {
   joinedOn: date('joined_on').notNull(),
   status: text('status').notNull().default('active'),
   displayName: text('display_name'),
+  overdueAmount: money('overdue_amount').notNull().default('0'),
+  overdueMonths: integer('overdue_months').notNull().default(0),
+  defaulterSince: date('defaulter_since'),
 });
 
 // ---------------------------------------------------------------- unit sales (P5b-04)
@@ -203,6 +206,12 @@ export const ghProjectRequirements = pgTable('gh_project_requirements', {
   notes: text('notes'),
   overrunPolicy: text('overrun_policy').notNull().default('contingency_first'),
   showMemberAmounts: boolean('show_member_amounts').notNull().default(false),
+  defaultAfterMonths: integer('default_after_months').notNull().default(2),
+  defaultAfterAmount: money('default_after_amount'),
+  forfeiturePct: numeric('forfeiture_pct', { precision: 5, scale: 2 }).notNull().default('10'),
+  forfeitureFixed: money('forfeiture_fixed'),
+  adminFee: money('admin_fee').notNull().default('0'),
+  minWitnesses: integer('min_witnesses').notNull().default(2),
 });
 
 export const ghApartmentTypes = pgTable('gh_apartment_types', {
@@ -401,6 +410,7 @@ export const ghMemberInstallments = pgTable('gh_member_installments', {
   month: date('month').notNull(),
   amount: money('amount').notNull(),
   paid: money('paid').notNull().default('0'),
+  movedFromId: uuid('moved_from_id'),
 });
 
 export const ghMemberDeposits = pgTable('gh_member_deposits', {
@@ -442,4 +452,138 @@ export const ghReconciliationRuns = pgTable('gh_reconciliation_runs', {
   trigger: text('trigger').notNull(),
   status: text('status').notNull(),
   checks: jsonb('checks').notNull(),
+});
+
+// ---------------------------------------------------------------- replacement (P5b-10)
+
+export const ghReplacements = pgTable('gh_replacements', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  docNo: text('doc_no').notNull(),
+  outgoingRosterId: uuid('outgoing_roster_id').notNull(),
+  incomingMemberId: uuid('incoming_member_id').notNull(),
+  incomingRosterId: uuid('incoming_roster_id'),
+  units: integer('units').notNull(),
+  effectiveOn: date('effective_on').notNull(),
+  payMode: text('pay_mode').notNull().default('joint_account'),
+  refundCount: integer('refund_count').notNull().default(1),
+  refundStart: date('refund_start'),
+  status: text('status').notNull().default('draft'),
+  submittedAt: tz('submitted_at'),
+  submittedBy: uuid('submitted_by'),
+  decidedAt: tz('decided_at'),
+  decidedBy: uuid('decided_by'),
+  comment: text('comment'),
+  voucherId: uuid('voucher_id'),
+});
+
+export const ghSettlements = pgTable('gh_settlements', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  kind: text('kind').notNull().default('replacement'),
+  replacementId: uuid('replacement_id'),
+  rosterId: uuid('roster_id').notNull(),
+  memberId: uuid('member_id').notNull(),
+  partyId: uuid('party_id').notNull(),
+  incomingMemberId: uuid('incoming_member_id'),
+  units: integer('units').notNull(),
+  settledOn: date('settled_on'),
+  paidIn: money('paid_in').notNull(),
+  forfeiture: money('forfeiture').notNull(),
+  adminFee: money('admin_fee').notNull(),
+  refundOwed: money('refund_owed').notNull(),
+  directPayment: money('direct_payment').notNull().default('0'),
+  duesTransferred: money('dues_transferred').notNull(),
+  incomingPays: money('incoming_pays').notNull(),
+  refundPaid: money('refund_paid').notNull().default('0'),
+  status: text('status').notNull().default('open'),
+  voucherId: uuid('voucher_id'),
+});
+
+export const ghSettlementRefunds = pgTable('gh_settlement_refunds', {
+  ...standardColumns({ companyScoped: true }),
+  settlementId: uuid('settlement_id').notNull(),
+  seq: integer('seq').notNull(),
+  dueOn: date('due_on').notNull(),
+  amount: money('amount').notNull(),
+  paidOn: date('paid_on'),
+  accountId: uuid('account_id'),
+  voucherId: uuid('voucher_id'),
+});
+
+export const ghTransferChecklistItems = pgTable('gh_transfer_checklist_items', {
+  ...standardColumns({ companyScoped: true }),
+  replacementId: uuid('replacement_id').notNull(),
+  item: text('item').notNull(),
+  doneOn: date('done_on'),
+  doneBy: uuid('done_by'),
+  note: text('note'),
+});
+
+// ---------------------------------------------------------------- lottery & allocation (P5b-11)
+
+export const ghLotteryDraws = pgTable('gh_lottery_draws', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  docNo: text('doc_no').notNull(),
+  status: text('status').notNull().default('prepared'),
+  algorithm: text('algorithm').notNull(),
+  pools: jsonb('pools').notNull().default([]),
+  seedHash: text('seed_hash'),
+  seedSecret: text('seed_secret'),
+  seed: text('seed'),
+  witnesses: jsonb('witnesses').notNull().default([]),
+  committedAt: tz('committed_at'),
+  drawnAt: tz('drawn_at'),
+  revealedAt: tz('revealed_at'),
+  verified: boolean('verified'),
+  supersededReason: text('superseded_reason'),
+});
+
+export const ghAllocations = pgTable('gh_allocations', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  drawId: uuid('draw_id'),
+  rosterId: uuid('roster_id').notNull(),
+  memberId: uuid('member_id').notNull(),
+  unitId: uuid('unit_id').notNull(),
+  unitCode: text('unit_code').notNull(),
+  floor: text('floor'),
+  aptType: text('apt_type').notNull(),
+  sizeSft: qty('size_sft'),
+  pool: text('pool').notNull(),
+  ticket: integer('ticket').notNull(),
+  status: text('status').notNull().default('allotted'),
+  handedOverOn: date('handed_over_on'),
+  handoverChecklist: jsonb('handover_checklist').notNull().default([]),
+  handoverException: text('handover_exception'),
+});
+
+export const ghProjectClosures = pgTable('gh_project_closures', {
+  ...standardColumns({ companyScoped: true }),
+  projectId: uuid('project_id').notNull(),
+  signedOffBy: uuid('signed_off_by'),
+  signedOffOn: date('signed_off_on'),
+  signOffNote: text('sign_off_note'),
+  checks: jsonb('checks').notNull().default([]),
+  closedOn: date('closed_on'),
+});
+
+/** Columns of real_estate's units read for the apartment inventory (never written here). */
+export const reUnits = pgTable('re_units', {
+  id: uuid('id').primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  deletedAt: tz('deleted_at'),
+  projectId: uuid('project_id').notNull(),
+  floorId: uuid('floor_id'),
+  code: text('code').notNull(),
+  unitType: text('unit_type').notNull(),
+  sizeSft: qty('size_sft'),
+  ownership: text('ownership').notNull(),
+});
+
+/** Columns of real_estate's floors (the apartment's floor on results and letters). */
+export const reFloors = pgTable('re_floors', {
+  id: uuid('id').primaryKey(),
+  title: text('title').notNull(),
 });

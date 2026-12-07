@@ -349,6 +349,37 @@ export class RealEstateService {
   }
 
   /** A new project gets its own cost centre (code = project code), through core_admin. */
+  /**
+   * Closes a project for another module (public): group housing closes a group project once every
+   * apartment is handed over and its joint account is settled (P5b-11). The caller checked its
+   * permission and preconditions.
+   */
+  async closeProject(repo: RepoContext, projectId: string): Promise<void> {
+    const [p] = await repo.tx
+      .select({ id: reProjects.id, status: reProjects.status, version: reProjects.version })
+      .from(reProjects)
+      .where(
+        and(
+          eq(reProjects.id, projectId),
+          eq(reProjects.companyId, companyOf(repo)),
+          isNull(reProjects.deletedAt),
+        ),
+      )
+      .for('update');
+    if (!p) throw new AppError('NOT_FOUND', 'Project not found');
+    if (p.status === 'closed') return;
+    await repo.tx
+      .update(reProjects)
+      .set({
+        status: 'closed',
+        version: p.version + 1,
+        updatedAt: new Date(),
+        updatedBy: repo.userId,
+      })
+      .where(eq(reProjects.id, projectId));
+    await this.audit(repo, 'update', 'real_estate.project', projectId, { status: 'closed' });
+  }
+
   async ensureProjectCostCenter(repo: RepoContext, projectId: string) {
     const [p] = await repo.tx
       .select({

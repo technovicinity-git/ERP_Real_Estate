@@ -3,6 +3,18 @@
 // Public surface: the service (land unit status, members, Groups, roster) — never the tables.
 import { fileURLToPath } from 'node:url';
 
+export { type AllocRouteServices } from './alloc-routes.js';
+export {
+  addMonths,
+  drawPool,
+  LOTTERY_ALGORITHM,
+  newSeed,
+  refundSchedule,
+  seededShuffle,
+  seedHash,
+  seedMatches,
+  settlementOf,
+} from './alloc-rules.js';
 export {
   ExecutionService,
   OVERRUN_ENTITY,
@@ -25,7 +37,19 @@ export {
   groupHousingHooks,
   HOOK_KEYS,
 } from './hooks.js';
-export { reconcileFundingJob, type ReconcileJobDeps } from './jobs.js';
+export {
+  flagDefaultersJob,
+  type FlagDefaultersJobDeps,
+  reconcileFundingJob,
+  type ReconcileJobDeps,
+} from './jobs.js';
+export {
+  ALLOCATION_ENTITY,
+  DRAW_DOC_TYPE,
+  type FundClosePort,
+  LotteryService,
+  type ProjectClosePort,
+} from './lottery-service.js';
 export { manifest } from './manifest.js';
 export { type PlanRouteServices } from './plan-routes.js';
 export {
@@ -47,6 +71,12 @@ export {
   GroupProjectService,
   type ProjectPort,
 } from './project-service.js';
+export {
+  DEFAULTER_JOB,
+  REPLACEMENT_DOC_TYPE,
+  ReplacementService,
+  SETTLEMENT_ENTITY,
+} from './replacement-service.js';
 export { groupHousingRoutes, type GroupHousingRouteServices, type RouteKit } from './routes.js';
 export { landCostFor, landStatusOf, planLandUnits, saleProgress, unitSalePrice } from './rules.js';
 export {

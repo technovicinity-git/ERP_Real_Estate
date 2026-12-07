@@ -745,10 +745,30 @@ export class FundingService {
       select coalesce(sum(case when to_company_id = ${book.id} then amount else -amount end), 0)::text as amount
       from acc_inter_book_transfers
       where status = 'posted' and deleted_at is null and (company_id = ${book.id} or to_company_id = ${book.id})`);
+    // Replacement settlements (P5b-10): paid-in moved off the outgoing member, refunds paid out.
+    const settled = await repo.tx.execute<{
+      paid_in: string;
+      direct: string;
+      refunded: string;
+    }>(sql`
+      select coalesce(sum(s.paid_in), 0)::text as paid_in,
+        coalesce(sum(s.direct_payment), 0)::text as direct,
+        coalesce((select sum(r.amount) from gh_settlement_refunds r
+          join gh_settlements x on x.id = r.settlement_id
+          where x.project_id = ${projectId} and r.paid_on is not null and r.deleted_at is null), 0)::text as refunded
+      from gh_settlements s
+      where s.project_id = ${projectId} and s.deleted_at is null and s.voucher_id is not null`);
+    const st = settled.rows[0] ?? { paid_in: '0', direct: '0', refunded: '0' };
     const expectedA = sumReceived
       .minus(expenses.rows[0]?.amount ?? '0')
-      .plus(transfers.rows[0]?.amount ?? '0');
-    const known = new Set([DEPOSIT_ENTITY, EXPENSE_ENTITY, 'accounting.inter_book_transfer']);
+      .plus(transfers.rows[0]?.amount ?? '0')
+      .minus(st.refunded);
+    const known = new Set([
+      DEPOSIT_ENTITY,
+      EXPENSE_ENTITY,
+      'accounting.inter_book_transfer',
+      'group_housing.settlement_refund',
+    ]);
     const itemsA: CheckItem[] = flows.rows
       .filter((f) => !known.has(f.source ?? '') && !D(f.amount).isZero())
       .map((f) => ({
@@ -767,7 +787,8 @@ export class FundingService {
     const itemsB: CheckItem[] = liab.rows
       .filter((r) => !r.party && !D(r.amount).isZero())
       .map((r) => ({ kind: 'no_member', ref: 'no member', amount: m2(r.amount), date: null }));
-    const diffB = liability.minus(sumReceived);
+    const expectedB = sumReceived.minus(st.paid_in).plus(st.direct);
+    const diffB = liability.minus(expectedB);
     // (c) every deposit has its voucher, every deposit voucher its deposit (net per deposit id).
     const posted = await repo.tx.execute<{
       source_id: string;
@@ -815,7 +836,7 @@ export class FundingService {
       {
         key: 'b' as const,
         ok: diffB.isZero() && !itemsB.length,
-        expected: m2(sumReceived),
+        expected: m2(expectedB),
         actual: m2(liability),
         difference: m2(diffB),
         items: itemsB,

@@ -52,6 +52,8 @@ export const HOOK_KEYS = {
   requirement: 'group_housing.project_requirement',
   committee: 'group_housing.committee',
   committeeRegister: 'group_housing.committee.register',
+  settlement: 'group_housing.settlement',
+  allocation: 'group_housing.allocation',
 } as const;
 
 /** Seats one person holds at a time (any number of plain `member` seats). */
@@ -70,9 +72,13 @@ const idOf = (ctx: EntityHookContext) => {
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
 
 /** Made on the sale screens (posting, numbering, units): never through the generic API. */
-const readOnly = (what: string): EntityHookSet => {
+const readOnly = (
+  what: string,
+  code = 'use_sale_screen',
+  where = 'the land unit sale screens',
+): EntityHookSet => {
   const refuse = () => {
-    throw rule('use_sale_screen', `${what} are made on the land unit sale screens`);
+    throw rule(code, `${what} are made on ${where}`);
   };
   return { beforeCreate: refuse, beforeUpdate: refuse, beforeDelete: refuse };
 };
@@ -208,6 +214,17 @@ export function groupHousingHooks(service: GroupHousingService) {
   };
   entityHooks[HOOK_KEYS.unitSale] = readOnly('Land unit sales');
   entityHooks[HOOK_KEYS.unitSalePayment] = readOnly('Land unit receipts');
+  // Made on the replacement and lottery screens (P5b-10, P5b-11).
+  entityHooks[HOOK_KEYS.settlement] = readOnly(
+    'Settlements',
+    'use_replacement_screen',
+    'the replacement screen',
+  );
+  entityHooks[HOOK_KEYS.allocation] = readOnly(
+    'Allocations',
+    'use_lottery_screen',
+    'the lottery screen',
+  );
   entityHooks[HOOK_KEYS.requirement] = {
     async beforeCreate(ctx) {
       const projectId = str(ctx.record['project_id']) ?? '';

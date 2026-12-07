@@ -32,6 +32,7 @@ import {
   GroupHousingService,
   PlanningService,
   ProjectFunds,
+  ReplacementService,
 } from '@nexus/module-group-housing';
 import {
   AfterSaleService,
@@ -245,9 +246,17 @@ const reconcileFunding =
         return {
           funding: new FundingService(gh, funds, planning, numbering),
           enabled: () => modules.hasFeature('group_housing.funding'),
+          replacements: new ReplacementService(gh, funds, planning, numbering),
         };
       })()
     : undefined;
+// Defaulters flagged daily (P5b-10); only with the replacement feature on.
+const flagDefaulters = reconcileFunding
+  ? {
+      replacements: reconcileFunding.replacements,
+      enabled: () => modules.hasFeature('group_housing.replacement'),
+    }
+  : undefined;
 
 const worker = await startWorker({
   license,
@@ -292,6 +301,7 @@ const worker = await startWorker({
     lateFees,
     rentInvoices,
     reconcileFunding,
+    flagDefaulters,
   ),
   logger,
   concurrency: config.concurrency,

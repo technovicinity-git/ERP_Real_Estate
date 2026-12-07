@@ -177,17 +177,17 @@ export function Section({
 
 // ---------------------------------------------------------------- project picker
 
-const PICKER: Record<
-  'planning' | 'funding' | 'execution',
-  { title: MessageKey; help: MessageKey }
-> = {
+export type ProjectSection = 'planning' | 'funding' | 'execution' | 'replacement' | 'allocation';
+const PICKER: Record<ProjectSection, { title: MessageKey; help: MessageKey }> = {
   planning: { title: 'gh.pick.planning', help: 'gh.pick.planningHelp' },
   funding: { title: 'gh.pick.funding', help: 'gh.pick.fundingHelp' },
   execution: { title: 'gh.pick.execution', help: 'gh.pick.executionHelp' },
+  replacement: { title: 'gh.pick.replacement', help: 'gh.pick.replacementHelp' },
+  allocation: { title: 'gh.pick.allocation', help: 'gh.pick.allocationHelp' },
 };
 
 /** The group projects, each opening the section (one card per project). */
-export function ProjectPicker({ section }: { section: 'planning' | 'funding' | 'execution' }) {
+export function ProjectPicker({ section }: { section: ProjectSection }) {
   const { t } = useI18n();
   const projects = useGroupProjects();
   if (projects.isPending) return <Loading />;
@@ -240,18 +240,22 @@ export function ProjectTabs({
   current,
 }: {
   projectId: string;
-  current: 'project' | 'planning' | 'funding' | 'execution';
+  current: 'project' | ProjectSection;
 }) {
   const { t } = useI18n();
   const tabs = [
     ['planning', 'gh.pick.planning', 'gh.plan.read'],
     ['funding', 'gh.pick.funding', 'gh.deposit.read'],
     ['execution', 'gh.pick.execution', 'gh.task.read'],
+    ['replacement', 'gh.pick.replacement', 'gh.replacement.read'],
+    ['allocation', 'gh.pick.allocation', 'gh.allocation.read'],
   ] as const;
   const can = {
     'gh.plan.read': useCan('gh.plan.read'),
     'gh.deposit.read': useCan('gh.deposit.read'),
     'gh.task.read': useCan('gh.task.read'),
+    'gh.replacement.read': useCan('gh.replacement.read'),
+    'gh.allocation.read': useCan('gh.allocation.read'),
   };
   return (
     <nav aria-label={t('gh.pick.sections')} className="flex flex-wrap gap-1 border-b">

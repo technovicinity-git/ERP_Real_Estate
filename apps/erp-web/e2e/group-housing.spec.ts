@@ -8,6 +8,7 @@
 import type { Page } from '@playwright/test';
 
 import { ALL_MENU_PERMISSIONS, meFixture } from '../test/fixtures/me';
+import { ALLOC_PROJECT_ID } from './mock-group-alloc';
 import { GROUP_ID, KNOWN_PARTY, LAND_ID, MockGroupHousing } from './mock-group-housing';
 import { PLAN_ID, PLAN_PROJECT_ID } from './mock-group-plan';
 import {
@@ -439,5 +440,99 @@ test.describe('group housing joint account in Bangla', () => {
     await expect(page.getByRole('heading', { name: 'যৌথ হিসাব · Lake View Tower' })).toBeVisible();
     await expectNoA11yViolations(page);
     await screenshot(page, 'joint-account-dashboard-bn');
+  });
+});
+
+const ALLOC = [
+  ...PLANNING,
+  'menu.gh.replacement',
+  'menu.gh.allocation',
+  'gh.replacement.read',
+  'gh.replacement.create',
+  'gh.replacement.update',
+  'gh.replacement.submit',
+  'gh.replacement.approve',
+  'gh.settlement.update',
+  'gh.transfer_checklist.complete',
+  'gh.lottery.read',
+  'gh.lottery.prepare',
+  'gh.lottery.draw',
+  'gh.lottery.redraw',
+  'gh.allocation.read',
+  'gh.allocation.update',
+  'gh.closure.read',
+  'gh.closure.update',
+];
+
+test.describe('group housing replacement and lottery', () => {
+  test.beforeEach(({ api }) => {
+    api.me = meFixture({ permissions: ALLOC });
+    api.groupHousing = new MockGroupHousing();
+  });
+
+  test('defaulters board → a submitted replacement is approved with its settlement', async ({
+    page,
+    api,
+  }) => {
+    await page.goto(`/group-housing/replacement/${ALLOC_PROJECT_ID}`);
+    await ready(page);
+    await expect(page.getByText('M-0042 · Rahim Uddin')).toBeVisible();
+    await expect(page.getByText('4 months overdue · 2 units')).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'defaulters-board');
+
+    await page.getByRole('link', { name: 'RP-2026-00004' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Replacement RP-2026-00004' })).toBeVisible();
+    // Settlement from the real calculation: 8,40,000 − 84,000 − 10,000 = 7,46,000.
+    await expect(page.getByText('7,46,000.00').first()).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'replacement-submitted');
+    await page.getByRole('button', { name: 'Approve ▸' }).click();
+    await expect(page.getByText('Replacement approved: settlement posted')).toBeVisible();
+    await expect(page.getByText('Posted as JV-2026-00044')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pay refund' })).toHaveCount(3);
+    expect(api.groupHousing.alloc.calls.at(-1)).toMatchObject({
+      action: 'approve',
+      body: { version: 2 },
+    });
+  });
+
+  test('lottery: the committed hash, the draw by pool and the verified reveal', async ({
+    page,
+    api,
+  }) => {
+    await page.goto(`/group-housing/allocation/${ALLOC_PROJECT_ID}`);
+    await ready(page);
+    await expect(page.getByText('matches').first()).toBeVisible();
+    await expect(page.getByText('Seed committed')).toBeVisible();
+    await expectNoA11yViolations(page);
+
+    await page.getByRole('button', { name: 'Run the draw ▸' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Run the draw ▸' }).click();
+    await expect(page.getByRole('heading', { name: 'Result (4)' })).toBeVisible();
+    await expect(page.getByText('Allocation register (4)')).toBeVisible();
+    await page.getByRole('button', { name: 'Reveal seed ▸' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Reveal seed ▸' }).click();
+    await expect(
+      page.getByText('Verified: the revealed seed matches', { exact: false }),
+    ).toBeVisible();
+    await noToasts(page);
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'lottery-draw');
+    expect(api.groupHousing.alloc.calls.map((c) => c.action)).toEqual(['run', 'reveal']);
+  });
+});
+
+test.describe('group housing lottery in Bangla', () => {
+  test.use({ locale: 'bn-BD' });
+
+  test('the allocation page reads in Bangla', async ({ page, api }) => {
+    api.me = meFixture({ permissions: ALLOC });
+    api.groupHousing = new MockGroupHousing();
+    await page.goto(`/group-housing/allocation/${ALLOC_PROJECT_ID}`);
+    await ready(page);
+    await expect(page.getByText('সিড প্রতিশ্রুত')).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'lottery-draw-bn');
   });
 });

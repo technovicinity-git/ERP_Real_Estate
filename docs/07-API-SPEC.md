@@ -538,7 +538,7 @@ Leases are drafted and edited (draft only; an active lease's note only) through 
 | `POST /accounting/inter-book-transfers/:id/approve {version}` → `{transfer}` (paying book only; posts the payment and receipt vouchers; 422 `self_approval`, `not_draft`, `approve_in_paying_book`) | `acc.inter_book_transfer.approve` |
 | `POST /accounting/inter-book-transfers/:id/cancel {version, reason}` → `{transfer}` (draft only) | `acc.inter_book_transfer.cancel` |
 
-### 4.x Group housing (built P5b-02 … P5b-09)
+### 4.x Group housing (built P5b-02 … P5b-11)
 | Route | Key |
 |---|---|
 | `GET /group-housing/lands/:id/units` → `{land{…counters, status}, units[{id, seq, code, ownerType, shareBasis, sizeDecimal, status, reservedUntil, member, saleId}]}` | `gh.land.read` |
@@ -582,6 +582,27 @@ Planning, funding and execution (P5b-07 … P5b-09). All money in and out is dec
 | `POST /group-housing/tasks/:id/expenses {date, amount, description, billRef?, partyId?, accountId}` → 201 detail — posted in the fund book (422 `overrun_needs_cover`, `overrun_blocked` with `over`) · `POST …/expenses/:expenseId/cancel {reason}` (voucher reversed) | `gh.expense.create` / `.delete` |
 | `POST /group-housing/tasks/:id/overrun {amount, reason}` → 201 detail — a cover request under the project's policy with the postings preview (422 `overrun_blocked`, `cover_pending`, `contingency_exhausted`) | `gh.task.update` |
 | `POST /group-housing/overruns/:id/approve {version, comment?}` · `…/reject {version, comment}` → detail (approve applies the policy: contingency drawn, extra installments next month, or the company's transfer) | `gh.overrun.approve` |
+
+Defaults & replacement, lottery & allocation and closure (P5b-10, P5b-11). Posting actions also need access to the project's fund book.
+
+| Route | Key |
+|---|---|
+| `GET /group-housing/projects/:id/defaulters` → `{rule{months, amount}, defaulters[{…, overdueAmount, overdueMonths, oldestDue, defaulterSince, replacement}], upToDate, replacements[]}` (flags refreshed) | `gh.replacement.read` |
+| `POST /group-housing/projects/:id/replacements/preview` · `POST …/replacements {outgoingRosterId, incomingMemberId, units?, effectiveOn, payMode = joint_account, refundCount = 1, refundStart?}` → preview `{outgoing, incoming, units, figures{paidIn, forfeiture, adminFee, refundOwed, directPayment, duesTransferred, futureMonths, futureAmount, incomingPays, refunds[], postings[]}}` / 201 `{replacement}` (422 `not_active`, `replacement_open`, `already_on_roster`; 400 `same_member`, `too_many`, `before_last_paid`) | `gh.replacement.create` |
+| `GET /group-housing/replacements/:id` → `{replacement{…preview, docNo, status, voucher, settlement{status, refundPaid, refunds[]}, checklist[], accounts}}` · `PATCH …/:id {…input, version}` (draft or rejected) · `POST …/cancel {version, comment?}` | `gh.replacement.read` / `.update` |
+| `POST /group-housing/replacements/:id/submit {version}` | `gh.replacement.submit` |
+| `POST /group-housing/replacements/:id/approve {version, comment?}` (posts the settlement in the fund book, moves open installments, adds the takeover installment, roster rows, refund schedule, checklist) · `…/reject {version, comment}` | `gh.replacement.approve` |
+| `POST /group-housing/replacements/:id/refunds {refundId, date, accountId}` (Dr refund payable / Cr cash/bank; 422 `refund_paid`) | `gh.settlement.update` |
+| `POST /group-housing/replacements/:id/checklist {item, done, date?, note?}` (all ticked + refunds paid → `settled`, land units pass to the incoming member) | `gh.transfer_checklist.complete` |
+| `GET /group-housing/projects/:id/inventory` → `{rows[{type, sizeSft, apartments, landowner, entitled, ok}], missingEntitlement, unmatchedUnits, ready, minWitnesses, seats}` · `GET /group-housing/draws/:id` · `POST /group-housing/draws/:id/verify {seed?}` → `{seed, seedHash, hashMatches, rerunMatches, allocations}` (422 `draw_not_revealed` without a seed) | `gh.lottery.read` |
+| `POST /group-housing/projects/:id/draws` (422 `draw_exists`) · `POST /group-housing/draws/:id/commit {version, witnessSeatIds}` (422 `entitlement_mismatch`, `too_few_witnesses`; 400 `not_a_seat`) | `gh.lottery.prepare` |
+| `POST /group-housing/draws/:id/run {version, pool?}` (one pool or every pool left) · `…/reveal {version}` (stores the seed and `verified`) | `gh.lottery.draw` |
+| `POST /group-housing/draws/:id/redraw {version, reason}` → 201 the new prepared draw (the old one superseded with its result; allocations cancelled; 422 `handover_done`) | `gh.lottery.redraw` |
+| `GET /group-housing/projects/:id/allocation` → `{draws[], allocations[{…, unitCode, floor, type, status, handedOverOn, memberDue}]}` | `gh.allocation.read` |
+| `POST /group-housing/allocations/:id/handover {date, checklist[], exception?}` (422 `dues_open` without the exception, `draw_not_revealed`) | `gh.allocation.update` |
+| `GET /group-housing/projects/:id/closure` → `{checks[handovers, fund_balance, refunds, settlements, sign_off], canClose, closedOn}` · `POST …/closure/sign-off {note?}` · `POST …/closure/close {confirm: true}` (422 `closure_blocked` with the open checks; closes the project and its fund book) | `gh.closure.read` / `.update` |
+
+Settlements and allocations are read-only registers in the generic entity API (`/e/group_housing.settlement`, `/e/group_housing.allocation`; writes refused with `use_replacement_screen` / `use_lottery_screen`); prints `gh_settlement_statement` and `gh_allotment_letter` (EN/BN).
 
 ### 4.y Real-estate reports and dashboard (built P5-16)
 Through the report API (`/reports/:key/run`, P2-15) and dashboards (`/dashboards/:key`, P2-16): `re.unit_availability`, `re.booking_register`, `re.sales_register`, `re.collection_register` (date, mode, officer), `re.collection_by_month`, `re.collection_by_mode`, `re.dues_aging` (0–30/31–60/61–90/90+), `re.collection_forecast` (by month), `re.customer_statement` (needs `doc`), `re.project_sales_collection`, `re.cancellation_register`, `re.commission_payable`, `re.landowner_allocation`, `re.budget_vs_actual`, `re.registration_handover`, `re.cheque_register` (pending/cleared/bounced), `re.rent_roll`, `re.rent_arrears`; dashboard `re.management`. Access `report.<key>` / `dashboard.re.management`; rows limited by the view's scope permission (below, 09 §4.5).

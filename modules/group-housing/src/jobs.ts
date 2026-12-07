@@ -7,6 +7,7 @@ import { companies, type Database, withTenant } from '@nexus/db';
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { type FundingService, RECONCILE_JOB } from './funding-service.js';
+import { DEFAULTER_JOB, type ReplacementService } from './replacement-service.js';
 
 export interface ReconcileJobDeps {
   funding: FundingService;
@@ -47,6 +48,61 @@ export function reconcileFundingJob(deps: ReconcileJobDeps) {
             }),
           );
           if (runs.length) results.push({ company: company.code, runs });
+        } catch (error) {
+          results.push({
+            company: company.code,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      return { companies: results };
+    },
+  };
+}
+
+export interface FlagDefaultersJobDeps {
+  replacements: ReplacementService;
+  /** The replacement feature is on (`modules.hasFeature('group_housing.replacement')`). */
+  enabled: () => boolean;
+}
+
+/**
+ * Daily: roster members whose overdue installments reach the project's rule (months, or an
+ * amount) become defaulters; members back in order are active again (§9, P5b-10).
+ */
+export function flagDefaultersJob(deps: FlagDefaultersJobDeps) {
+  return {
+    key: DEFAULTER_JOB,
+    label: { en: 'Flag defaulting members', bn: 'খেলাপি সদস্য চিহ্নিত করা' },
+    everyMs: 24 * 60 * 60 * 1000,
+    defaultMode: 'auto' as const,
+    async run(ctx: { db: Database; tenantId: string }) {
+      if (!deps.enabled()) return { skipped: 'feature_off' };
+      const list = await withTenant({ db: ctx.db, tenantId: ctx.tenantId }, (tx) =>
+        tx
+          .select({ id: companies.id, code: companies.code })
+          .from(companies)
+          .where(
+            and(
+              eq(companies.tenantId, ctx.tenantId),
+              eq(companies.kind, 'company'),
+              isNull(companies.deletedAt),
+            ),
+          ),
+      );
+      const results: Record<string, unknown>[] = [];
+      for (const company of list) {
+        try {
+          const projects = await withTenant({ db: ctx.db, tenantId: ctx.tenantId }, (tx) =>
+            deps.replacements.flagAll({
+              tx,
+              tenantId: ctx.tenantId,
+              companyId: company.id,
+              companyIds: [company.id],
+              userId: null,
+            }),
+          );
+          if (projects.length) results.push({ company: company.code, projects });
         } catch (error) {
           results.push({
             company: company.code,
