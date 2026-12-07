@@ -242,6 +242,10 @@ const payrollRun = {
       key: 'period',
       type: 'text',
       label: t('Month', 'মাস'),
+      help: t(
+        'Year and month as YYYY-MM, for example 2026-12 for December 2026.',
+        'বছর ও মাস YYYY-MM আকারে, যেমন ডিসেম্বর ২০২৬-এর জন্য 2026-12।',
+      ),
       storage: 'column',
       required: true,
       validation: { pattern: '^\\d{4}-(0[1-9]|1[0-2])$' },
