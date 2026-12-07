@@ -11,6 +11,7 @@ import {
   expect,
   expectNoA11yViolations,
   heading,
+  pageOverflowX,
   ready,
   screenshot,
   test,
@@ -166,9 +167,7 @@ test('Bangla, and the phone layout never scrolls sideways', async ({
     await expect(heading(page)).toHaveText(title);
     await expectNoA11yViolations(page);
     await screenshot(page, shot);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
+    const overflow = await pageOverflowX(page);
     expect(overflow).toBeLessThanOrEqual(0);
   }
 });

@@ -105,6 +105,45 @@ describe('Sidebar', () => {
     render(<Sidebar label="N" groups={groups} collapsed="auto" />);
     expect(screen.getByText('Units').className).toContain('xl:not-sr-only');
   });
+
+  it('groups open and close from their heading (a disclosure button)', async () => {
+    function Harness() {
+      const [closed, setClosed] = useState<string[]>([]);
+      return (
+        <Sidebar
+          label="N"
+          groups={groups}
+          closedGroups={closed}
+          onToggleGroup={(id) =>
+            setClosed((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))
+          }
+        />
+      );
+    }
+    render(<Harness />);
+    const toggle = screen.getByRole('button', { name: 'Real Estate' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('list', { name: 'Real Estate' }).className).not.toMatch(/(^| )hidden/);
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('list', { name: 'Real Estate', hidden: true }).className).toContain(
+      'hidden',
+    );
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('the icon-only rail lists every icon even for a closed group', () => {
+    render(
+      <Sidebar label="N" groups={groups} collapsed closedGroups={['re']} onToggleGroup={vi.fn()} />,
+    );
+    expect(screen.getByRole('list', { name: 'Real Estate' }).className).not.toMatch(/(^| )hidden/);
+  });
+
+  it('without onToggleGroup the heading is plain text', () => {
+    render(<Sidebar label="N" groups={groups} />);
+    expect(screen.queryByRole('button', { name: 'Real Estate' })).toBeNull();
+  });
 });
 
 describe('Topbar', () => {

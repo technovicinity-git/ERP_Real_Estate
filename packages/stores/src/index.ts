@@ -9,6 +9,7 @@ export {
 } from './grid.store.js';
 export {
   createNavStore,
+  MAX_CLOSED_GROUPS,
   MAX_FAVORITES,
   MAX_RECENT,
   NAV_STORAGE_KEY,

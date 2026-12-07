@@ -20,6 +20,8 @@ export type NavEntry = z.infer<typeof NavEntrySchema>;
 
 export const MAX_FAVORITES = 20;
 export const MAX_RECENT = 10;
+/** Sidebar groups the user closed (ids like "recent", "real_estate"). */
+export const MAX_CLOSED_GROUPS = 50;
 
 export interface NavState {
   favorites: readonly NavEntry[];
@@ -35,6 +37,10 @@ export interface NavState {
   /** Returns the cleared list (for Undo). */
   clearRecent: () => readonly NavEntry[];
   restoreRecent: (entries: readonly NavEntry[]) => void;
+  /** Sidebar groups shown closed (only their heading); every other group is open. */
+  closedGroups: readonly string[];
+  /** Opens a closed group or closes an open one. */
+  toggleGroup: (id: string) => void;
 }
 
 export const NAV_STORAGE_KEY = 'nexus.nav';
@@ -43,6 +49,8 @@ const NAV_STORAGE_VERSION = 1;
 const PersistedNav = z.object({
   favorites: z.array(NavEntrySchema).max(MAX_FAVORITES),
   recent: z.array(NavEntrySchema).max(MAX_RECENT),
+  // Absent in data saved before groups could be closed.
+  closedGroups: z.array(z.string().min(1).max(100)).max(MAX_CLOSED_GROUPS).default([]),
 });
 
 export interface NavStoreOptions {
@@ -57,6 +65,7 @@ export function createNavStore({ storage }: NavStoreOptions = {}) {
         (set, get) => ({
           favorites: [],
           recent: [],
+          closedGroups: [],
           toggleFavorite: (entry) => {
             const { favorites } = get();
             if (favorites.some((f) => f.href === entry.href)) {
@@ -111,13 +120,29 @@ export function createNavStore({ storage }: NavStoreOptions = {}) {
           },
           restoreRecent: (entries) =>
             set({ recent: entries.slice(0, MAX_RECENT) }, false, 'nav/restoreRecent'),
+          toggleGroup: (id) => {
+            const { closedGroups } = get();
+            set(
+              {
+                closedGroups: closedGroups.includes(id)
+                  ? closedGroups.filter((g) => g !== id)
+                  : [...closedGroups, id].slice(-MAX_CLOSED_GROUPS),
+              },
+              false,
+              'nav/toggleGroup',
+            );
+          },
         }),
         {
           name: NAV_STORAGE_KEY,
           version: NAV_STORAGE_VERSION,
           storage: createJSONStorage(() => storage ?? safeStorage(() => window.localStorage)),
-          partialize: ({ favorites, recent }) => ({ favorites, recent }),
-          migrate: () => ({ favorites: [], recent: [] }),
+          partialize: ({ favorites, recent, closedGroups }) => ({
+            favorites,
+            recent,
+            closedGroups,
+          }),
+          migrate: () => ({ favorites: [], recent: [], closedGroups: [] }),
           // Stored data is untrusted: anything that doesn't validate is ignored.
           merge: (persisted, current) => {
             const parsed = PersistedNav.safeParse(persisted);

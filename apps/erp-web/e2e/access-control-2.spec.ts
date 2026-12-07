@@ -16,6 +16,7 @@ import {
   expectNoA11yViolations,
   hasRail,
   heading,
+  pageOverflowX,
   ready,
   screenshot,
   test,
@@ -350,9 +351,7 @@ test.describe('Bangla and phone', () => {
     for (const url of ['/admin/approvals', '/admin/roles/compare']) {
       await page.goto(url);
       await expect(heading(page)).toBeVisible();
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
+      const overflow = await pageOverflowX(page);
       expect(overflow).toBeLessThanOrEqual(0);
     }
     await screenshot(page, 'en-approvals');

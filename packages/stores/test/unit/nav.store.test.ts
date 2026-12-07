@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   createNavStore,
+  MAX_CLOSED_GROUPS,
   MAX_FAVORITES,
   MAX_RECENT,
   NAV_STORAGE_KEY,
@@ -127,5 +128,32 @@ describe('persistence (localStorage, per device)', () => {
     expect(nav.getState().favorites).toEqual([]);
     nav.getState().toggleFavorite(entry(9));
     expect(nav.getState().favorites).toHaveLength(1);
+  });
+});
+
+describe('sidebar groups', () => {
+  it('toggles a group closed and open again, and keeps the choice after a reload', async () => {
+    const nav = createNavStore();
+    nav.getState().toggleGroup('recent');
+    nav.getState().toggleGroup('real_estate');
+    nav.getState().toggleGroup('recent');
+    expect(nav.getState().closedGroups).toEqual(['real_estate']);
+    const reloaded = createNavStore();
+    await reloaded.persist.rehydrate();
+    expect(reloaded.getState().closedGroups).toEqual(['real_estate']);
+  });
+
+  it('reads data saved before groups could close (no closedGroups) and caps the list', async () => {
+    localStorage.setItem(
+      NAV_STORAGE_KEY,
+      JSON.stringify({ state: { favorites: [entry(1)], recent: [] }, version: 1 }),
+    );
+    const nav = createNavStore();
+    await nav.persist.rehydrate();
+    expect(nav.getState().favorites).toEqual([entry(1)]);
+    expect(nav.getState().closedGroups).toEqual([]);
+    for (let i = 0; i <= MAX_CLOSED_GROUPS; i += 1) nav.getState().toggleGroup(`g${i}`);
+    expect(nav.getState().closedGroups).toHaveLength(MAX_CLOSED_GROUPS);
+    expect(nav.getState().closedGroups[0]).toBe('g1');
   });
 });

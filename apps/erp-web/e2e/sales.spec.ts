@@ -7,7 +7,15 @@
 // collection end to end. The API is mocked with the module's real rules (e2e/mock-sales.ts).
 import { ALL_MENU_PERMISSIONS, meFixture } from '../test/fixtures/me';
 import { BOUNCED_SALE_ID, SALE_BOOKING_ID, SALE_ID } from './mock-sales';
-import { expect, expectNoA11yViolations, heading, ready, screenshot, test } from './support';
+import {
+  expect,
+  expectNoA11yViolations,
+  heading,
+  pageOverflowX,
+  ready,
+  screenshot,
+  test,
+} from './support';
 
 test.use({ locale: 'en-US' });
 
@@ -187,9 +195,7 @@ test.describe('Receive payment', () => {
     await page.goto(`/real-estate/sales/${SALE_ID}`);
     await ready(page);
     // Nothing widens the page on a phone (screen-reader text inside scrolling tables included).
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      page.viewportSize()!.width,
-    );
+    expect(await pageOverflowX(page)).toBeLessThanOrEqual(0);
     await page.getByRole('link', { name: 'Receive payment' }).last().click();
     const amount = page.getByLabel('Amount (৳)');
     await expect(amount).toHaveValue('3,99,400');

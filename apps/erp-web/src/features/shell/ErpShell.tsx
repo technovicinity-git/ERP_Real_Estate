@@ -53,6 +53,8 @@ export function ErpShell({ children }: { children: ReactNode }) {
   const companyId = useSessionStore((s) => s.companyId);
   const favorites = useNavStore((s) => s.favorites);
   const recent = useNavStore((s) => s.recent);
+  const closedGroups = useNavStore((s) => s.closedGroups);
+  const toggleGroup = useNavStore((s) => s.toggleGroup);
 
   useRecordRecent();
 
@@ -90,6 +92,9 @@ export function ErpShell({ children }: { children: ReactNode }) {
           label={navLabel}
           groups={groups}
           linkComponent={MenuLink}
+          // Groups open and close from their heading; the choice is kept on this device.
+          closedGroups={closedGroups}
+          onToggleGroup={toggleGroup}
           // The drawer always shows labels; the rail follows the user's choice.
           collapsed={placement === 'drawer' ? false : collapsed ? true : 'auto'}
           footer={placement === 'rail' ? <SidebarCollapseToggle /> : undefined}

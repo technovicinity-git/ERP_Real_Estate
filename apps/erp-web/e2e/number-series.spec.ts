@@ -6,7 +6,15 @@ import type { Page } from '@playwright/test';
 
 import { ALL_MENU_PERMISSIONS, meFixture } from '../test/fixtures/me';
 import type { MockApi } from './mock-api';
-import { expect, expectNoA11yViolations, heading, ready, screenshot, test } from './support';
+import {
+  expect,
+  expectNoA11yViolations,
+  heading,
+  pageOverflowX,
+  ready,
+  screenshot,
+  test,
+} from './support';
 
 test.use({ locale: 'en-US' });
 
@@ -135,8 +143,6 @@ test('Bangla, and the phone layout never scrolls sideways', async ({
   await expectNoA11yViolations(page);
   await screenshot(page, 'bn-number-series-dialog');
   await page.keyboard.press('Escape');
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
+  const overflow = await pageOverflowX(page);
   expect(overflow).toBeLessThanOrEqual(0);
 });

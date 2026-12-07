@@ -101,3 +101,18 @@ export const hasRail = (page: Page) => (page.viewportSize()?.width ?? 0) >= 1024
 export async function ready(page: Page) {
   await expect(page.getByRole('combobox', { name: /^(Company|কোম্পানি) / })).toBeVisible();
 }
+
+/**
+ * How far the page scrolls sideways (≤ 0 = it doesn't). Checks the document and the shell's
+ * <main>, which is the scroll container inside the app shell.
+ */
+export function pageOverflowX(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const doc = document.documentElement;
+    const main = document.querySelector('main');
+    return Math.max(
+      doc.scrollWidth - doc.clientWidth,
+      main ? main.scrollWidth - main.clientWidth : 0,
+    );
+  });
+}

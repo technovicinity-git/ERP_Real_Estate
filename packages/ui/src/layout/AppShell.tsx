@@ -4,6 +4,9 @@
 //             sidebar uses collapsed="auto");
 //   < 1024px  the sidebar opens as a drawer (Sheet) from the topbar's menu button.
 // The drawer's open state is controlled by the app (the Zustand ui store, P0-10).
+// The shell fills the viewport and only <main> scrolls (both ways): the rail and the topbar
+// never move, however long or wide the page is. Print goes back to normal flow so the whole
+// page prints.
 import { type ReactNode, useRef } from 'react';
 
 import { cn } from '../lib/cn.js';
@@ -41,8 +44,14 @@ export function AppShell({
   // on close by itself: remember what had focus when it opened and go back there (14 §8).
   const openerRef = useRef<HTMLElement | null>(null);
   return (
-    <div data-slot="app-shell" className={cn('flex min-h-dvh bg-background', className)}>
-      <aside className="sticky top-0 hidden h-dvh shrink-0 border-r lg:block">
+    <div
+      data-slot="app-shell"
+      className={cn(
+        'flex h-dvh overflow-hidden bg-background print:block print:h-auto print:overflow-visible',
+        className,
+      )}
+    >
+      <aside className="hidden h-full shrink-0 border-r lg:block print:hidden">
         {sidebar('rail')}
       </aside>
       <Sheet open={navOpen} onOpenChange={onNavOpenChange}>
@@ -66,9 +75,14 @@ export function AppShell({
           {sidebar('drawer')}
         </SheetContent>
       </Sheet>
-      <div className="flex min-w-0 flex-1 flex-col">
-        {topbar}
-        <main id={mainId} tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none sm:p-6">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col print:block">
+        <div className="shrink-0 print:hidden">{topbar}</div>
+        <main
+          id={mainId}
+          tabIndex={-1}
+          data-scroll-container=""
+          className="relative min-h-0 min-w-0 flex-1 overflow-auto p-4 outline-none sm:p-6 print:overflow-visible"
+        >
           {children}
         </main>
       </div>

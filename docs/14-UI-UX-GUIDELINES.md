@@ -65,6 +65,8 @@ Numbers: tabular figures (`font-variant-numeric: tabular-nums`) in tables and mo
 - **Topbar**: company/branch switcher, **command palette** (Ctrl+K: navigate, search records, run actions like "New collection"), quick-create menu, notifications, approval inbox count, user menu (profile, language EN/BN, theme, density, shortcuts, logout).
 - **Built so far (P0-11/P0-12)**:
   - **Sidebar:** Favorites and Recent (5) groups above the modules. Each group's list is labelled by its heading. Only the module group marks `aria-current`.
+  - **Collapsible groups:** every labelled group (Favorites, Recent, Home, each module) opens and closes from its heading — a disclosure button with `aria-expanded`, keyboard operable, at least 32px tall. The closed groups are remembered per device (`nav` store, `closedGroups`). The icon-only rail always lists every icon (there is no heading there to reopen a group).
+  - **Fixed frame:** the shell fills the viewport and only `<main>` scrolls, vertically and sideways; the rail and the topbar never move, collapsed or not. Screen-level sticky elements (phone action bars, side panels) stick inside `<main>`. Print returns to normal flow without the rail and topbar. E2E width checks use `pageOverflowX` (document and `<main>`).
   - **Topbar:** brand, company switcher, "Search…" (opens the palette), notifications bell, theme, language.
   - **Command palette:** favorites, recent, every visible page (matches EN **and** BN labels), and actions: pin/unpin this page, language, dark mode, switch company, density, sidebar, clear recent, shortcuts.
   - **Favorites/recent:** per device (localStorage, `nav` store) until a user-preferences API exists. Recent records menu pages; records join with P2-11.

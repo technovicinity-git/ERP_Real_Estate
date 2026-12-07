@@ -12,6 +12,7 @@ import {
   expectNoA11yViolations,
   hasRail,
   heading,
+  pageOverflowX,
   ready,
   screenshot,
   test,
@@ -247,9 +248,7 @@ test.describe('screens', () => {
     await page.goto('/admin/roles');
     await page.getByRole('link', { name: 'Role assigner' }).click();
     await expect(page.getByRole('checkbox', { name: 'View users' })).toBeVisible();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
+    const overflow = await pageOverflowX(page);
     expect(overflow).toBeLessThanOrEqual(0);
     await screenshot(page, 'en-admin-role-matrix');
   });

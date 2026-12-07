@@ -9,6 +9,7 @@ import {
   hasRail,
   heading,
   NOT_FOUND_LOAD,
+  ready,
   screenshot,
   test,
 } from './support';
@@ -134,6 +135,64 @@ test.describe('sidebar rail (≥ 1024px)', () => {
     await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
     await page.getByRole('button', { name: 'Expand sidebar' }).click();
     await expect(sidebar).toHaveAttribute('data-collapsed', 'auto');
+  });
+});
+
+test.describe('sidebar groups and a fixed shell', () => {
+  test('a group closes from its heading and stays closed after a reload', async ({ page }) => {
+    await page.goto('/');
+    await showNav(page);
+    const toggle = nav(page).getByRole('button', { name: 'Real estate' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(nav(page).getByRole('link', { name: 'Units' })).toBeVisible();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(nav(page).getByRole('link', { name: 'Units' })).toBeHidden();
+    // Other groups stay open.
+    await expect(nav(page).getByRole('link', { name: 'Dashboard' }).first()).toBeVisible();
+    await expectNoA11yViolations(page);
+
+    await page.reload();
+    await showNav(page);
+    await expect(nav(page).getByRole('button', { name: 'Real estate' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    await nav(page).getByRole('button', { name: 'Real estate' }).press('Enter');
+    await expect(nav(page).getByRole('link', { name: 'Units' })).toBeVisible();
+  });
+
+  test('the rail and the topbar stay put while a long, wide page scrolls (collapsed too)', async ({
+    page,
+  }) => {
+    test.skip(!hasRail(page), 'The rail exists from 1024px');
+    await page.goto('/');
+    // Hydrated first: a node added before that would be a hydration mismatch.
+    await ready(page);
+    const positions = () =>
+      page.evaluate(() => {
+        const rail = document.querySelector('aside')!.getBoundingClientRect();
+        const bar = document.querySelector('[data-slot="topbar"]')!.getBoundingClientRect();
+        return { railTop: rail.top, railLeft: rail.left, barTop: bar.top, barLeft: bar.left };
+      });
+    // Make the page taller and wider than the window, like a long data grid.
+    await page.evaluate(() => {
+      const filler = document.createElement('div');
+      filler.style.cssText = 'height:4000px;width:4000px';
+      document.querySelector('main')!.append(filler);
+    });
+    for (const collapse of [false, true]) {
+      if (collapse) await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+      const before = await positions();
+      await page.mouse.move(800, 500);
+      await page.mouse.wheel(600, 1500);
+      await expect
+        .poll(() => page.evaluate(() => document.querySelector('main')!.scrollTop))
+        .toBeGreaterThan(0);
+      expect(await page.evaluate(() => window.scrollY + window.scrollX)).toBe(0);
+      expect(await positions()).toEqual(before);
+      await page.evaluate(() => document.querySelector('main')!.scrollTo(0, 0));
+    }
   });
 });
 
