@@ -22,6 +22,7 @@ import {
 import { formatDate, formatDateTime, formatNumber, type MessageKey } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
+  BackLink,
   Button,
   Dialog,
   DialogContent,
@@ -174,6 +175,9 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
+        breadcrumbs={
+          <BackLink href="/real-estate/sales" label={t('re.sale.list')} linkComponent={Link} />
+        }
         title={s.docNo}
         status={
           <StatusBadge tone={SALE_STATUS[s.status].tone}>

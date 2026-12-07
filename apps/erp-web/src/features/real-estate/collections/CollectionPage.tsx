@@ -8,6 +8,7 @@ import { type CollectionDetail, Decimal } from '@nexus/contracts';
 import { formatDate } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
+  BackLink,
   Button,
   Dialog,
   DialogContent,
@@ -69,6 +70,13 @@ function CollectionView({ c }: { c: CollectionDetail }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
+        breadcrumbs={
+          <BackLink
+            href="/real-estate/collections"
+            label={t('re.collection.list')}
+            linkComponent={Link}
+          />
+        }
         title={c.docNo}
         status={
           <StatusBadge tone={COLLECTION_STATUS[c.status].tone}>

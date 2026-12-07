@@ -23,6 +23,7 @@ import {
 } from '@nexus/core-metadata';
 import { useI18n } from '@nexus/i18n/react';
 import {
+  BackLink,
   Button,
   ConfirmDialog,
   EmptyState,
@@ -231,12 +232,11 @@ function RecordBody(props: {
       <PageHeader
         title={title}
         breadcrumbs={
-          <Link
+          <BackLink
             href={entityHref(entityKey)}
-            className="text-sm text-muted-foreground underline-offset-4 hover:underline"
-          >
-            {resolveText(entity.labelPlural, locale)}
-          </Link>
+            label={resolveText(entity.labelPlural, locale)}
+            linkComponent={Link}
+          />
         }
         primaryAction={actions}
       />

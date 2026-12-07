@@ -4,6 +4,7 @@ import { type ReactNode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppShell } from '../../src/layout/AppShell.js';
+import { BackLink } from '../../src/layout/BackLink.js';
 import { Breadcrumbs } from '../../src/layout/Breadcrumbs.js';
 import type { LinkLikeProps } from '../../src/layout/link.js';
 import { Sidebar, type SidebarGroup } from '../../src/layout/Sidebar.js';
@@ -221,5 +222,23 @@ describe('AppShell', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+});
+
+describe('BackLink', () => {
+  it('is a link named by its destination, through the app link component', () => {
+    const seen: string[] = [];
+    function AppLink({ href, children, ...rest }: LinkLikeProps) {
+      seen.push(href);
+      return (
+        <a href={href} {...rest}>
+          {children}
+        </a>
+      );
+    }
+    render(<BackLink href="/real-estate/sales" label="Sales" linkComponent={AppLink} />);
+    const link = screen.getByRole('link', { name: 'Sales' });
+    expect(link.getAttribute('href')).toBe('/real-estate/sales');
+    expect(seen).toEqual(['/real-estate/sales']);
   });
 });

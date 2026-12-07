@@ -24,6 +24,7 @@ import {
 import { formatDate, formatDateTime, type MessageKey } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
+  BackLink,
   Button,
   ConfirmDialog,
   Dialog,
@@ -132,6 +133,13 @@ export function BookingPage({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
+        breadcrumbs={
+          <BackLink
+            href="/real-estate/bookings"
+            label={t('re.booking.list')}
+            linkComponent={Link}
+          />
+        }
         title={
           b.docNo
             ? t('re.booking.titleNo', { no: b.docNo })

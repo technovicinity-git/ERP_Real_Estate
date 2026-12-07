@@ -14,6 +14,7 @@ import { type CommissionDetail, type CommissionLine, todayIn } from '@nexus/cont
 import { formatDate, type MessageKey } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
+  BackLink,
   Button,
   Dialog,
   DialogContent,
@@ -94,6 +95,13 @@ function CommissionView({ c }: { c: CommissionDetail }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
+        breadcrumbs={
+          <BackLink
+            href="/real-estate/commissions"
+            label={t('re.commission.list')}
+            linkComponent={Link}
+          />
+        }
         title={t('re.commission.of', { agent: c.agent.name, unit: c.unitCode })}
         status={
           <StatusBadge tone={c.status === 'active' ? 'success' : 'danger'}>

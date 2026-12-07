@@ -31,6 +31,12 @@ test.describe('agents and construction', () => {
     await page.goto(`/real-estate/commissions/${COMMISSION_ID}`);
     await ready(page);
     await expect(heading(page)).toHaveText('Commission of Prime Agents on A-3');
+    // Back to the list it came from.
+    await expect(page.locator('[data-slot="back-link"]')).toHaveAttribute(
+      'href',
+      '/real-estate/commissions',
+    );
+    await expect(page.locator('[data-slot="back-link"]')).toHaveText('Commissions');
     await expectNoA11yViolations(page);
     await screenshot(page, 'commission');
     await page.getByRole('button', { name: 'Pay 1' }).filter({ visible: true }).click();

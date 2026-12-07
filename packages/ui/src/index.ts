@@ -158,6 +158,7 @@ export type {
 
 // Layout
 export { AppShell, type AppShellProps } from './layout/AppShell.js';
+export { BackLink, type BackLinkProps } from './layout/BackLink.js';
 export { type BreadcrumbItem, Breadcrumbs, type BreadcrumbsProps } from './layout/Breadcrumbs.js';
 export type { LinkComponent, LinkLikeProps } from './layout/link.js';
 export {

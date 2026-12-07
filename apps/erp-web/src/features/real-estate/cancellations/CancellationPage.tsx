@@ -14,6 +14,7 @@ import { type CancellationDetail, type Refund, todayIn } from '@nexus/contracts'
 import { formatDate, type MessageKey } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
+  BackLink,
   Button,
   Dialog,
   DialogContent,
@@ -80,6 +81,13 @@ function CancellationView({ c }: { c: CancellationDetail }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
+        breadcrumbs={
+          <BackLink
+            href="/real-estate/cancellations"
+            label={t('re.after.cancellations')}
+            linkComponent={Link}
+          />
+        }
         title={t('re.after.cancellationOf', { unit: c.unitCode })}
         status={<StatusBadge tone={STATUS[c.status].tone}>{t(STATUS[c.status].key)}</StatusBadge>}
         description={`${c.projectName} · ${c.customerName}`}
