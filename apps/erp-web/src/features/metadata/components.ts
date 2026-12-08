@@ -6,6 +6,7 @@ import { VoucherLines } from '../accounting/VoucherLines';
 import { GroupBuilder } from '../group-housing/GroupBuilder';
 import { LandUnits } from '../group-housing/LandUnits';
 import { PortalAccessCard } from '../group-housing/Portal';
+import { CountLoad } from '../inventory/CountLoad';
 import { ItemStock } from '../inventory/ItemStock';
 import { BillMatch } from '../purchase/BillMatch';
 import { ComparativeStatement } from '../purchase/ComparativeStatement';
@@ -17,6 +18,7 @@ export const COMPONENTS: ComponentRegistry = {
   'gh.LandUnits': LandUnits,
   'gh.GroupBuilder': GroupBuilder,
   'gh.PortalAccess': PortalAccessCard,
+  'inv.CountLoad': CountLoad,
   'inv.ItemStock': ItemStock,
   'pur.BillMatch': BillMatch,
   'pur.ComparativeStatement': ComparativeStatement,

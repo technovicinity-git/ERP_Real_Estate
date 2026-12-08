@@ -2,7 +2,7 @@
 // Item stock card (`inv.ItemStock`, P6-02; purchase-inventory.md "Inventory"): placed on the item
 // form's Stock tab. What each warehouse or site holds — quantity in the base unit, weighted-average
 // cost and value — the total with the reorder warning, and the latest movements. Read-only: stock
-// moves only through documents (opening stock now; receipts, issues and transfers later).
+// moves only through documents (opening stock, receipts, issues, transfers, adjustments, counts).
 import { isApiError, useCan, useItemStock } from '@nexus/api-client';
 import type { ItemStockResponse, StockMoveKind } from '@nexus/contracts';
 import { formatDate, formatNumber, type MessageKey } from '@nexus/i18n';

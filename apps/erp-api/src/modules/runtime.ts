@@ -44,6 +44,7 @@ import {
 import {
   inventoryHooks,
   inventoryRoutes,
+  MovementService,
   OpeningService,
   StockService,
 } from '@nexus/module-inventory';
@@ -330,18 +331,20 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   }
 
   if (loaded.has('inventory')) {
-    // Items, warehouses and the stock ledger (P6-01, P6-02); opening stock posts through
-    // accounting (inventory depends on it).
+    // Items, warehouses and the stock ledger (P6-01, P6-02); opening stock, issues to projects,
+    // transfers, adjustments and stock counts (P6-05) post through accounting (inventory
+    // depends on it).
     stock = new StockService();
     const openings = accounting
       ? new OpeningService(stock, { accounting, numbering: deps.numbering })
       : undefined;
-    const hooks = inventoryHooks(stock, openings);
+    const movements = accounting ? new MovementService(stock, { accounting }) : undefined;
+    const hooks = inventoryHooks(stock, openings, movements);
     for (const [key, hook] of Object.entries(hooks.entityHooks))
       deps.entityHooks.register(key, hook);
     for (const [key, hook] of Object.entries(hooks.workflowHooks))
       deps.workflowHooks.register(key, hook);
-    router.use(inventoryRoutes(stock, routeKit(deps.db)));
+    router.use(inventoryRoutes(stock, routeKit(deps.db), movements));
   }
 
   if (loaded.has('purchase') && stock) {

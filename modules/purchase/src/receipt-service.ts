@@ -6,8 +6,10 @@
 //     tolerance setting) — `over_receipt`;
 //   - values the accepted quantity at the order's net price (discount off, VAT not included) as
 //     the cumulative share of the line, so a line's receipts add up to its net amount exactly;
-//   - stock items go into stock (receipt moves at that value); non-stock items and services are
-//     charged to the purchase expense on the receiving place's cost centre;
+//   - stock items go into stock (receipt moves at that value) — or, at a project site with
+//     `purchase.site_receipts_to_wip` on, straight into the project's work in progress (no
+//     stock kept, P6-05); non-stock items and services are charged to the purchase expense on
+//     the receiving place's cost centre;
 //   - posts Dr inventory / purchase expense, Cr GRN clearing (party = supplier); supplier bills
 //     clear it (bill-service.ts).
 // Cancelling a posted receipt (a reason) reverses its stock and voucher, refused once billed.
@@ -53,6 +55,8 @@ export const PURCHASE_MAPPINGS = {
   tds: 'pur.tds_payable',
   supplierPayable: 'pur.supplier_payable',
   contractorPayable: 'pur.contractor_payable',
+  /** Declared by inventory (issues to projects); sites receiving straight into the work. */
+  wip: 'inv.project_wip',
 } as const;
 
 /** Settings keys of receiving and billing. */
@@ -63,6 +67,8 @@ export const RECEIVING_SETTINGS = {
   vdsServices: 'purchase.vds_services_pct',
   tdsGoods: 'purchase.tds_goods_pct',
   tdsServices: 'purchase.tds_services_pct',
+  /** Boolean: stock items received at a project site go straight into its work in progress. */
+  siteToWip: 'purchase.site_receipts_to_wip',
 } as const;
 
 /** inventory's stock ledger (structural, AGENTS §3 rule 14). */
@@ -163,6 +169,12 @@ export class ReceivingBase {
   protected async setting(repo: RepoContext, key: string, fallback = '0') {
     const values = (await this.deps.settings?.(repo.tenantId)) ?? {};
     return pctSetting(values[key], fallback);
+  }
+
+  /** A yes/no setting (false unless set to true). */
+  protected async flag(repo: RepoContext, key: string) {
+    const values = (await this.deps.settings?.(repo.tenantId)) ?? {};
+    return values[key] === true || values[key] === 'true';
   }
 
   protected async orderRow(repo: RepoContext, id: string, lock = false) {
@@ -511,6 +523,9 @@ export class ReceiptService extends ReceivingBase {
     if (!lines.length) throw rule('no_lines', 'Add what was received', 'lines');
     const warehouse = await this.deps.inventory.warehouse(repo, o.warehouseId, { active: false });
     const tolerance = await this.setting(repo, RECEIVING_SETTINGS.receiptTolerance);
+    // A site receiving straight into its work keeps no stock: Dr project WIP instead.
+    const toWip =
+      warehouse.kind === 'site' && (await this.flag(repo, RECEIVING_SETTINGS.siteToWip));
     const locked = await this.lockOrderLines(
       repo,
       lines.map((l) => l.orderLineId),
@@ -519,7 +534,7 @@ export class ReceiptService extends ReceivingBase {
     const docNo = g.docNo ?? '';
     const date = g.grnDate;
     const moves = [];
-    const journal: { stocked: boolean; value: string }[] = [];
+    const journal: { stocked: boolean; value: string; toWip: boolean }[] = [];
     let total = new Decimal(0);
     for (const [i, l] of lines.entries()) {
       const ol = locked.get(l.orderLineId)!;
@@ -572,8 +587,8 @@ export class ReceiptService extends ReceivingBase {
       total = total.add(value);
       if (new Decimal(baseQty).lte(0)) continue;
       const stocked = item.itemType === 'stock';
-      journal.push({ stocked, value });
-      if (stocked)
+      journal.push({ stocked, value, toWip: stocked && toWip });
+      if (stocked && !toWip)
         moves.push({
           date,
           kind: 'receipt' as const,
@@ -602,6 +617,7 @@ export class ReceiptService extends ReceivingBase {
             stock: await a.mapping(repo, PURCHASE_MAPPINGS.stock),
             expense: await a.mapping(repo, PURCHASE_MAPPINGS.expense),
             clearing: await a.mapping(repo, PURCHASE_MAPPINGS.clearing),
+            ...(toWip ? { wip: await a.mapping(repo, PURCHASE_MAPPINGS.wip) } : {}),
           },
           costCenterId: warehouse.costCenterId,
           supplierId: o.supplierId,

@@ -344,6 +344,21 @@ const pctSetting = (
 });
 
 export const receivingSettings: SettingDefinition[] = [
+  {
+    key: RECEIVING_SETTINGS.siteToWip,
+    type: 'boolean',
+    label: t(
+      'Goods received at project sites go straight into the work',
+      'প্রকল্প সাইটে গৃহীত পণ্য সরাসরি কাজে যায়',
+    ),
+    help: t(
+      'On: stock items received at a site are charged to the project’s work in progress, not kept in stock. Off: they are kept in the site’s stock and issued to the work.',
+      'চালু: সাইটে গৃহীত মজুদ পণ্য প্রকল্পের চলমান কাজে খরচ হয়, মজুদে থাকে না। বন্ধ: সাইটের মজুদে থাকে ও কাজে ইস্যু হয়।',
+    ),
+    default: false,
+    vendorLocked: false,
+    group: 'purchase',
+  },
   pctSetting(
     RECEIVING_SETTINGS.receiptTolerance,
     t('Accept deliveries over the order by up to (%)', 'অর্ডারের চেয়ে বেশি সরবরাহ গ্রহণ (% পর্যন্ত)'),

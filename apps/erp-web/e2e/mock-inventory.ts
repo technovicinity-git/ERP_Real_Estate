@@ -1,7 +1,9 @@
-// Mock of the inventory API for browser flows (P6-01, P6-02): the item entity, its form (with the
-// coded `inv.ItemStock` card) and the stock reports come from the REAL @nexus/module-inventory
-// manifest merged with its dependencies, so the screens render the shipped metadata. Stock
-// figures are a sample: cement held at a project site and the central store.
+// Mock of the inventory API for browser flows (P6-01, P6-02, P6-05): the item entity, its form
+// (with the coded `inv.ItemStock` card), the stock reports, a posted issue to a project and a
+// draft stock count (with the coded `inv.CountLoad` card and its load action) come from the REAL
+// @nexus/module-inventory manifest merged with its dependencies, so the screens render the
+// shipped metadata. Stock figures are a sample: cement held at a project site and the central
+// store.
 // erp-api's test/api/inventory.test.ts covers the server (valuation, postings, reversals).
 import { type EntityDefinition, mergeMetadata, resolveModules } from '@nexus/core-metadata';
 import { manifest as accounting } from '@nexus/module-accounting';
@@ -24,6 +26,10 @@ const KG = '0190f5a2-0000-7000-8000-00000000e101';
 const BAG = '0190f5a2-0000-7000-8000-00000000e102';
 const CIVIL = '0190f5a2-0000-7000-8000-00000000e201';
 const NOW = '2026-12-08T04:00:00.000Z';
+const STORE = '0190f5a2-0000-7000-8000-00000000e401';
+const CC_GUL = '0190f5a2-0000-7000-8000-00000000e601';
+export const ISSUE_ID = '0190f5a2-0000-7000-8000-00000000e701';
+export const COUNT_ID = '0190f5a2-0000-7000-8000-00000000e801';
 
 const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -82,6 +88,93 @@ export class MockInventory {
     }),
     item(SAND_ID, 'SAND', 'Sylhet sand', { conversions: [] }),
   ];
+  readonly issues: Row[] = [
+    {
+      id: ISSUE_ID,
+      version: 2,
+      doc_no: 'SI-00001',
+      issue_date: '2026-12-08',
+      warehouse_id: STORE,
+      cost_center_id: CC_GUL,
+      issued_to: 'Site engineer Karim',
+      purpose: 'Level 3 slab',
+      note: null,
+      status: 'posted',
+      line_count: 1,
+      total_value: '5500.00',
+      voucher_id: null,
+      posted_on: '2026-12-08',
+      cancelled_on: null,
+      cancel_reason: null,
+      created_at: NOW,
+      updated_at: NOW,
+      lines: [
+        {
+          id: '0190f5a2-0000-7000-8000-00000000e702',
+          version: 1,
+          issue_id: ISSUE_ID,
+          item_id: CEMENT_ID,
+          uom_id: BAG,
+          qty: '10.0000',
+          base_qty: '500.0000',
+          value: '5500.00',
+          note: null,
+        },
+      ],
+    },
+  ];
+  readonly counts: Row[] = [
+    {
+      id: COUNT_ID,
+      version: 1,
+      doc_no: 'SC-00001',
+      count_date: '2026-12-08',
+      warehouse_id: STORE,
+      category_id: null,
+      note: null,
+      status: 'draft',
+      loaded_at: null,
+      line_count: 0,
+      uncounted_count: 0,
+      difference_count: 0,
+      shortage_value: '0.00',
+      excess_value: '0.00',
+      voucher_id: null,
+      posted_on: null,
+      cancelled_on: null,
+      cancel_reason: null,
+      created_at: NOW,
+      updated_at: NOW,
+      lines: [],
+    },
+  ];
+
+  /** `POST /inventory/counts/:id/load`: the store's cement with what the system holds. */
+  private load(id: string) {
+    const c = this.counts.find((r) => r.id === id)!;
+    const had = (c['lines'] as unknown[]).length;
+    c['lines'] = [
+      {
+        id: '0190f5a2-0000-7000-8000-00000000e802',
+        version: 1,
+        count_id: id,
+        item_id: CEMENT_ID,
+        system_qty: '250.0000',
+        counted_qty: null,
+        difference_qty: null,
+        rate: null,
+        value: null,
+        note: null,
+      },
+    ];
+    Object.assign(c, {
+      loaded_at: NOW,
+      line_count: 1,
+      uncounted_count: 1,
+      version: c.version + 1,
+    });
+    return { added: 1 - had, lines: 1 };
+  }
 
   claims(path: string) {
     return (
@@ -154,8 +247,23 @@ export class MockInventory {
     };
   }
 
+  private rows(entity: string): Row[] {
+    if (entity === 'inventory.item') return this.items;
+    if (entity === 'inventory.stock_issue') return this.issues;
+    if (entity === 'inventory.stock_count') return this.counts;
+    return [];
+  }
+
   handle(route: Route, method: string, path: string) {
     if (path === '/reports') return json(route, 200, { items: stockReports.map(summary) });
+    const load = /^\/inventory\/counts\/([0-9a-f-]{36})\/load$/.exec(path);
+    if (load && method === 'POST') {
+      const c = this.counts.find((r) => r.id === load[1]);
+      if (!c) return error(route, 404, 'NOT_FOUND', 'Stock count not found');
+      if (c['status'] !== 'draft')
+        return error(route, 422, 'BUSINESS_RULE', 'Only a draft count is loaded');
+      return json(route, 200, this.load(c.id));
+    }
     const stock = /^\/inventory\/items\/([0-9a-f-]{36})\/stock$/.exec(path);
     if (stock && method === 'GET') {
       if (!this.items.some((i) => i.id === stock[1]))
@@ -189,14 +297,14 @@ export class MockInventory {
     if (rec) {
       if (path.endsWith('/lookup')) return json(route, 200, { data: [] });
       if (!rec[2]) {
-        const rows = rec[1] === 'inventory.item' ? this.items : [];
+        const rows = this.rows(rec[1]!);
         return json(route, 200, {
           data: rows,
           meta: { page: 1, pageSize: 50, total: rows.length },
           titles: this.titles(),
         });
       }
-      const row = rec[1] === 'inventory.item' ? this.items.find((i) => i.id === rec[2]) : undefined;
+      const row = this.rows(rec[1]!).find((i) => i.id === rec[2]);
       if (!row) return error(route, 404, 'NOT_FOUND', 'Record not found');
       if (rec[3] === '/history' || rec[3] === '/comments') return json(route, 200, { data: [] });
       if (rec[3] === '/attachments') return json(route, 200, { items: [] });
@@ -211,6 +319,11 @@ export class MockInventory {
       base_uom_id: { [KG]: 'kg' },
       category_id: { [CIVIL]: 'Civil materials' },
       'conversions.uom_id': { [BAG]: 'bag' },
+      warehouse_id: { [STORE]: 'CS · Central store' },
+      cost_center_id: { [CC_GUL]: 'P-GUL · Gulshan Tower' },
+      // As the API keys child-row titles: `<table field>.<lookup field>`.
+      'lines.item_id': { [CEMENT_ID]: 'CEM-OPC · Cement (OPC)' },
+      'lines.uom_id': { [BAG]: 'bag' },
     };
   }
 }

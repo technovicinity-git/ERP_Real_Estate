@@ -87,6 +87,8 @@ export interface InventoryPort {
     address: string | null;
     active: boolean;
     costCenterId: string;
+    /** warehouse · site */
+    kind: string;
   }>;
 }
 

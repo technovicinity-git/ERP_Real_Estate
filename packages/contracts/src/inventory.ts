@@ -56,3 +56,10 @@ export const ItemStockResponseSchema = z.object({
   ),
 });
 export type ItemStockResponse = z.infer<typeof ItemStockResponseSchema>;
+
+/** `POST /inventory/counts/:id/load` (P6-05): items added to the count and its lines now. */
+export const CountLoadResponseSchema = z.object({
+  added: z.number().int().nonnegative(),
+  lines: z.number().int().nonnegative(),
+});
+export type CountLoadResponse = z.infer<typeof CountLoadResponseSchema>;

@@ -8,12 +8,22 @@ import { cn } from '../lib/cn.js';
 export function Table({
   className,
   containerClassName,
+  scrollLabel,
   ...props
-}: ComponentProps<'table'> & { containerClassName?: string }) {
+}: ComponentProps<'table'> & {
+  containerClassName?: string;
+  /**
+   * Names the scrolling wrapper and makes it reachable by keyboard, so a table without its own
+   * focusable cells (read-only lines) can still be scrolled sideways on a phone (WCAG 2.1.1;
+   * axe scrollable-region-focusable).
+   */
+  scrollLabel?: string;
+}) {
   return (
     <div
       data-slot="table-container"
       className={cn('relative w-full overflow-x-auto', containerClassName)}
+      {...(scrollLabel ? { role: 'region', 'aria-label': scrollLabel, tabIndex: 0 } : {})}
     >
       <table
         data-slot="table"

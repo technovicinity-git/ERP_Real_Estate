@@ -226,17 +226,25 @@ function merged(lines: readonly JournalLine[]): JournalLine[] {
  * services), each on the receiving place's cost centre; Cr GRN clearing for the whole value.
  */
 export function receiptJournal(input: {
-  accounts: { stock: string; expense: string; clearing: string };
+  /** `wip`: project work in progress, for stock items received straight into a site's work. */
+  accounts: { stock: string; expense: string; clearing: string; wip?: string };
   costCenterId: string | null;
   supplierId: string;
   narration: string;
-  lines: readonly { stocked: boolean; value: Num }[];
+  lines: readonly { stocked: boolean; value: Num; toWip?: boolean }[];
 }): JournalLine[] {
   const { accounts, costCenterId, narration } = input;
   const total = input.lines.reduce((s, l) => s.add(l.value), new Decimal(0));
+  const debitOf = (l: { stocked: boolean; toWip?: boolean }) => {
+    if (l.toWip) {
+      if (!accounts.wip) throw new Error('receiptJournal: a WIP line needs accounts.wip');
+      return accounts.wip;
+    }
+    return l.stocked ? accounts.stock : accounts.expense;
+  };
   return merged([
     ...input.lines.map((l) => ({
-      accountId: l.stocked ? accounts.stock : accounts.expense,
+      accountId: debitOf(l),
       costCenterId,
       debit: new Decimal(l.value).toFixed(2),
       narration,

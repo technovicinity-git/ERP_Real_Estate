@@ -48,6 +48,18 @@ export function lineValue(qty: Num, rate: Num): string {
   return ms(new Decimal(qty).mul(rate));
 }
 
+/**
+ * Value of `qty` base units at the balance's average cost, to the paisa — what stock found or
+ * counted over is taken in at when no rate is given. Nothing on hand has no average
+ * (`rate_required`).
+ */
+export function valueAtAverage(b: Balance, qty: Num): string {
+  const onHand = new Decimal(b.qty);
+  if (onHand.lte(0))
+    throw rule('rate_required', 'Nothing of this item is here to take a rate from: enter the rate');
+  return ms(new Decimal(b.value).mul(qty).div(onHand));
+}
+
 /** Base-unit quantity of `qty` in a unit worth `factor` base units. */
 export function toBase(qty: Num, factor: Num = 1): string {
   const base = q4(new Decimal(qty).mul(factor));

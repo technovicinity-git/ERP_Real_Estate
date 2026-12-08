@@ -490,3 +490,36 @@ describe('supplier bills', () => {
     expect(lines.map((l) => l['qty'])).toEqual(['58.0000', '1.0000']);
   });
 });
+
+describe('receiving straight into a site’s work (P6-05)', () => {
+  it('with the setting on, a site’s stock items go to project WIP, not into stock', async () => {
+    ok(await admin.put('/admin/settings/purchase.site_receipts_to_wip', { value: true }));
+    const before = await stockOf(site.id, cement.id);
+    const wip = await create('purchase.order', {
+      order_date: TODAY,
+      supplier_id: supA.id,
+      warehouse_id: site.id,
+      lines: [{ item_id: cement.id, uom_id: bag.id, qty: '10', rate: '500' }],
+    });
+    const submitted = await transition('purchase.order', wip.id, 'submit');
+    if (submitted.status === 202) await approve(wip.id);
+    const made = ok<{ id: string }>(
+      await buyer.post(`/purchase/orders/${wip.id}/receipts`, {}),
+      201,
+    );
+    ok(await transition('purchase.grn', made.id, 'post'));
+    expect(
+      (await postingOf(made.id)).map((l) => [l.code, l.debit, l.credit, l.cost_center_id]),
+    ).toEqual([
+      ['1142', '5000.00', '0.00', cc.id],
+      ['2108', '0.00', '5000.00', null],
+    ]);
+    expect(await stockOf(site.id, cement.id)).toEqual(before);
+    ok(
+      await admin.put('/admin/settings/purchase.site_receipts_to_wip', {
+        value: false,
+        version: 1,
+      }),
+    );
+  });
+});

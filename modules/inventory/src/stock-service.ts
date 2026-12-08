@@ -1,6 +1,6 @@
 // The stock ledger (08-MODULES/purchase-inventory.md "Inventory", P6-02). Every document that
-// moves stock — opening stock now; GRNs, issues to projects, transfers, adjustments and stock
-// counts later (P6-04, P6-05) — calls `post` inside its own transaction: each move locks its
+// moves stock — opening stock, GRNs, issues to projects, transfers, adjustments and stock
+// counts (P6-04, P6-05) — calls `post` inside its own transaction: each move locks its
 // warehouse balance row (in a fixed order, so two documents never deadlock), is valued at the
 // weighted average (valuation.ts), is written to the immutable ledger with the balance after it,
 // and updates the balance. Corrections are reversing moves (`reverse`), never edits.
@@ -23,6 +23,7 @@ import {
   averageCost,
   type Balance,
   toBase,
+  valueAtAverage,
 } from './valuation.js';
 
 export const IN_KINDS = [
@@ -44,6 +45,15 @@ export interface MoveInput {
   qty: string;
   /** The value received (in-kinds only); out-kinds are valued at the average. */
   value?: string;
+  /** In-kinds without a value: taken in at the balance's current average (`rate_required` if empty). */
+  atAverage?: boolean;
+  /**
+   * In-kinds: the value of an earlier move of the same `post` call (its index) — a transfer's
+   * arrival at what left the source. All rows are locked first, so transfers never deadlock.
+   */
+  sameValueAs?: number;
+  /** Where a refused move is reported (`lines[2].qty`). */
+  path?: string;
   costCenterId?: string | null;
   source: { entity: string; id: string; lineId?: string | null; no?: string | null };
   note?: string | null;
@@ -71,6 +81,16 @@ const notFound = (what: string) => new AppError('NOT_FOUND', `${what} not found`
 export function companyOf(repo: RepoContext): string {
   if (!repo.companyId) throw new AppError('BAD_REQUEST', 'Choose a company (X-Company-Id)');
   return repo.companyId;
+}
+
+/** Runs a valuation rule, reporting its refusal at `path` (a document line). */
+function atPath<T>(path: string | undefined, fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    if (path && e instanceof AppError && e.rule) throw rule(e.rule, e.message, path);
+    throw e;
+  }
 }
 
 const isIn = (kind: MoveKind) => (IN_KINDS as readonly string[]).includes(kind);
@@ -237,6 +257,18 @@ export class StockService {
     return row ? { qty: row.qty, value: row.value } : { qty: '0.0000', value: '0.00' };
   }
 
+  /**
+   * What `baseQty` of the item is worth here now (the average, to the paisa; null with nothing
+   * on hand) — the estimate a draft shows; posting values under the row lock.
+   */
+  async estimate(repo: RepoContext, warehouseId: string, itemId: string, baseQty: string) {
+    const b = await this.balance(repo, warehouseId, itemId);
+    if (new Decimal(b.qty).lte(0)) return null;
+    return new Decimal(baseQty).eq(b.qty)
+      ? new Decimal(b.value).toFixed(2)
+      : valueAtAverage(b, baseQty);
+  }
+
   // ---------------------------------------------------------------- posting
 
   /**
@@ -259,12 +291,20 @@ export class StockService {
         throw rule(
           'backdated_move',
           `The last movement of this item here is on ${b.lastMoveDate}: date this on or after it`,
-          'date',
+          m.path ?? 'date',
         );
       const current = { qty: b.qty, value: b.value };
-      const applied = isIn(m.kind)
-        ? applyIn(current, m.qty, m.value ?? '0')
-        : applyOut(current, m.qty);
+      const applied = atPath(m.path, () =>
+        isIn(m.kind)
+          ? applyIn(
+              current,
+              m.qty,
+              m.sameValueAs !== undefined
+                ? new Decimal(out[m.sameValueAs]!.value).abs().toFixed(2)
+                : (m.value ?? (m.atAverage ? valueAtAverage(current, m.qty) : '0')),
+            )
+          : applyOut(current, m.qty),
+      );
       const posted = await this.write(repo, companyId, m, applied, null);
       b.qty = applied.after.qty;
       b.value = applied.after.value;

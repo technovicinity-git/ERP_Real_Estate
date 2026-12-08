@@ -120,6 +120,25 @@ describe('progressOf', () => {
 });
 
 describe('receiptJournal', () => {
+  it('a site receiving into its work debits project WIP instead of inventory', () => {
+    expect(
+      receiptJournal({
+        accounts: { stock: 'INV', expense: 'EXP', clearing: 'GRNC', wip: 'WIP' },
+        costCenterId: 'gul',
+        supplierId: 'sup',
+        narration: 'GRN-9',
+        lines: [
+          { stocked: true, value: '5000.00', toWip: true },
+          { stocked: false, value: '1000.00' },
+        ],
+      }).map((l) => [l.accountId, l.debit ?? null, l.credit ?? null]),
+    ).toEqual([
+      ['WIP', '5000.00', null],
+      ['EXP', '1000.00', null],
+      ['GRNC', null, '6000.00'],
+    ]);
+  });
+
   it('Dr inventory / expense on the cost centre, Cr GRN clearing with the supplier', () => {
     const lines = receiptJournal({
       accounts: { stock: 'A-1141', expense: 'A-5103', clearing: 'A-2108' },

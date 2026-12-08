@@ -207,6 +207,9 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     A('5107', 'Purchase price difference', 'ক্রয়মূল্যের পার্থক্য', 'expense', '5100', {
       costCenter: true,
     }),
+    A('5108', 'Stock shortage and excess', 'মজুদের ঘাটতি ও বাড়তি', 'expense', '5100', {
+      costCenter: true,
+    }),
     G('5200', 'Administrative expenses', 'প্রশাসনিক ব্যয়', 'expense', '5000'),
     A('5201', 'Salaries and allowances', 'বেতন ও ভাতা', 'expense', '5200'),
     A('5202', 'Office rent', 'অফিস ভাড়া', 'expense', '5200'),
@@ -264,6 +267,8 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     're.service_charge_income': '4208',
     're.security_deposit_held': '2107',
     'inv.stock': '1141',
+    'inv.project_wip': '1142',
+    'inv.stock_adjustment': '5108',
     'pur.grn_clearing': '2108',
     'pur.purchase_expense': '5103',
     'pur.price_variance': '5107',

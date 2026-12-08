@@ -57,7 +57,7 @@ export function ChildTable({
   return (
     <div className="flex flex-col gap-2">
       <div className="overflow-x-auto rounded-md border">
-        <Table>
+        <Table scrollLabel={resolveText(entity.labelPlural, locale)}>
           <TableHeader>
             <TableRow>
               <TableHead className="w-10">#</TableHead>
@@ -93,6 +93,12 @@ export function ChildTable({
                   const path = `${fieldKey}[${i}].${f.key}`;
                   const error = errors[path];
                   const computed = f.type === 'formula' || f.type === 'rollup';
+                  // The API keys child-row titles as `<table field>.<lookup field>`.
+                  const title = f.lookup
+                    ? (titles?.[`${fieldKey}.${f.key}`]?.[String(row[f.key])] ??
+                      titles?.[f.key]?.[String(row[f.key])] ??
+                      null)
+                    : null;
                   return (
                     <TableCell key={f.key} className="min-w-32 align-top">
                       {editable && !computed ? (
@@ -104,9 +110,7 @@ export function ChildTable({
                           labels={labels}
                           ariaLabel={`${resolveText(f.label, locale)} ${i + 1}`}
                           invalid={Boolean(error)}
-                          lookupTitle={
-                            f.lookup ? (titles?.[f.key]?.[String(row[f.key])] ?? null) : null
-                          }
+                          lookupTitle={title}
                           search={
                             f.lookup && search ? (q) => search(f.lookup!.entity, q) : undefined
                           }
@@ -117,6 +121,7 @@ export function ChildTable({
                           value={row[f.key]}
                           locale={locale}
                           labels={labels}
+                          lookupTitle={title}
                         />
                       )}
                       {error ? (

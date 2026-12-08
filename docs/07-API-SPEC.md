@@ -653,12 +653,18 @@ P6-04 receiving and billing:
 
 Goods receipts and bills use the generic entity API (`/e/purchase.grn`, `/e/purchase.bill`, child `lines`; lines filled from the order when none are sent; drafts only: 422 `receipt_not_draft`, `bill_not_draft`, `line_not_in_order`, `duplicate_line`, `accepted_over_received`, `rejection_reason_required`, `receipt_required`, `receipt_mismatch`, `vds_over_vat`). Workflow `pur_grn`: `post` (422 `over_receipt` beyond the order plus the receipt tolerance, `billed_without_receipt`) and `cancel` (a reason; 422 `receipt_billed`). Workflow `pur_bill`: `submit` → approval `pur.bill.approve`, then `pur.bill.approve_variance` when `mismatch_count` > 0 → posted (422 `over_billed`, `receipt_required`) and `cancel` (a reason; reverses the voucher). Outbox events `purchase.bill.posted` / `purchase.bill.cancelled` carry taxable, VAT, VDS, TDS and payable for BD compliance (P8-03).
 
-### 4.u2 Inventory (built P6-01, P6-02)
+### 4.u2 Inventory (built P6-01, P6-02, P6-05)
 | Route | Key |
 |---|---|
 | `GET /inventory/items/:id/stock` → `{item{code, name, uom, stocked, reorderLevel}, warehouses[{code, name, kind, qty, avgCost, value, lastMoveDate}], total{qty, value, avgCost, belowReorder}, moves[10 latest {date, kind, warehouse, qty, value, qtyAfter, sourceNo, reversal}]}` (this company's warehouses; quantities in the base unit) | `inv.stock.read` |
 
 Units, categories, items (child `conversions`), warehouses and opening stock (child `lines`) use the generic entity API under `/e/inventory.*` (422 `item_in_use`, `warehouse_in_use`, `uom_in_use`, `opening_not_draft`; 400 `same_as_base`, `duplicate`, `not_stock_item` on lines). Opening stock posts and cancels through the workflow API: `POST /e/inventory.stock_opening/:id/transition {transition: 'post' | 'cancel', comment}` (`wf.stock_opening.post|cancel`; cancel needs a comment; 422 `whole_units`, `unit_not_set`, `duplicate_item`, `no_lines`, `stock_used`). Reports `inv.stock_balance` and `inv.stock_ledger` (needs `item`) through the report API.
+
+P6-05: issues to projects, transfers, adjustments and stock counts use the generic entity API (`/e/inventory.stock_issue`, `stock_transfer`, `stock_adjustment`, `stock_count`, child `lines`; numbered when created; drafts only: 422 `issue_not_draft`, `transfer_not_draft`, `adjustment_not_draft`, `count_not_draft`, `same_place`, `duplicate_item`, `rate_not_for_out`, `unit_not_set`, `whole_units`; 400 `not_stock_item`, `read_only` — including a count line's `system_qty`). Workflows: `stock_issue` and `stock_transfer` `post` (needs a line) and `cancel` (a reason); `stock_adjustment` and `stock_count` `submit` → approval (`inv.adjustment.approve` / `inv.count.approve`; a count needs every line counted) → posted on the day of approval, and `cancel`. Posting answers 422 at the line: `insufficient_stock`, `backdated_move`, `rate_required` (stock coming in where nothing is held and no rate given); cancelling 422 `stock_used`.
+
+| Route | Key |
+|---|---|
+| `POST /inventory/counts/:id/load` → `{added, lines}` — fills a draft count with every item its warehouse holds (of its category, if set) and what the system holds now; lines already there keep their counted quantity and take the system's quantity again (422 `count_not_draft`) | `inv.count.update` |
 
 Budgets and assets use the generic entity API (`/e/accounting.budget` with child `lines`, `/e/accounting.asset`); budget transitions `approve` / `reopen` (`wf.budget.<t>`, hooks also require `acc.budget.approve`). With a block-mode budget, voucher `submit` and `post` answer 422 `BUSINESS_RULE` / `budget_exceeded`. The scheduled job `accounting.depreciation` (daily, Auto by default, Manual in platform settings) posts last month for every company, once.
 

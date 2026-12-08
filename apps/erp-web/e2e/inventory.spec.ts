@@ -1,10 +1,11 @@
 // Inventory (P6-01, P6-02): the item form's Stock tab shows what each warehouse and site holds
 // (base unit, weighted-average cost, value), the reorder warning and the latest movements; an item
 // without stock says how stock comes in; the stock reports index lists the stock balance and the
-// stock ledger with what they cover. EN + BN. The API is mocked with the module's real metadata
-// (e2e/mock-inventory.ts).
+// stock ledger with what they cover. P6-05: a posted issue to a project reads with its place,
+// project, lines and value; a draft stock count is loaded with what the warehouse holds. EN + BN.
+// The API is mocked with the module's real metadata (e2e/mock-inventory.ts).
 import { ALL_MENU_PERMISSIONS, meFixture } from '../test/fixtures/me';
-import { CEMENT_ID, SAND_ID } from './mock-inventory';
+import { CEMENT_ID, COUNT_ID, ISSUE_ID, SAND_ID } from './mock-inventory';
 import { expect, expectNoA11yViolations, ready, screenshot, test } from './support';
 
 const PERMISSIONS = [
@@ -15,6 +16,11 @@ const PERMISSIONS = [
   'menu.inv.reports',
   'menu.inv.categories',
   'menu.inv.uoms',
+  'menu.inv.issues',
+  'menu.inv.counts',
+  'inv.issue.read',
+  'inv.count.read',
+  'inv.count.update',
   'inv.item.read',
   'inv.item.update',
   'inv.stock.read',
@@ -73,6 +79,39 @@ test.describe('inventory', () => {
   });
 });
 
+test.describe('issues and stock counts', () => {
+  test.use({ locale: 'en-US' });
+  test.beforeEach(({ api }) => {
+    api.me = meFixture({ permissions: PERMISSIONS });
+  });
+
+  test('a posted issue reads with its store, project, lines and value', async ({ page }) => {
+    await page.goto(`/e/inventory/stock_issue/${ISSUE_ID}`);
+    await ready(page);
+    await expect(page.getByText('SI-00001').first()).toBeVisible();
+    await expect(page.getByText('P-GUL · Gulshan Tower').first()).toBeVisible();
+    await expect(page.getByText('CS · Central store').first()).toBeVisible();
+    await expect(page.getByText('CEM-OPC · Cement (OPC)').first()).toBeVisible();
+    await expect(page.getByText('5,500.00').first()).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'inv-issue');
+  });
+
+  test('a draft count is loaded with what the warehouse holds', async ({ page }) => {
+    await page.goto(`/e/inventory/stock_count/${COUNT_ID}`);
+    await ready(page);
+    const card = page.getByRole('region', { name: 'Load what the warehouse holds' });
+    await expect(card).toContainText('Not loaded yet');
+    await card.getByRole('button', { name: 'Load items' }).click();
+    await expect(page.getByText('Loaded: 1 new, 1 lines in the count')).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Load again' })).toBeVisible();
+    await expect(card).toContainText('1 of 1 lines still to count');
+    await expect(page.getByText('CEM-OPC · Cement (OPC)').first()).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'inv-count');
+  });
+});
+
 test.describe('inventory in Bangla', () => {
   test.use({ locale: 'bn-BD' });
 
@@ -91,5 +130,16 @@ test.describe('inventory in Bangla', () => {
     await expect(page.getByRole('link', { name: 'মজুদের পরিমাণ' })).toBeVisible();
     await expectNoA11yViolations(page);
     await screenshot(page, 'inv-reports-bn');
+  });
+
+  test('the stock count’s load card reads in Bangla', async ({ page, api }) => {
+    api.me = meFixture({ permissions: PERMISSIONS });
+    await page.goto(`/e/inventory/stock_count/${COUNT_ID}`);
+    await ready(page);
+    const card = page.getByRole('region', { name: 'গুদামের মজুদ লোড করুন' });
+    await expect(card.getByRole('button', { name: 'পণ্য লোড করুন' })).toBeVisible();
+    await expect(card).toContainText('এখনো লোড হয়নি');
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'inv-count-bn');
   });
 });
