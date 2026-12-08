@@ -124,6 +124,7 @@ describe('catalog from the module manifests', () => {
       'real_estate',
       'group_housing',
       'crm',
+      'inventory',
       'hr_payroll',
     ]);
     for (const key of [
@@ -134,6 +135,8 @@ describe('catalog from the module manifests', () => {
       're.lease.create',
       'gh.task.fund',
       'gh.portal.pay',
+      'inv.stock.read',
+      'menu.inv.items',
       'menu.re.units',
       'menu.home.dashboard',
     ]) {

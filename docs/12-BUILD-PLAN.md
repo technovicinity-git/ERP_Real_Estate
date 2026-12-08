@@ -164,13 +164,15 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 ## Phase 6 — Purchase & Inventory
 | ID | Task | Size | AC |
 |---|---|---|---|
-| P6-01 | Items, categories, UoM conversions, warehouses/sites | M | |
-| P6-02 | Stock move ledger + weighted average valuation + balances | L | Valuation tests |
+| P6-01 | Items, categories, UoM conversions, warehouses/sites | M | Built |
+| P6-02 | Stock move ledger + weighted average valuation + balances | L | Valuation tests — Built |
 | P6-03 | Requisition → quotation → comparative statement → PO (approvals) | L | |
 | P6-04 | GRN, supplier bills (2/3-way match), VDS/TDS hooks | L | Accounting entries correct |
 | P6-05 | Issue to project, transfers, adjustments, stock count | M | |
 | P6-06 | Work orders & contractor running bills (retention, advance adjustment) | L | |
 | P6-07 | Reports | M | |
+
+**Decisions (P6-01, P6-02, 2026-12-08):** Units, categories and items are one tenant-wide catalogue (like parties) so every company of the group buys the same items; warehouses and all stock are per company. Accounts come from mappings, not per-item fields: `inv.stock` → 1141 in the company template (per-item/category accounts deferred). Because 1141 is kept per cost centre, every warehouse has a cost centre (a site its project's, a store its own) instead of a project link — inventory doesn't depend on real_estate. Valuation is weighted average per item **and warehouse** (transfers will carry the source's average); FIFO is deferred. Quantities are numeric(18,4) in the base unit, values numeric(18,2), the average is derived (value ÷ quantity) and never stored; the last unit out takes the value left. Moves may not be dated before the item's last move in that warehouse (`backdated_move`) — back-dating would need re-valuing later moves that already posted vouchers. The ledger is immutable by trigger; corrections are reversing moves at the original values. Opening stock is a document with the generic workflow (draft → posted → cancelled) whose service hooks make the moves and the voucher (Dr 1141 / Cr 3104); the workflow engine writes the state before the hook, so "posted" is recognised by the number, not by a database check. The stock reports have their own index page (`/inventory/reports`) because menu paths can't hold the report keys' dots. Existing companies: map `inv.stock` (run Accounting ▸ Set up books again or set it in Account mappings) and add the `inv.opening` number series.
 
 ## Phase 7 — HR & Payroll, Sales (general)
 | ID | Task | Size | AC |

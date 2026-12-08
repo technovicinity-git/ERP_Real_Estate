@@ -6,10 +6,12 @@ import { VoucherLines } from '../accounting/VoucherLines';
 import { GroupBuilder } from '../group-housing/GroupBuilder';
 import { LandUnits } from '../group-housing/LandUnits';
 import { PortalAccessCard } from '../group-housing/Portal';
+import { ItemStock } from '../inventory/ItemStock';
 
 export const COMPONENTS: ComponentRegistry = {
   'acc.VoucherLines': VoucherLines,
   'gh.LandUnits': LandUnits,
   'gh.GroupBuilder': GroupBuilder,
   'gh.PortalAccess': PortalAccessCard,
+  'inv.ItemStock': ItemStock,
 };

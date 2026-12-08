@@ -253,6 +253,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     're.rent_income': '4201',
     're.service_charge_income': '4208',
     're.security_deposit_held': '2107',
+    'inv.stock': '1141',
     'gh.land_receivable': '1125',
     'gh.land_sales': '4105',
     'gh.land_inventory': '1144',

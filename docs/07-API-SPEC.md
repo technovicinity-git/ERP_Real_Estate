@@ -631,6 +631,13 @@ Through the report API (`/reports/:key/run`, P2-15) and dashboards (`/dashboards
 
 Leads, activities, site visits, sources, lost reasons and capture keys (read, label/source/active) use the generic entity API under `/e/crm.*`. A lead whose phone is already another lead's → 409 `DUPLICATE` (rule `duplicate_phone`), any spelling of the number; a `lost` lead needs a lost reason. Views: `lead.list`, `lead.pipeline` (kanban on `status`), `lead.follow_up`.
 
+### 4.u2 Inventory (built P6-01, P6-02)
+| Route | Key |
+|---|---|
+| `GET /inventory/items/:id/stock` → `{item{code, name, uom, stocked, reorderLevel}, warehouses[{code, name, kind, qty, avgCost, value, lastMoveDate}], total{qty, value, avgCost, belowReorder}, moves[10 latest {date, kind, warehouse, qty, value, qtyAfter, sourceNo, reversal}]}` (this company's warehouses; quantities in the base unit) | `inv.stock.read` |
+
+Units, categories, items (child `conversions`), warehouses and opening stock (child `lines`) use the generic entity API under `/e/inventory.*` (422 `item_in_use`, `warehouse_in_use`, `uom_in_use`, `opening_not_draft`; 400 `same_as_base`, `duplicate`, `not_stock_item` on lines). Opening stock posts and cancels through the workflow API: `POST /e/inventory.stock_opening/:id/transition {transition: 'post' | 'cancel', comment}` (`wf.stock_opening.post|cancel`; cancel needs a comment; 422 `whole_units`, `unit_not_set`, `duplicate_item`, `no_lines`, `stock_used`). Reports `inv.stock_balance` and `inv.stock_ledger` (needs `item`) through the report API.
+
 Budgets and assets use the generic entity API (`/e/accounting.budget` with child `lines`, `/e/accounting.asset`); budget transitions `approve` / `reopen` (`wf.budget.<t>`, hooks also require `acc.budget.approve`). With a block-mode budget, voucher `submit` and `post` answer 422 `BUSINESS_RULE` / `budget_exceeded`. The scheduled job `accounting.depreciation` (daily, Auto by default, Manual in platform settings) posts last month for every company, once.
 
 Vouchers, accounts, mappings, parties and cost centres use the generic entity API (`/e/accounting.voucher`, `/e/accounting.account`, `/e/accounting.account_mapping`, `/e/core_admin.party`, `/e/core_admin.cost_center`); voucher transitions use `/e/accounting.voucher/:id/transition` (`wf.voucher.<transition>`). `GET /e/:entity/:id` now also returns titles of child-row lookups as `<table field>.<lookup field>` (e.g. `lines.party_id`).

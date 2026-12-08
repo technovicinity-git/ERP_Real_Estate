@@ -31,6 +31,7 @@ export { type UpdateRecordInput, useUpdateRecord } from './hooks/entity/useUpdat
 export * from './hooks/files/index.js';
 export * from './hooks/group-housing/index.js';
 export * from './hooks/imports/index.js';
+export * from './hooks/inventory/index.js';
 export * from './hooks/messaging/index.js';
 export * from './hooks/meta/index.js';
 export * from './hooks/notifications/index.js';

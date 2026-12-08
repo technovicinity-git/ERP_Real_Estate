@@ -35,6 +35,7 @@
     "@nexus/module-core-admin": "workspace:*",
     "@nexus/module-crm": "workspace:*",
     "@nexus/module-group-housing": "workspace:*",
+    "@nexus/module-inventory": "workspace:*",
     "@nexus/module-hr-payroll": "workspace:*",
     "@nexus/module-real-estate": "workspace:*",
     "@nexus/module-reports": "workspace:*",

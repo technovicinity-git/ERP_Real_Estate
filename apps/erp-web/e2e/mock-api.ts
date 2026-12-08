@@ -11,6 +11,7 @@ import { MockAdmin } from './mock-admin';
 import { MockCrm } from './mock-crm';
 import { MockGroupHousing } from './mock-group-housing';
 import { memberMe } from './mock-group-portal';
+import { MockInventory } from './mock-inventory';
 import { MockMessaging } from './mock-messaging';
 import { MockMeta } from './mock-meta';
 import { MockNumbering } from './mock-numbering';
@@ -52,6 +53,8 @@ export class MockApi {
   readonly realEstate = new MockRealEstate(this.meta.approvals);
   /** CRM leads: the pipeline kanban (P5-05). */
   readonly crm = new MockCrm();
+  /** Inventory items and the item stock card (P6-01, P6-02). */
+  readonly inventory = new MockInventory();
   /** Group housing lands, members and Groups (P5b-02/03). */
   groupHousing = new MockGroupHousing();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
@@ -333,6 +336,9 @@ export class MockApi {
             path,
             request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
           );
+        }
+        if (this.inventory.claims(path)) {
+          return this.inventory.handle(route, request.method(), path);
         }
         if (this.crm.claims(path)) {
           return this.crm.handle(

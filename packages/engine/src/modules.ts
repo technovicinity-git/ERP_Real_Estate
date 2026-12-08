@@ -28,6 +28,10 @@ import {
   migrationsFolder as hrPayrollMigrations,
 } from '@nexus/module-hr-payroll';
 import {
+  manifest as inventory,
+  migrationsFolder as inventoryMigrations,
+} from '@nexus/module-inventory';
+import {
   manifest as realEstate,
   migrationsFolder as realEstateMigrations,
 } from '@nexus/module-real-estate';
@@ -46,6 +50,7 @@ export const SHIPPED_MODULES: readonly ShippedModule[] = [
   { manifest: realEstate, migrationsFolder: realEstateMigrations },
   { manifest: groupHousing, migrationsFolder: groupHousingMigrations },
   { manifest: crm, migrationsFolder: crmMigrations },
+  { manifest: inventory, migrationsFolder: inventoryMigrations },
   { manifest: hrPayroll, migrationsFolder: hrPayrollMigrations },
 ];
 

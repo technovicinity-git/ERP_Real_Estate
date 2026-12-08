@@ -42,6 +42,12 @@ import {
   UnitSaleService,
 } from '@nexus/module-group-housing';
 import {
+  inventoryHooks,
+  inventoryRoutes,
+  OpeningService,
+  StockService,
+} from '@nexus/module-inventory';
+import {
   AfterSaleService,
   BookingService,
   type ChequePort,
@@ -111,6 +117,7 @@ export interface ModuleRuntimes {
   construction: ConstructionService | null;
   rental: RentalService | null;
   crm: CrmService | null;
+  stock: StockService | null;
 }
 
 /** Receipts' cheques go through accounting's cheque register (P5-10). */
@@ -178,6 +185,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let rental: RentalService | null = null;
   let notices: NoticeService | null = null;
   let groupHousing: GroupHousingService | null = null;
+  let stock: StockService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -311,6 +319,21 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     if (deps.publicKit) publicRouter.use(crmPublicRoutes(crm, deps.publicKit));
   }
 
+  if (loaded.has('inventory')) {
+    // Items, warehouses and the stock ledger (P6-01, P6-02); opening stock posts through
+    // accounting (inventory depends on it).
+    stock = new StockService();
+    const openings = accounting
+      ? new OpeningService(stock, { accounting, numbering: deps.numbering })
+      : undefined;
+    const hooks = inventoryHooks(stock, openings);
+    for (const [key, hook] of Object.entries(hooks.entityHooks))
+      deps.entityHooks.register(key, hook);
+    for (const [key, hook] of Object.entries(hooks.workflowHooks))
+      deps.workflowHooks.register(key, hook);
+    router.use(inventoryRoutes(stock, routeKit(deps.db)));
+  }
+
   if (loaded.has('group_housing')) {
     groupHousing = new GroupHousingService({ parties: coreAdminPublic, numbering: deps.numbering });
     const hooks = groupHousingHooks(groupHousing);
@@ -386,5 +409,6 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     construction,
     rental,
     crm,
+    stock,
   };
 }

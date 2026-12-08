@@ -6,6 +6,7 @@ import { manifest as coreAdmin } from '@nexus/module-core-admin';
 import { manifest as crm } from '@nexus/module-crm';
 import { manifest as groupHousing } from '@nexus/module-group-housing';
 import { manifest as hrPayroll } from '@nexus/module-hr-payroll';
+import { manifest as inventory } from '@nexus/module-inventory';
 import { manifest as realEstate } from '@nexus/module-real-estate';
 import { manifest as reports } from '@nexus/module-reports';
 
@@ -16,6 +17,7 @@ export const CATALOG_MANIFESTS: readonly ModuleManifest[] = [
   realEstate,
   groupHousing,
   crm,
+  inventory,
   hrPayroll,
 ];
 

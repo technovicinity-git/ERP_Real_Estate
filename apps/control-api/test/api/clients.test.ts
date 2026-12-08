@@ -133,6 +133,7 @@ describe('catalog and subscriptions', () => {
       'real_estate',
       'group_housing',
       'crm',
+      'inventory',
       'hr_payroll',
     ]);
     const hr = body.tree.find((n) => n.key === 'hr_payroll')!;

@@ -213,11 +213,19 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 | Real Estate | `re_projects`, `re_land_parcels`, `re_landowner_agreements`, `re_buildings`, `re_floors`, `re_units`, `re_unit_status_history`, `re_landowner_parties`, `re_landowner_allocations`, `re_price_lists`, `re_price_list_rates`, `re_price_rules`, `re_holds`, `re_bookings`, `re_sales`, `re_sale_applicants`, `re_payment_plans`, `re_schedules`, `re_collections`, `re_collection_allocations`, `re_cancellations`, `re_transfers`, `re_handovers`, `re_registrations`, `re_commission_rules`, `re_commission_rule_stages`, `re_commissions`, `re_commission_lines`, `re_leases`, `re_rent_invoices`, `re_construction_progress`, `re_construction_budget_lines` |
 | CRM | `crm_leads`, `crm_activities`, `crm_site_visits`, `crm_sources` |
 | Purchase | `pur_requisitions`, `pur_requisition_lines`, `pur_quotations`, `pur_orders`, `pur_order_lines`, `pur_grns`, `pur_grn_lines`, `pur_bills`, `pur_bill_lines` |
-| Inventory | `inv_items`, `inv_item_categories`, `inv_warehouses`, `inv_stock_moves`, `inv_stock_balances`, `inv_issues`, `inv_transfers`, `inv_adjustments` |
+| Inventory | `inv_uoms`, `inv_item_categories`, `inv_items`, `inv_item_uoms`, `inv_warehouses`, `inv_stock_moves`, `inv_stock_balances`, `inv_stock_openings`, `inv_stock_opening_lines` (built P6-01, P6-02); `inv_issues`, `inv_transfers`, `inv_adjustments` (P6-05) |
 | Sales (general) | `sal_invoices`, `sal_invoice_lines`, `sal_receipts` |
 | HR & Payroll | `hr_employees`, `hr_departments`, `hr_designations`, `hr_grades`, `hr_salary_structures`, `hr_attendance`, `hr_leave_types`, `hr_leaves`, `hr_holidays`, `hr_payroll_runs`, `hr_payslips`, `hr_payslip_lines`, `hr_loans`, `hr_tax_slabs` |
 | BD Compliance | `bd_vat_registrations`, `bd_mushak_returns`, `bd_vds_certificates`, `bd_tds_certificates` |
 | Payments | `pay_gateways`, `pay_transactions`, `pay_links` |
+
+`modules/inventory/migrations/0000_inventory_core.sql` (P6-01, P6-02; standard columns, RLS):
+- Tenant-wide catalogue (no `company_id`, like parties): `inv_uoms` (code unique, `whole_only`), `inv_item_categories` (code unique, `parent_id`), `inv_items` (code unique, `item_type stock | non_stock | service`, `base_uom_id`, `reorder_level`/`reorder_qty` numeric(18,4) ≥ 0, specification) and `inv_item_uoms` (item, unit — one per item, `factor` numeric(18,6) > 0 base units per unit).
+- `inv_warehouses` (company; code unique per company, `kind warehouse | site`, `cost_center_id` NOT NULL, keeper party, address).
+- `inv_stock_moves` (company; `seq` identity, `move_date`, `kind` opening · receipt · issue · transfer_in/out · adjustment_in/out · return_in/out, warehouse, item, signed `qty` numeric(18,4) ≠ 0 and `value` numeric(18,2) of the same sign, `qty_after`/`value_after` ≥ 0 (no value without quantity), cost centre, `source_entity/source_id/source_line_id/source_no`, `reverses_id` — unique, note). Trigger `inv_stock_moves_immutable` refuses UPDATE and DELETE.
+- `inv_stock_balances` (company, warehouse, item — unique per warehouse and item, `qty`, `value`, `last_move_date`; same non-negative check).
+- `inv_stock_openings` (doc no. series `inv.opening` `OS`, `opening_date`, warehouse, note, `status draft | posted | cancelled`, `total_value`, `voucher_id`, posted/cancelled on, cancel reason) + `inv_stock_opening_lines` (item, unit, `qty` > 0, `rate` numeric(18,4) ≥ 0, `amount`, `base_qty` — set when posted).
+- Views `rpt_inv_stock_balance` (balances with qty > 0, average cost, `below_reorder` 0/1) and `rpt_inv_stock_ledger` (moves with in/out, rate, balance after), `security_invoker`.
 
 ### 3.1 Real estate inventory (built P5-01..P5-03, P5-06)
 `modules/real-estate/migrations/0000_real_estate_core.sql` (every table with the standard columns, RLS `tenant_isolation`, check constraints on the enums):
