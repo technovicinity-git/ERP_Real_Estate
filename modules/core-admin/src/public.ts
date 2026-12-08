@@ -2,7 +2,7 @@
 // master tables themselves. A real-estate project gets its own cost centre (real-estate §2.1).
 import { newId, type RepoContext } from '@nexus/db';
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 const costCenters = pgTable('cost_centers', {
   id: uuid('id').primaryKey(),
@@ -51,6 +51,22 @@ export interface CoreAdminPublic {
     partyId: string,
     input: { phone?: string | null; email?: string | null; address?: string | null },
   ): Promise<{ before: Record<string, string | null>; after: Record<string, string | null> }>;
+  /** A live party (e.g. the supplier of a purchase order), or null. */
+  party(repo: RepoContext, partyId: string): Promise<PartySummary | null>;
+}
+
+export interface PartySummary {
+  id: string;
+  code: string;
+  name: string;
+  nameBn: string | null;
+  partyType: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  tin: string | null;
+  bin: string | null;
+  active: boolean;
 }
 
 const costCenterHelpers = {
@@ -102,7 +118,10 @@ const parties = pgTable('parties', {
   phone: text('phone'),
   email: text('email'),
   nid: text('nid'),
+  tin: text('tin'),
+  bin: text('bin'),
   address: text('address'),
+  active: boolean('active').notNull().default(true),
 });
 
 export interface PartyInput {
@@ -210,6 +229,26 @@ const partyHelpers = {
       matchedOn: nid.length >= 10 && r.nid && digits(r.nid) === nid ? 'nid' : 'phone',
     }));
   },
-} satisfies Pick<CoreAdminPublic, 'createParty' | 'findParties' | 'updateContact'>;
+
+  async party(repo: RepoContext, partyId: string): Promise<PartySummary | null> {
+    const [p] = await repo.tx
+      .select({
+        id: parties.id,
+        code: parties.code,
+        name: parties.name,
+        nameBn: parties.nameBn,
+        partyType: parties.partyType,
+        phone: parties.phone,
+        email: parties.email,
+        address: parties.address,
+        tin: parties.tin,
+        bin: parties.bin,
+        active: parties.active,
+      })
+      .from(parties)
+      .where(and(eq(parties.id, partyId), isNull(parties.deletedAt)));
+    return p ?? null;
+  },
+} satisfies Pick<CoreAdminPublic, 'createParty' | 'findParties' | 'updateContact' | 'party'>;
 
 export const coreAdminPublic: CoreAdminPublic = { ...costCenterHelpers, ...partyHelpers };

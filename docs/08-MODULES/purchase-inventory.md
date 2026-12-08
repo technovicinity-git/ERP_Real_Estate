@@ -21,6 +21,13 @@ GRN: Dr Inventory (or Project WIP if direct-to-site setting), Cr GRN Clearing. B
 ### Reports
 Requisition status, PO register, pending deliveries, supplier ledger (via accounting), price history by item, contractor bill summary.
 
+### Built so far (P6-03)
+- Requisition from a warehouse or site with lines in any item unit (base quantity kept), estimated rate and purpose; submitted for approval (`pur.requisition.approve`, never by the requester), short-closed with a comment or cancelled while nothing is in a statement or ordered.
+- Supplier quotations per requisition (one per supplier, parties of type supplier/contractor, active): lines refer to requisition lines, a blank rate means not quoted, validity date; locked once used by a submitted statement.
+- Comparative statement: matrix of requisition lines × quotations with landed rate (rate + VAT), lowest offer marked (ties all lowest, expired quotations excluded); one offer picked per line, a reason required when not the lowest; approved through the inbox (`pur.comparison.approve`).
+- Purchase orders: from an approved statement (one draft per chosen supplier, expected date from delivery days) or straight from a requisition without quotations; discount and VAT per line, totals in decimal. Approval by amount from settings: none up to `purchase.order_auto_approve_limit`, `pur.order.approve` above it and also `pur.order.approve_high` above `purchase.order_high_value_limit`. Approval reserves the requisition quantities (never over-ordered, checked under a row lock); cancel and short-close give them back. Purchase order print EN/BN.
+- Screens: requisition tab "Quotations and orders" (progress, order without quotations), statement screen (choose, reasons, make orders). GRN, bills and VDS/TDS come in P6-04.
+
 ## Inventory
 ### Features
 - Items (code, name EN/BN, category, UoM + conversions, type stock/non-stock/service, reorder level, default accounts), categories.

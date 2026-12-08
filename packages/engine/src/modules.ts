@@ -32,6 +32,10 @@ import {
   migrationsFolder as inventoryMigrations,
 } from '@nexus/module-inventory';
 import {
+  manifest as purchase,
+  migrationsFolder as purchaseMigrations,
+} from '@nexus/module-purchase';
+import {
   manifest as realEstate,
   migrationsFolder as realEstateMigrations,
 } from '@nexus/module-real-estate';
@@ -51,6 +55,7 @@ export const SHIPPED_MODULES: readonly ShippedModule[] = [
   { manifest: groupHousing, migrationsFolder: groupHousingMigrations },
   { manifest: crm, migrationsFolder: crmMigrations },
   { manifest: inventory, migrationsFolder: inventoryMigrations },
+  { manifest: purchase, migrationsFolder: purchaseMigrations },
   { manifest: hrPayroll, migrationsFolder: hrPayrollMigrations },
 ];
 

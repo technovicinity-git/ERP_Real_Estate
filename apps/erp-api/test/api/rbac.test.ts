@@ -125,6 +125,7 @@ describe('catalog from the module manifests', () => {
       'group_housing',
       'crm',
       'inventory',
+      'purchase',
       'hr_payroll',
     ]);
     for (const key of [

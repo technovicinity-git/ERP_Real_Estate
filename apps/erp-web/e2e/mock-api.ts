@@ -15,6 +15,7 @@ import { MockInventory } from './mock-inventory';
 import { MockMessaging } from './mock-messaging';
 import { MockMeta } from './mock-meta';
 import { MockNumbering } from './mock-numbering';
+import { MockPurchase } from './mock-purchase';
 import { MockRealEstate } from './mock-real-estate';
 
 export const E2E_PASSWORD = 'Right-password-1';
@@ -55,6 +56,7 @@ export class MockApi {
   readonly crm = new MockCrm();
   /** Inventory items and the item stock card (P6-01, P6-02). */
   readonly inventory = new MockInventory();
+  readonly purchase = new MockPurchase();
   /** Group housing lands, members and Groups (P5b-02/03). */
   groupHousing = new MockGroupHousing();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
@@ -331,6 +333,14 @@ export class MockApi {
         }
         if (this.groupHousing.claims(path)) {
           return this.groupHousing.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
+          );
+        }
+        if (this.purchase.claims(path)) {
+          return this.purchase.handle(
             route,
             request.method(),
             path,

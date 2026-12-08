@@ -48,6 +48,12 @@ import {
   StockService,
 } from '@nexus/module-inventory';
 import {
+  ORDER_PRINT,
+  purchaseHooks,
+  purchaseRoutes,
+  PurchaseService,
+} from '@nexus/module-purchase';
+import {
   AfterSaleService,
   BookingService,
   type ChequePort,
@@ -118,6 +124,7 @@ export interface ModuleRuntimes {
   rental: RentalService | null;
   crm: CrmService | null;
   stock: StockService | null;
+  purchase: PurchaseService | null;
 }
 
 /** Receipts' cheques go through accounting's cheque register (P5-10). */
@@ -186,6 +193,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let notices: NoticeService | null = null;
   let groupHousing: GroupHousingService | null = null;
   let stock: StockService | null = null;
+  let purchase: PurchaseService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -334,6 +342,26 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     router.use(inventoryRoutes(stock, routeKit(deps.db)));
   }
 
+  if (loaded.has('purchase') && stock) {
+    // Requisitions → quotations → comparative statements → purchase orders, each approved
+    // through its workflow (P6-03); items, units and warehouses come from inventory.
+    const p = new PurchaseService({
+      inventory: stock,
+      parties: coreAdminPublic,
+      numbering: deps.numbering,
+    });
+    purchase = p;
+    const hooks = purchaseHooks(p);
+    for (const [key, hook] of Object.entries(hooks.entityHooks))
+      deps.entityHooks.register(key, hook);
+    for (const [key, hook] of Object.entries(hooks.workflowHooks))
+      deps.workflowHooks.register(key, hook);
+    deps.printData?.register(ORDER_PRINT, (req, input) =>
+      inTransaction(req, deps.db, {}, (repo) => p.orderPrintData(repo, input.id)),
+    );
+    router.use(purchaseRoutes(p, routeKit(deps.db)));
+  }
+
   if (loaded.has('group_housing')) {
     groupHousing = new GroupHousingService({ parties: coreAdminPublic, numbering: deps.numbering });
     const hooks = groupHousingHooks(groupHousing);
@@ -410,5 +438,6 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     rental,
     crm,
     stock,
+    purchase,
   };
 }

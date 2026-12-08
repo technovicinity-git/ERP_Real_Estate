@@ -2,7 +2,7 @@
   "name": "@nexus/module-purchase",
   "version": "0.0.0",
   "private": true,
-  "description": "Module: Purchase (purchase)",
+  "description": "Module: Purchase (purchase) — requisitions, quotations, comparative statements and purchase orders with approvals (docs/08-MODULES/purchase-inventory.md)",
   "type": "module",
   "exports": {
     ".": {
@@ -16,5 +16,19 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/core-metadata": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "@nexus/module-core-admin": "workspace:*",
+    "@nexus/module-inventory": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "express": "5.3.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "vitest": "5.1.2"
   }
 }

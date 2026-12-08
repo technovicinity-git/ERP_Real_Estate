@@ -9,6 +9,7 @@ export {
   type CostCenterInput,
   type PartyInput,
   type PartyMatch,
+  type PartySummary,
 } from './public.js';
 
 /** Shared master tables (parties, cost centres, P4-01); core_admin is always on. */

@@ -16,7 +16,14 @@ import {
   invUoms,
   invWarehouses,
 } from './schema.js';
-import { applyIn, applyOut, applyReversal, averageCost, type Balance } from './valuation.js';
+import {
+  applyIn,
+  applyOut,
+  applyReversal,
+  averageCost,
+  type Balance,
+  toBase,
+} from './valuation.js';
 
 export const IN_KINDS = [
   'opening',
@@ -94,6 +101,35 @@ export class StockService {
     if (options.active !== false && !item.active)
       throw rule('item_inactive', `${item.code} is not active`, 'item_id');
     return item;
+  }
+
+  /** Any live item — stock, non-stock or service (purchase buys all three). */
+  async item(repo: RepoContext, itemId: string, options: { active?: boolean } = {}) {
+    const [item] = await repo.tx
+      .select()
+      .from(invItems)
+      .where(and(eq(invItems.id, itemId), isNull(invItems.deletedAt)));
+    if (!item) throw notFound('Item');
+    if (options.active !== false && !item.active)
+      throw rule('item_inactive', `${item.code} is not active`, 'item_id');
+    return item;
+  }
+
+  /**
+   * `qty` of the item in `uomId` (empty = base unit) as base units, refusing fractions of a
+   * whole-only unit (`whole_units`) and units the item has no conversion for (`unit_not_set`).
+   */
+  async quantity(
+    repo: RepoContext,
+    item: { id: string; code: string; baseUomId: string },
+    uomId: string | null | undefined,
+    qty: string,
+    path = 'qty',
+  ): Promise<{ baseQty: string; factor: string; uom: string }> {
+    const unit = await this.unit(repo, item, uomId);
+    if (unit.wholeOnly && !new Decimal(qty).isInteger())
+      throw rule('whole_units', `${unit.code} is counted in whole units`, path);
+    return { baseQty: toBase(qty, unit.factor), factor: unit.factor, uom: unit.code };
   }
 
   /** A warehouse or site of this company. */

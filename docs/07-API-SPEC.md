@@ -631,6 +631,17 @@ Through the report API (`/reports/:key/run`, P2-15) and dashboards (`/dashboards
 
 Leads, activities, site visits, sources, lost reasons and capture keys (read, label/source/active) use the generic entity API under `/e/crm.*`. A lead whose phone is already another lead's → 409 `DUPLICATE` (rule `duplicate_phone`), any spelling of the number; a `lost` lead needs a lost reason. Views: `lead.list`, `lead.pipeline` (kanban on `status`), `lead.follow_up`.
 
+### 4.u3 Purchase (built P6-03)
+| Route | Key |
+|---|---|
+| `GET /purchase/requisitions/:id/progress` → per line ordered and remaining quantities, quotations, comparison and orders | `pur.requisition.read` |
+| `POST /purchase/requisitions/:id/orders {supplierId}` → 201 `{orders[{id, docNo}]}` — draft PO for what is still to order, without quotations (422 `requisition_not_open`, `nothing_to_order`, `not_supplier`) | `pur.order.create` |
+| `GET /purchase/comparisons/:id/statement` → matrix of requisition lines × quotations (rate, VAT, landed rate, lowest, expired), the selection and its orders | `pur.comparison.read` |
+| `PUT /purchase/comparisons/:id/selection {version, lines[{requisitionLineId, quotationLineId, reason?}]}` (409 `VERSION_CONFLICT`; 422 `comparison_not_draft`, `offer_not_found`, `not_quoted`, `quotation_expired`, `reason_required`) | `pur.comparison.update` |
+| `POST /purchase/comparisons/:id/orders` → 201, one draft PO per chosen supplier (422 `comparison_not_approved`, `orders_exist`) | `pur.order.create` |
+
+Requisitions, quotations, comparisons and orders use the generic entity API under `/e/purchase.*` (draft-only edits: 422 `requisition_not_draft`, `quotation_locked`, `comparison_not_draft`, `order_not_draft`, `duplicate_item`, `duplicate_quotation`, `line_not_in_requisition`, `item_mismatch`). Workflows `pur_requisition` (submit, close, cancel), `pur_comparison` (submit, cancel) and `pur_order` (submit, close = short-close, cancel) go through `/workflow` and the approvals inbox; PO approval checks the requisition remaining quantities under a row lock (422 `over_requisition`). Print `pur_purchase_order` (EN/BN).
+
 ### 4.u2 Inventory (built P6-01, P6-02)
 | Route | Key |
 |---|---|

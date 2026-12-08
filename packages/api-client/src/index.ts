@@ -37,6 +37,7 @@ export * from './hooks/meta/index.js';
 export * from './hooks/notifications/index.js';
 export * from './hooks/numbering/index.js';
 export * from './hooks/print/index.js';
+export * from './hooks/purchase/index.js';
 export * from './hooks/real-estate/index.js';
 export * from './hooks/reports/index.js';
 export * from './hooks/workflow/index.js';
