@@ -276,3 +276,155 @@ export const BillMatchSchema = z.object({
   journalProblem: z.string().nullable(),
 });
 export type BillMatch = z.infer<typeof BillMatchSchema>;
+
+// ------------------------------------------------------------------ work orders (P6-06)
+
+export const WORK_ORDER_STATUSES = [
+  'draft',
+  'pending_approval',
+  'approved',
+  'completed',
+  'closed',
+  'cancelled',
+] as const;
+export const RUNNING_BILL_STATUSES = ['draft', 'pending_approval', 'posted', 'cancelled'] as const;
+export const ADVANCE_STATUSES = ['draft', 'posted', 'cancelled'] as const;
+
+/** A work order's card: BOQ billed to date, advances, what it holds; its bills and advances. */
+export const WorkOrderProgressSchema = z.object({
+  workOrder: z.object({
+    id: z.uuid(),
+    docNo: z.string().nullable(),
+    status: z.enum(WORK_ORDER_STATUSES),
+    title: z.string(),
+    contractor: z.string(),
+    total: Dec,
+    billedTotal: Dec,
+    billCount: z.number().int(),
+    retentionPct: Dec,
+    securityPct: Dec,
+    advanceRecoveryPct: Dec,
+    advanceAgreed: Dec,
+    advancePaid: Dec,
+    advanceRecovered: Dec,
+    advanceOutstanding: Dec,
+    retentionHeld: Dec,
+    securityHeld: Dec,
+  }),
+  lines: z.array(
+    z.object({
+      id: z.uuid(),
+      boqCode: z.string().nullable(),
+      description: z.string(),
+      uom: z.string(),
+      qty: Dec,
+      rate: Dec,
+      amount: Dec,
+      billedQty: Dec,
+      billedValue: Dec,
+      /** Billed quantity as % of the BOQ quantity (may pass 100 with an overrun). */
+      donePct: Dec,
+    }),
+  ),
+  bills: z.array(
+    z.object({
+      id: z.uuid(),
+      docNo: z.string().nullable(),
+      billNo: z.number().int().nullable(),
+      date: z.string(),
+      status: z.enum(RUNNING_BILL_STATUSES),
+      gross: Dec,
+      netPayable: Dec,
+    }),
+  ),
+  advances: z.array(
+    z.object({
+      id: z.uuid(),
+      docNo: z.string().nullable(),
+      date: z.string(),
+      status: z.enum(ADVANCE_STATUSES),
+      amount: Dec,
+    }),
+  ),
+  /** The running bill still open (draft or waiting for approval), if any. */
+  openBill: z.object({ id: z.uuid(), docNo: z.string().nullable() }).nullable(),
+  /** Approved and no running bill open. */
+  canBill: z.boolean(),
+  /** Approved with some of the advance agreed still to pay. */
+  canAdvance: z.boolean(),
+  advanceLeft: Dec,
+  /** Cash and bank accounts an advance may be paid from (when one can be paid). */
+  payFrom: z.array(
+    z.object({ id: z.uuid(), code: z.string(), name: z.string(), nameBn: z.string().nullable() }),
+  ),
+});
+export type WorkOrderProgress = z.infer<typeof WorkOrderProgressSchema>;
+
+export const ContractorAdvanceInputSchema = z.object({
+  amount: z.string().regex(/^\d{1,16}(\.\d{1,2})?$/),
+  payFromAccountId: z.uuid(),
+  /** The day it is paid; default today. */
+  advanceDate: BusinessDate.nullable().optional(),
+  referenceNo: z.string().trim().max(80).nullable().optional(),
+});
+export type ContractorAdvanceInput = z.infer<typeof ContractorAdvanceInputSchema>;
+
+/** A running bill's measurement against the BOQ, its deductions and the journal it posts. */
+export const RunningBillMeasureSchema = z.object({
+  bill: z.object({
+    id: z.uuid(),
+    docNo: z.string().nullable(),
+    billNo: z.number().int().nullable(),
+    status: z.enum(RUNNING_BILL_STATUSES),
+    billDate: z.string(),
+    workOrderId: z.uuid(),
+    workOrderNo: z.string().nullable(),
+    workOrderTitle: z.string(),
+    contractor: z.string(),
+    /** Measured beyond the BOQ quantity allowed by up to (%). */
+    overrunPct: Dec,
+  }),
+  lines: z.array(
+    z.object({
+      id: z.uuid(),
+      description: z.string(),
+      uom: z.string(),
+      boqQty: Dec,
+      rate: Dec,
+      previousQty: Dec,
+      cumulativeQty: Dec,
+      thisQty: Dec,
+      amount: Dec,
+      /** The most that may be measured to date. */
+      limit: Dec,
+    }),
+  ),
+  totals: z.object({
+    previousGross: Dec,
+    gross: Dec,
+    cumulativeGross: Dec,
+    retentionPct: Dec,
+    retention: Dec,
+    securityPct: Dec,
+    security: Dec,
+    advanceRecoveryPct: Dec,
+    advanceRecovery: Dec,
+    advanceOutstanding: Dec,
+    vdsPct: Dec,
+    vds: Dec,
+    tdsPct: Dec,
+    tds: Dec,
+    netPayable: Dec,
+  }),
+  journal: z.array(
+    z.object({
+      code: z.string(),
+      name: z.string(),
+      nameBn: z.string().nullable(),
+      debit: Dec,
+      credit: Dec,
+    }),
+  ),
+  journalProblem: z.string().nullable(),
+});
+export type RunningBillMeasure = z.infer<typeof RunningBillMeasureSchema>;

@@ -77,6 +77,22 @@ test.describe('inventory', () => {
     await expectNoA11yViolations(page);
     await screenshot(page, 'inv-reports');
   });
+
+  test('the stock valuation runs as of a date (P6-07)', async ({ page, api }) => {
+    api.inventory.reportsOn = true;
+    await page.goto('/inventory/reports');
+    await ready(page);
+    await expect(page.getByRole('link', { name: 'Consumption by project' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Reorder report' })).toBeVisible();
+    await page.getByRole('link', { name: 'Stock valuation' }).click();
+    await expect(page.getByRole('heading', { name: 'Stock valuation', level: 1 })).toBeVisible();
+    await page.getByLabel(/^As of/).fill('2026-12-08');
+    await page.getByRole('button', { name: 'Run' }).click();
+    await expect(page.getByRole('cell', { name: 'CEM-OPC' }).last()).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'MS rod' }).last()).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'inv-valuation');
+  });
 });
 
 test.describe('issues and stock counts', () => {
@@ -130,6 +146,13 @@ test.describe('inventory in Bangla', () => {
     await expect(page.getByRole('link', { name: 'মজুদের পরিমাণ' })).toBeVisible();
     await expectNoA11yViolations(page);
     await screenshot(page, 'inv-reports-bn');
+    await page.getByRole('link', { name: 'মজুদ মূল্যায়ন' }).click();
+    await expect(page.getByRole('heading', { name: 'মজুদ মূল্যায়ন', level: 1 })).toBeVisible();
+    await page.getByRole('button', { name: 'চালান' }).click();
+    await expect(page.getByRole('cell', { name: 'CEM-OPC' }).last()).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'মূল্য' }).first()).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'inv-valuation-bn');
   });
 
   test('the stock count’s load card reads in Bangla', async ({ page, api }) => {

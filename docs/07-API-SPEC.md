@@ -631,7 +631,7 @@ Through the report API (`/reports/:key/run`, P2-15) and dashboards (`/dashboards
 
 Leads, activities, site visits, sources, lost reasons and capture keys (read, label/source/active) use the generic entity API under `/e/crm.*`. A lead whose phone is already another lead's → 409 `DUPLICATE` (rule `duplicate_phone`), any spelling of the number; a `lost` lead needs a lost reason. Views: `lead.list`, `lead.pipeline` (kanban on `status`), `lead.follow_up`.
 
-### 4.u3 Purchase (built P6-03, P6-04)
+### 4.u3 Purchase (built P6-03, P6-04, P6-06)
 | Route | Key |
 |---|---|
 | `GET /purchase/requisitions/:id/progress` → per line ordered and remaining quantities, quotations, comparison and orders | `pur.requisition.read` |
@@ -653,6 +653,19 @@ P6-04 receiving and billing:
 
 Goods receipts and bills use the generic entity API (`/e/purchase.grn`, `/e/purchase.bill`, child `lines`; lines filled from the order when none are sent; drafts only: 422 `receipt_not_draft`, `bill_not_draft`, `line_not_in_order`, `duplicate_line`, `accepted_over_received`, `rejection_reason_required`, `receipt_required`, `receipt_mismatch`, `vds_over_vat`). Workflow `pur_grn`: `post` (422 `over_receipt` beyond the order plus the receipt tolerance, `billed_without_receipt`) and `cancel` (a reason; 422 `receipt_billed`). Workflow `pur_bill`: `submit` → approval `pur.bill.approve`, then `pur.bill.approve_variance` when `mismatch_count` > 0 → posted (422 `over_billed`, `receipt_required`) and `cancel` (a reason; reverses the voucher). Outbox events `purchase.bill.posted` / `purchase.bill.cancelled` carry taxable, VAT, VDS, TDS and payable for BD compliance (P8-03).
 
+P6-06 work orders and running bills (feature `purchase.work_orders`):
+
+| Route | Key |
+|---|---|
+| `GET /purchase/work-orders/:id/progress` → `{workOrder{status, total, billedTotal, billCount, rates, advanceAgreed / Paid / Recovered / Outstanding, retentionHeld, securityHeld}, lines[{boqCode, uom, qty, rate, billedQty, billedValue, donePct}], bills[{billNo, status, gross, netPayable}], advances[], openBill, canBill, canAdvance, advanceLeft, payFrom[]}` | `pur.work_order.read` |
+| `POST /purchase/work-orders/:id/running-bills` → 201 `{id, docNo}` — draft running bill numbered RA max + 1, every BOQ line measured to date = billed so far (422 `work_order_not_open`, `running_bill_open`) | `pur.running_bill.create` |
+| `POST /purchase/work-orders/:id/advances {amount, payFromAccountId, advanceDate?, referenceNo?}` → 201 `{id, docNo}` — draft advance (422 `work_order_not_open`, `advance_over_agreed`, `not_cash_bank`) | `pur.contractor_advance.create` |
+| `GET /purchase/running-bills/:id/measurement` → `{bill{billNo, status, workOrder, overrunPct}, lines[{boqQty, rate, previousQty, cumulativeQty, thisQty, amount, limit}], totals{previousGross, gross, cumulativeGross, retention, security, advanceRecovery, advanceOutstanding, vds, tds, netPayable with their rates}, journal[], journalProblem}` | `pur.running_bill.read` |
+
+Work orders, advances and running bills use the generic entity API (`/e/purchase.work_order` with child `lines`, `/e/purchase.contractor_advance`, `/e/purchase.running_bill` with child `lines`; drafts only: 422 `work_order_not_draft`, `advance_not_draft`, `running_bill_not_draft`, `running_bill_fixed` (work order of a bill), `not_contractor`, `contractor_inactive`, `deductions_over_100`, `boq_line_required`, `line_not_in_work_order`, `duplicate_line`, `below_previous`, `over_boq` at `lines[i].cumulative_qty`; 400 `read_only` for a line's billed quantity / value). Workflows: `pur_work_order` `submit` → approval `pur.work_order.approve` (needs a line), `complete` (a bill posted, none open: 422 `running_bill_open`, `nothing_billed`), `release` completed → closed (posts the release), `cancel` (a reason; 422 `work_order_in_use`); `pur_contractor_advance` `post` (on the advance date) and `cancel` (422 `advance_recovered`, `work_order_closed`); `pur_running_bill` `submit` → approval `pur.running_bill.approve` → posted on the day of approval (422 `nothing_measured`, `deductions_exceed_gross`) and `cancel` (a reason; only the latest posted bill, while the work order is approved: 422 `not_latest_bill`, `work_order_not_open`). Print `pur_running_bill` (EN/BN, landscape).
+
+P6-07 reports, through the report API (`GET /reports`, `POST /reports/:key/run`, P2-15), category `purchase`: `pur.requisition_status`, `pur.order_register`, `pur.pending_deliveries`, `pur.price_history`, `pur.price_summary` (lowest / average / highest / times / last date per item and supplier), `pur.contractor_bills` (feature `purchase.work_orders`); `pur.site_receipts` is filed under category `inventory`. Access `report.<key>`; rows limited by `pur.requisition.read`, `pur.order.read`, `pur.work_order.read` or `pur.grn.read`. The supplier ledger is accounting's `party_ledger` (§4.z). Web: Purchase ▸ Purchase reports (`/purchase/reports`, `menu.pur.reports`).
+
 ### 4.u2 Inventory (built P6-01, P6-02, P6-05)
 | Route | Key |
 |---|---|
@@ -661,6 +674,8 @@ Goods receipts and bills use the generic entity API (`/e/purchase.grn`, `/e/purc
 Units, categories, items (child `conversions`), warehouses and opening stock (child `lines`) use the generic entity API under `/e/inventory.*` (422 `item_in_use`, `warehouse_in_use`, `uom_in_use`, `opening_not_draft`; 400 `same_as_base`, `duplicate`, `not_stock_item` on lines). Opening stock posts and cancels through the workflow API: `POST /e/inventory.stock_opening/:id/transition {transition: 'post' | 'cancel', comment}` (`wf.stock_opening.post|cancel`; cancel needs a comment; 422 `whole_units`, `unit_not_set`, `duplicate_item`, `no_lines`, `stock_used`). Reports `inv.stock_balance` and `inv.stock_ledger` (needs `item`) through the report API.
 
 P6-05: issues to projects, transfers, adjustments and stock counts use the generic entity API (`/e/inventory.stock_issue`, `stock_transfer`, `stock_adjustment`, `stock_count`, child `lines`; numbered when created; drafts only: 422 `issue_not_draft`, `transfer_not_draft`, `adjustment_not_draft`, `count_not_draft`, `same_place`, `duplicate_item`, `rate_not_for_out`, `unit_not_set`, `whole_units`; 400 `not_stock_item`, `read_only` — including a count line's `system_qty`). Workflows: `stock_issue` and `stock_transfer` `post` (needs a line) and `cancel` (a reason); `stock_adjustment` and `stock_count` `submit` → approval (`inv.adjustment.approve` / `inv.count.approve`; a count needs every line counted) → posted on the day of approval, and `cancel`. Posting answers 422 at the line: `insufficient_stock`, `backdated_move`, `rate_required` (stock coming in where nothing is held and no rate given); cancelling 422 `stock_used`.
+
+P6-07 reports (report API, category `inventory`, rows limited by `inv.stock.read`): `inv.project_consumption` (grouped by project and item; params project, item, warehouse, from, to), `inv.reorder`, `inv.valuation` (param `as_of`, default all moves = today; warehouse, category).
 
 | Route | Key |
 |---|---|

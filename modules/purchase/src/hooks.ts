@@ -15,6 +15,14 @@
 //   - purchase.bill (P6-04): against an approved or short-closed order; a supplier invoice once;
 //     lines are the order's or its receipts' (filled in when none are given); only a draft is
 //     edited or deleted.
+//   - purchase.work_order (P6-06): a contractor (active) and a cost centre of the company;
+//     retention and security money together ≤ 100%; BOQ units that exist; only a draft is
+//     edited or deleted; billed quantities are the system's;
+//   - purchase.contractor_advance (P6-06): against an approved work order, paid from a cash or
+//     bank account; only a draft is edited or deleted;
+//   - purchase.running_bill (P6-06): against an approved work order with no other bill open;
+//     lines are its BOQ items (filled in when none are given), measured to date within the BOQ;
+//     only a draft is edited or deleted.
 // Workflow service hooks: approving a requisition, statement or order and cancelling or closing
 // them (see PurchaseService); posting and cancelling receipts and bills (ReceiptService,
 // BillService).
@@ -31,6 +39,7 @@ import {
 } from './purchase-service.js';
 import type { ReceiptService } from './receipt-service.js';
 import { purQuotations } from './schema.js';
+import { WORK_ENTITIES, type WorkOrderService } from './work-order-service.js';
 
 export interface EntityHookContext {
   repo: RepoContext;
@@ -62,6 +71,14 @@ export const WORKFLOW_HOOKS = {
   receiptCancel: 'purchase.grn.cancel',
   billPost: 'purchase.bill.submit',
   billCancel: 'purchase.bill.cancel',
+  workOrderApprove: 'purchase.work_order.submit',
+  workOrderComplete: 'purchase.work_order.complete',
+  workOrderRelease: 'purchase.work_order.release',
+  workOrderCancel: 'purchase.work_order.cancel',
+  advancePost: 'purchase.contractor_advance.post',
+  advanceCancel: 'purchase.contractor_advance.cancel',
+  runningBillPost: 'purchase.running_bill.submit',
+  runningBillCancel: 'purchase.running_bill.cancel',
 } as const;
 
 const fieldError = (path: string, code: string, message: string) =>
@@ -85,6 +102,7 @@ function guardChildQty(rows: readonly Record<string, unknown>[] | undefined, key
 export function purchaseHooks(
   service: PurchaseService,
   receiving?: { receipts: ReceiptService; bills: BillService },
+  work?: WorkOrderService,
 ): {
   entityHooks: Record<string, EntityHookSet>;
   workflowHooks: Record<string, (ctx: TransitionHookContext) => Promise<void>>;
@@ -300,6 +318,113 @@ export function purchaseHooks(
     receivingWorkflow[WORKFLOW_HOOKS.billCancel] = (ctx) => bills.onCancel(ctx);
   }
 
+  const workHooks: Record<string, EntityHookSet> = {};
+  const workWorkflow: Record<string, (ctx: TransitionHookContext) => Promise<void>> = {};
+  if (work) {
+    const rates = (ctx: EntityHookContext) =>
+      work.checkRates({
+        retention: value(ctx, 'retention_pct'),
+        security: value(ctx, 'security_pct'),
+      });
+    workHooks[WORK_ENTITIES.workOrder] = {
+      async beforeCreate(ctx) {
+        const contractor = str(ctx.record['contractor_id']);
+        if (contractor) await work.contractor(ctx.repo, contractor);
+        const cc = str(ctx.record['cost_center_id']);
+        if (cc) await work.costCenter(ctx.repo, cc);
+        rates(ctx);
+        const lines = ctx.children?.['lines'];
+        guardChildQty(lines, 'billed_qty');
+        guardChildQty(lines, 'billed_value');
+        if (lines) await work.checkWorkOrderLines(ctx.repo, lines);
+      },
+      async beforeUpdate(ctx) {
+        draftOnly(ctx, 'work_order_not_draft', 'work order');
+        const contractor = str(value(ctx, 'contractor_id'));
+        if (contractor && ctx.changed.includes('contractor_id'))
+          await work.contractor(ctx.repo, contractor);
+        const cc = str(value(ctx, 'cost_center_id'));
+        if (cc && ctx.changed.includes('cost_center_id')) await work.costCenter(ctx.repo, cc);
+        rates(ctx);
+        const lines = ctx.children?.['lines'];
+        guardChildQty(lines, 'billed_qty');
+        guardChildQty(lines, 'billed_value');
+        if (lines) await work.checkWorkOrderLines(ctx.repo, lines);
+      },
+      beforeDelete(ctx) {
+        draftOnly(ctx, 'work_order_not_draft', 'work order');
+      },
+      async afterCreate(ctx) {
+        await work.recomputeWorkOrder(ctx.repo, idOf(ctx)!);
+      },
+      async afterUpdate(ctx) {
+        await work.recomputeWorkOrder(ctx.repo, idOf(ctx)!);
+      },
+    };
+    workHooks[WORK_ENTITIES.advance] = {
+      async beforeCreate(ctx) {
+        await work.checkAdvance(ctx.repo, ctx.record);
+      },
+      async beforeUpdate(ctx) {
+        draftOnly(ctx, 'advance_not_draft', 'advance');
+        await work.checkAdvance(ctx.repo, {
+          work_order_id: ctx.changed.includes('work_order_id') ? value(ctx, 'work_order_id') : null,
+          pay_from_account_id: ctx.changed.includes('pay_from_account_id')
+            ? value(ctx, 'pay_from_account_id')
+            : null,
+        });
+      },
+      beforeDelete(ctx) {
+        draftOnly(ctx, 'advance_not_draft', 'advance');
+      },
+      async afterCreate(ctx) {
+        await work.afterAdvanceSaved(ctx.repo, idOf(ctx)!);
+      },
+      async afterUpdate(ctx) {
+        await work.afterAdvanceSaved(ctx.repo, idOf(ctx)!);
+      },
+    };
+    workHooks[WORK_ENTITIES.runningBill] = {
+      async beforeCreate(ctx) {
+        const woId = str(ctx.record['work_order_id']);
+        if (!woId) return;
+        await work.approvedWorkOrder(ctx.repo, woId);
+        await work.assertNoOpenBill(ctx.repo, woId, null);
+        const lines = ctx.children?.['lines'];
+        if (lines) await work.checkRunningBillLines(ctx.repo, woId, lines);
+      },
+      async beforeUpdate(ctx) {
+        draftOnly(ctx, 'running_bill_not_draft', 'running bill');
+        if (ctx.changed.includes('work_order_id'))
+          throw rule(
+            'running_bill_fixed',
+            'A running bill’s work order stays: make a new bill',
+            'work_order_id',
+          );
+        const lines = ctx.children?.['lines'];
+        if (lines)
+          await work.checkRunningBillLines(ctx.repo, str(value(ctx, 'work_order_id'))!, lines);
+      },
+      beforeDelete(ctx) {
+        draftOnly(ctx, 'running_bill_not_draft', 'running bill');
+      },
+      async afterCreate(ctx) {
+        await work.afterRunningBillCreate(ctx.repo, idOf(ctx)!);
+      },
+      async afterUpdate(ctx) {
+        await work.recomputeRunningBill(ctx.repo, idOf(ctx)!);
+      },
+    };
+    workWorkflow[WORKFLOW_HOOKS.workOrderApprove] = (ctx) => work.onWorkOrderApproved(ctx);
+    workWorkflow[WORKFLOW_HOOKS.workOrderComplete] = (ctx) => work.onWorkOrderComplete(ctx);
+    workWorkflow[WORKFLOW_HOOKS.workOrderRelease] = (ctx) => work.onWorkOrderRelease(ctx);
+    workWorkflow[WORKFLOW_HOOKS.workOrderCancel] = (ctx) => work.onWorkOrderCancel(ctx);
+    workWorkflow[WORKFLOW_HOOKS.advancePost] = (ctx) => work.onAdvancePost(ctx);
+    workWorkflow[WORKFLOW_HOOKS.advanceCancel] = (ctx) => work.onAdvanceCancel(ctx);
+    workWorkflow[WORKFLOW_HOOKS.runningBillPost] = (ctx) => work.onRunningBillPost(ctx);
+    workWorkflow[WORKFLOW_HOOKS.runningBillCancel] = (ctx) => work.onRunningBillCancel(ctx);
+  }
+
   return {
     entityHooks: {
       [ENTITIES.requisition]: requisition,
@@ -307,6 +432,7 @@ export function purchaseHooks(
       [ENTITIES.comparison]: comparison,
       [ENTITIES.order]: order,
       ...receivingHooks,
+      ...workHooks,
     },
     workflowHooks: {
       [WORKFLOW_HOOKS.requisitionApprove]: (ctx) => service.onRequisitionApproved(ctx),
@@ -317,6 +443,7 @@ export function purchaseHooks(
       [WORKFLOW_HOOKS.orderCancel]: (ctx) => service.onOrderCancel(ctx),
       [WORKFLOW_HOOKS.orderClose]: (ctx) => service.onOrderClose(ctx),
       ...receivingWorkflow,
+      ...workWorkflow,
     },
   };
 }

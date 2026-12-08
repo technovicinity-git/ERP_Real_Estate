@@ -200,7 +200,7 @@ export interface JournalLine {
 }
 
 /** Adds up lines on the same account, cost centre, party and side; drops zero lines. */
-function merged(lines: readonly JournalLine[]): JournalLine[] {
+export function merged(lines: readonly JournalLine[]): JournalLine[] {
   const out = new Map<string, { line: JournalLine; amount: Decimal; side: 'debit' | 'credit' }>();
   for (const l of lines) {
     const side = l.debit !== undefined ? 'debit' : 'credit';

@@ -1,7 +1,9 @@
 // Purchase (P6-03): the requisition's ordering card, the comparative statement (matrix and
 // selection) and making purchase orders. P6-04: the order's receiving card, a goods receipt or
-// supplier bill made from an order, and a bill's match with the journal it posts. Requisitions, quotations, statements and orders use the
-// generic entity hooks; approvals go through the workflow hooks.
+// supplier bill made from an order, and a bill's match with the journal it posts. P6-06: a work
+// order's card, a running bill or contractor advance made from it, and a running bill's
+// measurement. Requisitions, quotations, statements, orders and work orders use the generic
+// entity hooks; approvals go through the workflow hooks.
 import {
   type BillFromOrderInput,
   BillFromOrderInputSchema,
@@ -9,10 +11,14 @@ import {
   type ComparisonSelectionInput,
   ComparisonSelectionInputSchema,
   ComparisonStatementSchema,
+  type ContractorAdvanceInput,
+  ContractorAdvanceInputSchema,
   CreatedDocumentSchema,
   CreatedOrdersResponseSchema,
   OrderReceivingSchema,
   RequisitionProgressSchema,
+  RunningBillMeasureSchema,
+  WorkOrderProgressSchema,
 } from '@nexus/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -31,6 +37,10 @@ export const purchaseKeys = {
   receiving: (orderId: string, version: number) =>
     ['purchase', 'receiving', orderId, version] as const,
   match: (billId: string, version: number) => ['purchase', 'match', billId, version] as const,
+  workOrder: (workOrderId: string, version: number) =>
+    ['purchase', 'work-order', workOrderId, version] as const,
+  measure: (billId: string, version: number) =>
+    ['purchase', 'running-bill', billId, version] as const,
 };
 
 /** A requisition's lines ordered so far, its quotations, statement and orders. */
@@ -176,6 +186,72 @@ export function useBillOrder(orderId: string) {
     mutationFn: (body: BillFromOrderInput) =>
       http.post(`/purchase/orders/${orderId}/bills`, {
         body: BillFromOrderInputSchema.parse(body),
+        schema: CreatedDocumentSchema,
+      }),
+    onSuccess: done,
+  });
+}
+
+/** A work order's BOQ billed to date, advances, what it holds, its bills and advances. */
+export function useWorkOrderProgress(workOrderId: string | null, version = 0) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: purchaseKeys.workOrder(workOrderId ?? '', version),
+    queryFn: ({ signal }) =>
+      http.get(`/purchase/work-orders/${workOrderId}/progress`, {
+        schema: WorkOrderProgressSchema,
+        signal,
+      }),
+    enabled: Boolean(workOrderId),
+  });
+}
+
+/** A running bill's measurement against the BOQ, its deductions and the journal it posts. */
+export function useRunningBillMeasure(billId: string | null, version = 0) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: purchaseKeys.measure(billId ?? '', version),
+    queryFn: ({ signal }) =>
+      http.get(`/purchase/running-bills/${billId}/measurement`, {
+        schema: RunningBillMeasureSchema,
+        signal,
+      }),
+    enabled: Boolean(billId),
+  });
+}
+
+function useWorkChanged(entity: 'purchase.running_bill' | 'purchase.contractor_advance') {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: purchaseKeys.all });
+    void qc.invalidateQueries({ queryKey: entityKeys.lists(entity) });
+  };
+}
+
+/** A draft running bill of the work order's BOQ, measured to date as billed so far. */
+export function useCreateRunningBill(workOrderId: string) {
+  const http = useHttp();
+  const done = useWorkChanged('purchase.running_bill');
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: () =>
+      http.post(`/purchase/work-orders/${workOrderId}/running-bills`, {
+        body: {},
+        schema: CreatedDocumentSchema,
+      }),
+    onSuccess: done,
+  });
+}
+
+/** A draft advance to the contractor on the work order (posted from its own document). */
+export function useCreateContractorAdvance(workOrderId: string) {
+  const http = useHttp();
+  const done = useWorkChanged('purchase.contractor_advance');
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: (body: ContractorAdvanceInput) =>
+      http.post(`/purchase/work-orders/${workOrderId}/advances`, {
+        body: ContractorAdvanceInputSchema.parse(body),
         schema: CreatedDocumentSchema,
       }),
     onSuccess: done,

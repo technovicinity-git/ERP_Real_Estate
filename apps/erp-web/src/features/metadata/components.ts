@@ -12,6 +12,8 @@ import { BillMatch } from '../purchase/BillMatch';
 import { ComparativeStatement } from '../purchase/ComparativeStatement';
 import { OrderReceiving } from '../purchase/OrderReceiving';
 import { RequisitionOrdering } from '../purchase/RequisitionOrdering';
+import { RunningBillMeasure } from '../purchase/RunningBillMeasure';
+import { WorkOrderProgress } from '../purchase/WorkOrderProgress';
 
 export const COMPONENTS: ComponentRegistry = {
   'acc.VoucherLines': VoucherLines,
@@ -24,4 +26,6 @@ export const COMPONENTS: ComponentRegistry = {
   'pur.ComparativeStatement': ComparativeStatement,
   'pur.OrderReceiving': OrderReceiving,
   'pur.RequisitionOrdering': RequisitionOrdering,
+  'pur.RunningBillMeasure': RunningBillMeasure,
+  'pur.WorkOrderProgress': WorkOrderProgress,
 };

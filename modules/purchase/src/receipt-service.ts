@@ -582,6 +582,7 @@ export class ReceiptService extends ReceivingBase {
           baseQty,
           value,
           unitCost: netRate(ol.rate, ol.discountPct).toFixed(4),
+          toWip: item.itemType === 'stock' && toWip,
         })
         .where(eq(purGrnLines.id, l.id));
       total = total.add(value);

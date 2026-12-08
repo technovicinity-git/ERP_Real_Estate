@@ -617,3 +617,44 @@ describe('purchase orders', () => {
     expect((await get('purchase.comparison', comparison.id))['status']).toBe('cancelled');
   });
 });
+
+describe('requisition status report (P6-07)', () => {
+  it('each submitted line: requested, ordered, still to order and received (base unit)', async () => {
+    const res = await admin.post('/reports/pur.requisition_status/run', {
+      format: 'json',
+      params: {},
+    });
+    const rows = ok<{ rows: Record<string, unknown>[] }>(res).rows;
+    const db = await world.owner.db.execute<{
+      doc_no: string;
+      code: string;
+      base_qty: string;
+      ordered_qty: string;
+    }>(sql`
+      select r.doc_no, i.code, l.base_qty::text as base_qty, l.ordered_qty::text as ordered_qty
+        from pur_requisition_lines l
+        join pur_requisitions r on r.id = l.requisition_id
+        join inv_items i on i.id = l.item_id
+       where r.status <> 'draft' and l.deleted_at is null`);
+    expect(rows).toHaveLength(db.rows.length);
+    expect(db.rows.length).toBeGreaterThan(0);
+    for (const d of db.rows) {
+      const r = rows.find((x) => x['doc_no'] === d.doc_no && x['item_code'] === d.code);
+      const left = Math.max(Number(d.base_qty) - Number(d.ordered_qty), 0);
+      expect(r).toMatchObject({ requested_qty: d.base_qty, ordered_qty: d.ordered_qty });
+      expect(Number(r?.['to_order_qty'])).toBe(left);
+      expect(Number(r?.['received_qty'])).toBe(0);
+    }
+    // The requisition of this suite: the site it is for.
+    expect(rows.some((r) => r['doc_no'] === requisition['doc_no'] && r['warehouse_code'])).toBe(
+      true,
+    );
+  });
+
+  it('a buyer without the report grant is refused', async () => {
+    expect(
+      (await buyer.post('/reports/pur.requisition_status/run', { format: 'json', params: {} }))
+        .status,
+    ).toBe(403);
+  });
+});

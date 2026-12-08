@@ -139,6 +139,9 @@ export const REAL_ESTATE_BD: CoaTemplate = {
       'liability',
       '2100',
     ),
+    A('2109', 'Contractor security money', 'ঠিকাদারের জামানত', 'liability', '2100', {
+      control: 'payable',
+    }),
     G('2110', 'Customer advances', 'গ্রাহকের অগ্রিম', 'liability', '2100'),
     A('2111', 'Booking money received', 'প্রাপ্ত বুকিং মানি', 'liability', '2110', {
       control: 'advance',
@@ -277,6 +280,9 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     'pur.tds_payable': '2122',
     'pur.supplier_payable': '2101',
     'pur.contractor_payable': '2102',
+    'pur.retention_payable': '2105',
+    'pur.security_money': '2109',
+    'pur.contractor_advance': '1132',
     'gh.land_receivable': '1125',
     'gh.land_sales': '4105',
     'gh.land_inventory': '1144',

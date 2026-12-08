@@ -32,6 +32,11 @@ export interface CoreAdminPublic {
    * id. A cost centre keeps its own name once created (the client may rename it).
    */
   ensureCostCenter(repo: RepoContext, input: CostCenterInput): Promise<string>;
+  /** The company's live cost centre (code and names), or null (P6-06: work orders show it). */
+  costCenter(
+    repo: RepoContext,
+    id: string,
+  ): Promise<{ id: string; code: string; name: string; nameBn: string | null } | null>;
   /**
    * Creates a party (customer by default) with the next `CUS-000001` style code. The caller
    * checked the permission (`core.party.create`) and writes the audit entry.
@@ -70,6 +75,25 @@ export interface PartySummary {
 }
 
 const costCenterHelpers = {
+  async costCenter(repo, id) {
+    if (!repo.companyId) return null;
+    const [cc] = await repo.tx
+      .select({
+        id: costCenters.id,
+        code: costCenters.code,
+        name: costCenters.name,
+        nameBn: costCenters.nameBn,
+      })
+      .from(costCenters)
+      .where(
+        and(
+          eq(costCenters.id, id),
+          eq(costCenters.companyId, repo.companyId),
+          isNull(costCenters.deletedAt),
+        ),
+      );
+    return cc ?? null;
+  },
   async ensureCostCenter(repo, input) {
     if (!repo.companyId) throw new Error('ensureCostCenter needs a company');
     const [found] = await repo.tx
@@ -101,7 +125,7 @@ const costCenterHelpers = {
     });
     return id;
   },
-} satisfies Pick<CoreAdminPublic, 'ensureCostCenter'>;
+} satisfies Pick<CoreAdminPublic, 'ensureCostCenter' | 'costCenter'>;
 
 const parties = pgTable('parties', {
   id: uuid('id').primaryKey(),

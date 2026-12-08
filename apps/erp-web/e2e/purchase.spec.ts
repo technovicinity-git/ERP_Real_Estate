@@ -4,10 +4,22 @@
 // tab shows what is ordered and left and makes a draft order without quotations. P6-04: the
 // order's "Receipts and bills" tab receives goods and makes a draft bill for a supplier invoice
 // (entered once); the bill's "Match and posting" tab shows 3-way and 2-way lines, a price above
-// the order and the journal it posts. EN + BN. The API is mocked with the module's real metadata
+// the order and the journal it posts. P6-06: the work order's "Bills and advances" tab shows the
+// BOQ billed to date, its running bills and advances, pays an advance (refused above what is left)
+// and makes the next running bill; the running bill's "Measurement and posting" tab shows this
+// bill against the previous ones, the deductions and the journal. P6-07: the purchase report index
+// and the pending deliveries report run. EN + BN. The API is mocked with the module's real metadata
 // (e2e/mock-purchase.ts).
 import { ALL_MENU_PERMISSIONS, meFixture } from '../test/fixtures/me';
-import { APPROVED_CS_ID, BILL_ID, DRAFT_CS_ID, ORDER_ID, REQUISITION_ID } from './mock-purchase';
+import {
+  APPROVED_CS_ID,
+  BILL_ID,
+  DRAFT_CS_ID,
+  ORDER_ID,
+  REQUISITION_ID,
+  RUNNING_BILL_ID,
+  WORK_ORDER_ID,
+} from './mock-purchase';
 import {
   allowConsoleError,
   expect,
@@ -35,6 +47,15 @@ const PERMISSIONS = [
   'pur.grn.create',
   'pur.bill.read',
   'pur.bill.create',
+  'menu.pur.work_orders',
+  'menu.pur.contractor_advances',
+  'menu.pur.running_bills',
+  'pur.work_order.read',
+  'pur.contractor_advance.read',
+  'pur.contractor_advance.create',
+  'pur.running_bill.read',
+  'pur.running_bill.create',
+  'menu.pur.reports',
 ];
 
 test.describe('purchase', () => {
@@ -180,6 +201,80 @@ test.describe('purchase', () => {
     await expectNoA11yViolations(page);
     await screenshot(page, 'pur-bill-match');
   });
+
+  test('work order: billed to date, bills and advances; an advance above what is left is refused', async ({
+    page,
+    api,
+  }) => {
+    allowConsoleError(page, /422/);
+    await page.goto(`/e/purchase/work_order/${WORK_ORDER_ID}`);
+    await ready(page);
+    await page.getByRole('tab', { name: 'Bills and advances' }).click();
+    const card = page.getByRole('region', { name: 'Bills and advances' });
+    await expect(card).toBeVisible();
+    await expect(card.getByText('Contract value').locator('..')).toContainText('13,30,000.00');
+    await expect(card.getByText('Advance still to recover').locator('..')).toContainText(
+      '1,54,000.00',
+    );
+    const boq = page.getByRole('region', { name: 'Bill of quantities billed to date' });
+    await expect(boq.getByRole('row', { name: /RCC in columns/ })).toContainText('40%');
+    await expect(card.getByText('Running bill RB-00002 is still open')).toBeVisible();
+    await expect(card.getByRole('button', { name: 'New running bill' })).toHaveCount(0);
+
+    const advance = page.getByRole('region', { name: 'Pay an advance' });
+    await advance.getByRole('button', { name: 'Make advance' }).click();
+    await expect(advance.getByText('Enter an amount above zero')).toBeVisible();
+    await advance.getByRole('textbox', { name: 'Amount' }).fill('150000');
+    await advance.getByRole('textbox', { name: 'Amount' }).press('Enter');
+    await expect(advance.getByRole('alert')).toContainText('More than the advance agreed');
+    await advance.getByRole('textbox', { name: 'Amount' }).fill('50000');
+    await advance.getByRole('textbox', { name: 'Cheque / transaction no.' }).fill('CHQ 448812');
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'pur-work-order-progress');
+    await advance.getByRole('button', { name: 'Make advance' }).click();
+    await expect(page).toHaveURL(/\/e\/purchase\/contractor_advance\/[0-9a-f-]{36}/);
+    expect(api.purchase.advances.at(-1)).toMatchObject({
+      amount: '50000',
+      referenceNo: 'CHQ 448812',
+      advanceDate: null,
+    });
+  });
+
+  test('a new running bill opens it once the last one is finished', async ({ page, api }) => {
+    api.purchase.billClosed = true;
+    await page.goto(`/e/purchase/work_order/${WORK_ORDER_ID}`);
+    await ready(page);
+    await page.getByRole('tab', { name: 'Bills and advances' }).click();
+    await page.getByRole('button', { name: 'New running bill' }).click();
+    await expect(page).toHaveURL(/\/e\/purchase\/running_bill\/[0-9a-f-]{36}/);
+    expect(api.purchase.runningBills).toBe(1);
+  });
+
+  test('running bill: this bill against the previous ones, deductions and the journal', async ({
+    page,
+  }) => {
+    await page.goto(`/e/purchase/running_bill/${RUNNING_BILL_ID}`);
+    await ready(page);
+    await page.getByRole('tab', { name: 'Measurement and posting' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'RA-2: measurement and deductions' }),
+    ).toBeVisible();
+    const lines = page.getByRole('region', { name: 'Work measured per BOQ item' });
+    const rcc = lines.getByRole('row', { name: /RCC in columns/ });
+    await expect(rcc).toContainText('5,10,000.00');
+    await expect(page.getByText('Less: retention (5%)').locator('..')).toContainText('43,500.00');
+    await expect(page.getByText('Less: advance recovered (10%)').locator('..')).toContainText(
+      '87,000.00',
+    );
+    await expect(page.getByText('Payable to the contractor').locator('..')).toContainText(
+      '6,09,000.00',
+    );
+    const journal = page.getByRole('region', { name: 'Journal lines of the bill' });
+    await expect(journal.getByRole('row', { name: /1142/ })).toContainText('8,70,000.00');
+    await expect(journal.getByRole('row', { name: /2109/ })).toContainText('21,750.00');
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'pur-running-bill-measure');
+  });
 });
 
 test.describe('purchase in Bangla', () => {
@@ -221,5 +316,83 @@ test.describe('purchase in Bangla', () => {
     ).toBeVisible();
     await expectNoA11yViolations(page);
     await screenshot(page, 'pur-bill-match-bn');
+  });
+
+  test('the work order and the running bill read in Bangla', async ({ page, api }) => {
+    api.me = meFixture({ permissions: PERMISSIONS });
+    await page.goto(`/e/purchase/work_order/${WORK_ORDER_ID}`);
+    await ready(page);
+    await page.getByRole('tab', { name: 'বিল ও অগ্রিম' }).click();
+    await expect(page.getByRole('region', { name: 'অগ্রিম প্রদান' })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'বিল ও অগ্রিম' }).getByText('চুক্তিমূল্য'),
+    ).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'pur-work-order-progress-bn');
+    await page.goto(`/e/purchase/running_bill/${RUNNING_BILL_ID}`);
+    await ready(page);
+    await page.getByRole('tab', { name: 'পরিমাপ ও পোস্টিং' }).click();
+    await expect(page.getByRole('heading', { name: /পরিমাপ ও কর্তন/ })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: /পরিমাপ ও কর্তন/ }).getByText('ঠিকাদারের প্রাপ্য'),
+    ).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'pur-running-bill-measure-bn');
+  });
+});
+
+test.describe('purchase reports (P6-07)', () => {
+  test.beforeEach(({ api }) => {
+    api.me = meFixture({ permissions: PERMISSIONS });
+    api.purchase.reportsOn = true;
+    api.purchase.suppliersOn = true;
+  });
+
+  test.describe('in English', () => {
+    test.use({ locale: 'en-US' });
+
+    test('the index lists the purchase reports; pending deliveries shows what is late', async ({
+      page,
+    }) => {
+      await page.goto('/purchase/reports');
+      await ready(page);
+      await expect(page.getByRole('heading', { name: 'Purchase reports', level: 1 })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Purchase order register' })).toHaveAttribute(
+        'href',
+        '/reports/pur.order_register',
+      );
+      await expect(page.getByRole('link', { name: 'Contractor bill summary' })).toBeVisible();
+      await expect(page.getByText('party ledger', { exact: false }).first()).toBeVisible();
+      await expectNoA11yViolations(page);
+      await screenshot(page, 'pur-reports');
+      await page.getByRole('link', { name: 'Pending deliveries' }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Pending deliveries', level: 1 }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Run' }).click();
+      await expect(page.getByRole('cell', { name: 'PO-2026-27-00007' }).last()).toBeVisible();
+      await expect(page.getByRole('columnheader', { name: 'Still to come' }).first()).toBeVisible();
+      await expectNoA11yViolations(page);
+      await screenshot(page, 'pur-pending-deliveries');
+    });
+  });
+
+  test.describe('in Bangla', () => {
+    test.use({ locale: 'bn-BD' });
+
+    test('the index and pending deliveries read in Bangla', async ({ page }) => {
+      await page.goto('/purchase/reports');
+      await ready(page);
+      await expect(page.getByRole('heading', { name: 'ক্রয়ের রিপোর্ট', level: 1 })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'ঠিকাদারের বিলের সারসংক্ষেপ' })).toBeVisible();
+      await expectNoA11yViolations(page);
+      await screenshot(page, 'pur-reports-bn');
+      await page.getByRole('link', { name: 'বাকি সরবরাহ' }).click();
+      await page.getByRole('button', { name: 'চালান' }).click();
+      await expect(page.getByRole('cell', { name: 'PO-2026-27-00007' }).last()).toBeVisible();
+      await expect(page.getByRole('columnheader', { name: 'বাকি' }).first()).toBeVisible();
+      await expectNoA11yViolations(page);
+      await screenshot(page, 'pur-pending-deliveries-bn');
+    });
   });
 });

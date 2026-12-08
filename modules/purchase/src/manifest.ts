@@ -3,7 +3,12 @@
 // and purchase orders — each approved through its workflow (orders by amount, settings) — with
 // the purchase order print. P6-04: goods receipts into stock (Dr inventory, Cr GRN clearing) and
 // supplier bills matched 2- or 3-way, approved (and for prices above the order, approved again),
-// posting VAT input, VDS / TDS withheld and the supplier's payable. Work orders come with P6-06.
+// posting VAT input, VDS / TDS withheld and the supplier's payable. P6-06 (feature
+// `purchase.work_orders`): contractors' work orders with a BOQ, advances to contractors and
+// running bills with retention, security money and advance recovery, and releasing what is held.
+// P6-07: reports — requisition status, order register, pending deliveries, price history and
+// summary, contractor bill summary (feature `purchase.work_orders`) and materials received straight
+// to projects — with the Purchase ▸ Reports index.
 import {
   CRUD_ACTIONS,
   defineModule,
@@ -21,8 +26,25 @@ import {
   receivingViews,
   receivingWorkflows,
 } from './metadata-receiving.js';
+import { purchaseReports, WORK_ORDER_REPORTS } from './metadata-reports.js';
+import {
+  RUNNING_BILL_PRINT,
+  runningBillPrintTemplate,
+  runningBillPrintTranslations,
+  workOrderEntities,
+  workOrderForms,
+  workOrderSettings,
+  workOrderViews,
+  workOrderWorkflows,
+} from './metadata-work-orders.js';
 import { DOC_TYPES, ENTITIES } from './purchase-service.js';
 import { PURCHASE_MAPPINGS } from './receipt-service.js';
+import {
+  WORK_DOC_TYPES,
+  WORK_ENTITIES,
+  WORK_MAPPINGS,
+  WORK_SETTINGS,
+} from './work-order-service.js';
 
 const t = (en: string, bn: string) => ({ en, bn });
 
@@ -46,6 +68,40 @@ export const manifest = defineModule({
   label: t('Purchase', 'ক্রয়'),
   dependsOn: ['core_admin', 'accounting', 'inventory'],
   routePrefix: '/purchase',
+  features: [
+    {
+      key: 'purchase.work_orders',
+      label: t('Work orders and running bills', 'কার্যাদেশ ও চলতি বিল'),
+      description: t(
+        'Contractors’ work orders with a BOQ, advances, running bills with retention, security money and advance recovery, and releasing what is held.',
+        'বিওকিউসহ ঠিকাদারের কার্যাদেশ, অগ্রিম, রিটেনশন, জামানত ও অগ্রিম সমন্বয়সহ চলতি বিল এবং জমা অর্থ ছাড়।',
+      ),
+      owns: {
+        permissions: [
+          'pur.work_order.*',
+          'pur.contractor_advance.*',
+          'pur.running_bill.*',
+          'menu.pur.work_orders',
+          'menu.pur.contractor_advances',
+          'menu.pur.running_bills',
+        ],
+        documentTypes: [
+          WORK_DOC_TYPES.workOrder,
+          WORK_DOC_TYPES.advance,
+          WORK_DOC_TYPES.runningBill,
+        ],
+        entities: Object.values(WORK_ENTITIES),
+        forms: workOrderForms.map((f) => f.key),
+        views: workOrderViews.map((v) => v.key),
+        workflows: workOrderWorkflows.map((w) => w.key),
+        menus: ['pur.work_orders', 'pur.contractor_advances', 'pur.running_bills'],
+        printTemplates: [RUNNING_BILL_PRINT],
+        reports: [...WORK_ORDER_REPORTS],
+        routes: ['/purchase/work-orders*', '/purchase/running-bills*'],
+        settings: [WORK_SETTINGS.overrun],
+      },
+    },
+  ],
   permissions: [
     ...entityPermissions('pur.requisition', t('purchase requisitions', 'ক্রয় চাহিদাপত্র'), [
       ...CRUD_ACTIONS,
@@ -82,6 +138,19 @@ export const manifest = defineModule({
         risk: 'high',
       },
     ]),
+    ...entityPermissions('pur.work_order', t('work orders', 'কার্যাদেশ'), [
+      ...CRUD_ACTIONS,
+      'approve',
+    ]),
+    ...entityPermissions(
+      'pur.contractor_advance',
+      t('advances to contractors', 'ঠিকাদারকে অগ্রিম'),
+      CRUD_ACTIONS,
+    ),
+    ...entityPermissions('pur.running_bill', t('running bills', 'চলতি বিল'), [
+      ...CRUD_ACTIONS,
+      'approve',
+    ]),
     ...menuPermissions([
       { key: 'pur.requisitions', label: t('Requisitions', 'চাহিদাপত্র') },
       { key: 'pur.quotations', label: t('Quotations', 'দরপত্র') },
@@ -89,6 +158,10 @@ export const manifest = defineModule({
       { key: 'pur.orders', label: t('Purchase orders', 'ক্রয়াদেশ') },
       { key: 'pur.receipts', label: t('Goods receipts', 'পণ্য গ্রহণ') },
       { key: 'pur.bills', label: t('Supplier bills', 'সরবরাহকারীর বিল') },
+      { key: 'pur.work_orders', label: t('Work orders', 'কার্যাদেশ') },
+      { key: 'pur.contractor_advances', label: t('Contractor advances', 'ঠিকাদারকে অগ্রিম') },
+      { key: 'pur.running_bills', label: t('Running bills', 'চলতি বিল') },
+      { key: 'pur.reports', label: t('Purchase reports', 'ক্রয়ের রিপোর্ট') },
     ]),
   ],
   documentTypes: [
@@ -98,6 +171,9 @@ export const manifest = defineModule({
     docType(DOC_TYPES.order, t('Purchase order', 'ক্রয়াদেশ'), 'PO'),
     docType(DOC_TYPES.receipt, t('Goods receipt', 'পণ্য গ্রহণ'), 'GRN'),
     docType(DOC_TYPES.bill, t('Supplier bill', 'সরবরাহকারীর বিল'), 'PB'),
+    docType(WORK_DOC_TYPES.workOrder, t('Work order', 'কার্যাদেশ'), 'WO'),
+    docType(WORK_DOC_TYPES.advance, t('Contractor advance', 'ঠিকাদারকে অগ্রিম'), 'CA'),
+    docType(WORK_DOC_TYPES.runningBill, t('Running bill', 'চলতি বিল'), 'RB'),
   ],
   accountMappings: [
     {
@@ -146,6 +222,21 @@ export const manifest = defineModule({
       label: t('Contractor payables', 'ঠিকাদারের পাওনা'),
       accountType: 'liability',
     },
+    {
+      key: WORK_MAPPINGS.retention,
+      label: t('Retention money payable', 'রিটেনশন অর্থ প্রদেয়'),
+      accountType: 'liability',
+    },
+    {
+      key: WORK_MAPPINGS.security,
+      label: t('Contractor security money held', 'ঠিকাদারের জামানত'),
+      accountType: 'liability',
+    },
+    {
+      key: WORK_MAPPINGS.advance,
+      label: t('Advance to contractors', 'ঠিকাদারকে অগ্রিম'),
+      accountType: 'asset',
+    },
   ],
   components: [
     {
@@ -179,6 +270,22 @@ export const manifest = defineModule({
         'ক্রয়াদেশ ও গ্রহণের সাথে বিলের মিল এবং এর হিসাব-এন্ট্রি',
       ),
       entity: ENTITIES.bill,
+    },
+    {
+      key: 'pur.WorkOrderProgress',
+      label: t(
+        'BOQ billed to date, advances, retention and security held, bills and advances',
+        'এ পর্যন্ত বিলকৃত বিওকিউ, অগ্রিম, জমা রিটেনশন ও জামানত, বিল ও অগ্রিম',
+      ),
+      entity: WORK_ENTITIES.workOrder,
+    },
+    {
+      key: 'pur.RunningBillMeasure',
+      label: t(
+        'The work measured, deductions and the journal a running bill posts',
+        'পরিমাপকৃত কাজ, কর্তন এবং চলতি বিলের হিসাব-এন্ট্রি',
+      ),
+      entity: WORK_ENTITIES.runningBill,
     },
   ],
   hooks: [
@@ -255,15 +362,68 @@ export const manifest = defineModule({
       t('Cancel a supplier bill: reverses its voucher', 'সরবরাহকারীর বিল বাতিল: ভাউচার উল্টায়'),
       ENTITIES.bill,
     ),
+    hook(
+      WORKFLOW_HOOKS.workOrderApprove,
+      t(
+        'Work order approved: open for bills and advances',
+        'কার্যাদেশ অনুমোদিত: বিল ও অগ্রিমের জন্য উন্মুক্ত',
+      ),
+      WORK_ENTITIES.workOrder,
+    ),
+    hook(
+      WORKFLOW_HOOKS.workOrderComplete,
+      t('Work completed: no running bill open', 'কাজ সম্পন্ন: কোনো চলতি বিল খোলা নেই'),
+      WORK_ENTITIES.workOrder,
+    ),
+    hook(
+      WORKFLOW_HOOKS.workOrderRelease,
+      t(
+        'Release retention and security money to the contractor’s payable',
+        'রিটেনশন ও জামানত ঠিকাদারের প্রাপ্যে ছাড়',
+      ),
+      WORK_ENTITIES.workOrder,
+    ),
+    hook(
+      WORKFLOW_HOOKS.workOrderCancel,
+      t('Cancel a work order with nothing billed or advanced', 'বিল বা অগ্রিমবিহীন কার্যাদেশ বাতিল'),
+      WORK_ENTITIES.workOrder,
+    ),
+    hook(
+      WORKFLOW_HOOKS.advancePost,
+      t(
+        'Advance paid: Dr advance to contractors / Cr cash or bank',
+        'অগ্রিম প্রদান: ডেবিট ঠিকাদারকে অগ্রিম / ক্রেডিট নগদ বা ব্যাংক',
+      ),
+      WORK_ENTITIES.advance,
+    ),
+    hook(
+      WORKFLOW_HOOKS.advanceCancel,
+      t('Cancel an advance not yet recovered: reverses it', 'অসমন্বিত অগ্রিম বাতিল: উল্টায়'),
+      WORK_ENTITIES.advance,
+    ),
+    hook(
+      WORKFLOW_HOOKS.runningBillPost,
+      t(
+        'Running bill approved: Dr project WIP, Cr retention, security, advance, VDS, TDS and the payable',
+        'চলতি বিল অনুমোদিত: ডেবিট চলমান কাজ, ক্রেডিট রিটেনশন, জামানত, অগ্রিম, ভিডিএস, টিডিএস ও প্রদেয়',
+      ),
+      WORK_ENTITIES.runningBill,
+    ),
+    hook(
+      WORKFLOW_HOOKS.runningBillCancel,
+      t('Cancel the latest running bill: reverses it', 'সর্বশেষ চলতি বিল বাতিল: উল্টায়'),
+      WORK_ENTITIES.runningBill,
+    ),
   ],
   metadata: {
-    entities: [...entities, ...receivingEntities],
-    forms: [...forms, ...receivingForms],
-    views: [...views, ...receivingViews],
-    workflows: [...workflows, ...receivingWorkflows],
-    settings: [...settings, ...receivingSettings],
-    printTemplates: [orderPrintTemplate],
-    translations: printTranslations,
+    entities: [...entities, ...receivingEntities, ...workOrderEntities],
+    forms: [...forms, ...receivingForms, ...workOrderForms],
+    views: [...views, ...receivingViews, ...workOrderViews],
+    workflows: [...workflows, ...receivingWorkflows, ...workOrderWorkflows],
+    settings: [...settings, ...receivingSettings, ...workOrderSettings],
+    printTemplates: [orderPrintTemplate, runningBillPrintTemplate],
+    translations: [...printTranslations, ...runningBillPrintTranslations],
+    reports: purchaseReports,
     menus: [
       {
         key: 'pur',
@@ -304,6 +464,30 @@ export const manifest = defineModule({
             label: t('Supplier bills', 'সরবরাহকারীর বিল'),
             icon: 'cash',
             path: '/e/purchase/bill',
+          },
+          {
+            key: 'pur.work_orders',
+            label: t('Work orders', 'কার্যাদেশ'),
+            icon: 'construction',
+            path: '/e/purchase/work_order',
+          },
+          {
+            key: 'pur.contractor_advances',
+            label: t('Contractor advances', 'ঠিকাদারকে অগ্রিম'),
+            icon: 'cheque',
+            path: '/e/purchase/contractor_advance',
+          },
+          {
+            key: 'pur.running_bills',
+            label: t('Running bills', 'চলতি বিল'),
+            icon: 'installment',
+            path: '/e/purchase/running_bill',
+          },
+          {
+            key: 'pur.reports',
+            label: t('Purchase reports', 'ক্রয়ের রিপোর্ট'),
+            icon: 'report',
+            path: '/purchase/reports',
           },
         ],
         order: 330,

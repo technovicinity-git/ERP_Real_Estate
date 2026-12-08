@@ -4,28 +4,74 @@
 // Banani site (cement and rod), two suppliers' quotations, a draft statement and an approved one.
 // P6-04: an approved order (cement, a soil test) with one posted goods receipt, and a draft
 // supplier bill with one line priced above the order — its match card and journal.
+// P6-06: an approved work order (RCC frame and brickwork) with RA-1 posted and an advance paid,
+// a draft RA-2 with its measurement, deductions and journal; new running bills and advances.
+// P6-07: the purchase report index and a run of the pending deliveries report.
 // erp-api's test/api/purchase.test.ts covers the server (approvals, quantities, refusals).
 import type {
   BillMatch,
   ComparisonStatement,
   OrderReceiving,
   RequisitionProgress,
+  RunningBillMeasure,
+  WorkOrderProgress,
 } from '@nexus/contracts';
 import { type EntityDefinition, mergeMetadata, resolveModules } from '@nexus/core-metadata';
 import { manifest as accounting } from '@nexus/module-accounting';
 import { manifest as coreAdmin } from '@nexus/module-core-admin';
 import { manifest as inventory } from '@nexus/module-inventory';
-import { manifest as purchase } from '@nexus/module-purchase';
+import { manifest as purchase, purchaseReports } from '@nexus/module-purchase';
 import type { Route } from '@playwright/test';
 
 const md = mergeMetadata(
   resolveModules([coreAdmin, accounting, inventory, purchase], {
     modules: ['core_admin', 'accounting', 'inventory', 'purchase'],
-    features: [],
+    features: ['purchase.work_orders'],
   }).baseMetadata(),
   null,
 ).metadata;
 const entity = (key: string) => md.entities.find((e) => e.key === key) as EntityDefinition;
+
+const reportSummary = (r: (typeof purchaseReports)[number]) => ({
+  key: r.key,
+  label: r.label,
+  description: r.description ?? null,
+  category: r.category,
+  params: (r.params ?? []).map((p) => ({ ...p, required: false })),
+  columns: r.columns.map((c) => ({ key: c.key, label: c.label, format: c.format ?? null })),
+  chart: r.chart ?? null,
+});
+/** Pending deliveries of the sample company: one line late, one due next week. */
+const PENDING_ROWS = [
+  {
+    due_date: '2026-12-01',
+    doc_no: 'PO-2026-27-00007',
+    supplier_name: 'Akij Cement',
+    warehouse_code: 'BAN',
+    item_code: 'CEM-OPC',
+    item_name: 'Cement (OPC)',
+    uom: 'kg',
+    ordered_qty: '5000.0000',
+    received_qty: '2000.0000',
+    pending_qty: '3000.0000',
+    days_overdue: 7,
+    overdue: 1,
+  },
+  {
+    due_date: '2026-12-15',
+    doc_no: 'PO-2026-27-00009',
+    supplier_name: 'BSRM Steels',
+    warehouse_code: 'BAN',
+    item_code: 'MS-ROD',
+    item_name: 'MS rod',
+    uom: 'kg',
+    ordered_qty: '8000.0000',
+    received_qty: '0.0000',
+    pending_qty: '8000.0000',
+    days_overdue: 0,
+    overdue: 0,
+  },
+];
 
 export const REQUISITION_ID = '0190f5a2-0000-7000-8000-00000000f001';
 export const DRAFT_CS_ID = '0190f5a2-0000-7000-8000-00000000f101';
@@ -50,6 +96,18 @@ const GRN_ID = '0190f5a2-0000-7000-8000-00000000f901';
 const NEW_GRN_ID = '0190f5a2-0000-7000-8000-00000000f902';
 const OL_CEM = '0190f5a2-0000-7000-8000-00000000fa01';
 const OL_SOIL = '0190f5a2-0000-7000-8000-00000000fa02';
+export const WORK_ORDER_ID = '0190f5a2-0000-7000-8000-00000000fc01';
+export const RUNNING_BILL_ID = '0190f5a2-0000-7000-8000-00000000fc12';
+const POSTED_RB_ID = '0190f5a2-0000-7000-8000-00000000fc11';
+const NEW_RB_ID = '0190f5a2-0000-7000-8000-00000000fc13';
+const ADVANCE_ID = '0190f5a2-0000-7000-8000-00000000fc21';
+const NEW_ADVANCE_ID = '0190f5a2-0000-7000-8000-00000000fc22';
+const CONTRACTOR = '0190f5a2-0000-7000-8000-00000000fc31';
+const CC_SITE = '0190f5a2-0000-7000-8000-00000000fc41';
+const WL_RCC = '0190f5a2-0000-7000-8000-00000000fc51';
+const WL_BRICK = '0190f5a2-0000-7000-8000-00000000fc52';
+const BANK = '0190f5a2-0000-7000-8000-00000000fc61';
+const CASH = '0190f5a2-0000-7000-8000-00000000fc62';
 const NOW = '2026-12-08T04:00:00.000Z';
 const TODAY = '2026-12-08';
 
@@ -184,6 +242,8 @@ function statement(
 export class MockPurchase {
   /** Serve the supplier lookup (other specs keep theirs). */
   suppliersOn = false;
+  /** Serve the purchase reports in `/reports` (P6-07; off: other specs keep their own). */
+  reportsOn = false;
   saves: unknown[] = [];
   private draftVersion = 1;
   private draftPicks: Record<string, { quotationLineId: string; reason: string | null }> = {};
@@ -192,13 +252,18 @@ export class MockPurchase {
   /** Bodies of "make draft bill" requests. */
   bills: unknown[] = [];
   private newReceipt = false;
+  /** Bodies of "pay an advance" requests. */
+  advances: unknown[] = [];
+  /** Running bills made from the work order card. */
+  runningBills = 0;
 
   claims(path: string) {
     return (
       path.startsWith('/purchase/') ||
       path.startsWith('/e/purchase.') ||
       /^\/meta\/(entities|forms|views)\/purchase\./.test(path) ||
-      (this.suppliersOn && path === '/e/core_admin.party/lookup')
+      (this.suppliersOn && path === '/e/core_admin.party/lookup') ||
+      (this.reportsOn && (path === '/reports' || path.startsWith('/reports/pur.')))
     );
   }
 
@@ -304,6 +369,126 @@ export class MockPurchase {
           total: '49652.10',
           payable: '46165.10',
           lines: [],
+          ...base,
+        },
+      ],
+      'purchase.work_order': [
+        {
+          id: WORK_ORDER_ID,
+          version: 6,
+          doc_no: 'WO-00001',
+          wo_date: TODAY,
+          contractor_id: CONTRACTOR,
+          cost_center_id: CC_SITE,
+          title: 'RCC frame and brickwork, level 4',
+          scope: null,
+          start_date: TODAY,
+          end_date: '2027-03-31',
+          retention_pct: '5.00',
+          security_pct: '2.50',
+          advance_recovery_pct: '10.00',
+          advance_agreed: '300000.00',
+          terms: null,
+          note: null,
+          status: 'approved',
+          line_count: 2,
+          total: '1330000.00',
+          billed_total: '460000.00',
+          bill_count: 1,
+          advance_paid: '200000.00',
+          advance_recovered: '46000.00',
+          retention_held: '23000.00',
+          security_held: '11500.00',
+          approved_on: TODAY,
+          completed_on: null,
+          closed_on: null,
+          cancel_reason: null,
+          lines: [],
+          ...base,
+        },
+      ],
+      'purchase.running_bill': [
+        {
+          id: RUNNING_BILL_ID,
+          version: 2,
+          doc_no: 'RB-00002',
+          bill_no: 2,
+          bill_date: TODAY,
+          period_from: null,
+          work_order_id: WORK_ORDER_ID,
+          contractor_id: CONTRACTOR,
+          cost_center_id: CC_SITE,
+          contractor_ref: null,
+          note: null,
+          status: 'draft',
+          line_count: 2,
+          previous_gross: '460000.00',
+          gross: '870000.00',
+          retention_pct: '5.00',
+          retention: '43500.00',
+          security_pct: '2.50',
+          security: '21750.00',
+          advance_recovery_pct: '10.00',
+          advance_recovery: '87000.00',
+          vds_pct: '7.50',
+          vds: '65250.00',
+          tds_pct: '5.00',
+          tds: '43500.00',
+          net_payable: '609000.00',
+          posted_on: null,
+          cancel_reason: null,
+          lines: [],
+          ...base,
+        },
+        {
+          id: NEW_RB_ID,
+          version: 1,
+          doc_no: 'RB-00003',
+          bill_no: 3,
+          bill_date: TODAY,
+          period_from: null,
+          work_order_id: WORK_ORDER_ID,
+          contractor_id: CONTRACTOR,
+          cost_center_id: CC_SITE,
+          contractor_ref: null,
+          note: null,
+          status: 'draft',
+          line_count: 2,
+          previous_gross: '460000.00',
+          gross: '0.00',
+          retention_pct: '5.00',
+          retention: '0.00',
+          security_pct: '2.50',
+          security: '0.00',
+          advance_recovery_pct: '10.00',
+          advance_recovery: '0.00',
+          vds_pct: '7.50',
+          vds: '0.00',
+          tds_pct: '5.00',
+          tds: '0.00',
+          net_payable: '0.00',
+          posted_on: null,
+          cancel_reason: null,
+          lines: [],
+          ...base,
+        },
+      ],
+      'purchase.contractor_advance': [
+        {
+          id: NEW_ADVANCE_ID,
+          version: 1,
+          doc_no: 'CA-00002',
+          advance_date: TODAY,
+          work_order_id: WORK_ORDER_ID,
+          contractor_id: CONTRACTOR,
+          cost_center_id: CC_SITE,
+          amount: '50000.00',
+          pay_from_account_id: BANK,
+          reference_no: null,
+          note: null,
+          status: 'draft',
+          posted_on: null,
+          cancel_reason: null,
           ...base,
         },
       ],
@@ -447,6 +632,189 @@ export class MockPurchase {
     };
   }
 
+  /** The work order card: RA-1 posted; RA-2 open unless `openBill` is false. */
+  workOrder(openBill = true): WorkOrderProgress {
+    return {
+      workOrder: {
+        id: WORK_ORDER_ID,
+        docNo: 'WO-00001',
+        status: 'approved',
+        title: 'RCC frame and brickwork, level 4',
+        contractor: 'Rahim Construction',
+        total: '1330000.00',
+        billedTotal: '460000.00',
+        billCount: 1,
+        retentionPct: '5.00',
+        securityPct: '2.50',
+        advanceRecoveryPct: '10.00',
+        advanceAgreed: '300000.00',
+        advancePaid: '200000.00',
+        advanceRecovered: '46000.00',
+        advanceOutstanding: '154000.00',
+        retentionHeld: '23000.00',
+        securityHeld: '11500.00',
+      },
+      lines: [
+        {
+          id: WL_RCC,
+          boqCode: '4.1',
+          description: 'RCC in columns and slab',
+          uom: 'cum',
+          qty: '100.0000',
+          rate: '8500.0000',
+          amount: '850000.00',
+          billedQty: '40.0000',
+          billedValue: '340000.00',
+          donePct: '40.00',
+        },
+        {
+          id: WL_BRICK,
+          boqCode: '4.2',
+          description: 'Brickwork 250 mm',
+          uom: 'sqm',
+          qty: '400.0000',
+          rate: '1200.0000',
+          amount: '480000.00',
+          billedQty: '100.0000',
+          billedValue: '120000.00',
+          donePct: '25.00',
+        },
+      ],
+      bills: [
+        {
+          id: POSTED_RB_ID,
+          docNo: 'RB-00001',
+          billNo: 1,
+          date: TODAY,
+          status: 'posted',
+          gross: '460000.00',
+          netPayable: '322000.00',
+        },
+        ...(openBill
+          ? [
+              {
+                id: RUNNING_BILL_ID,
+                docNo: 'RB-00002',
+                billNo: 2,
+                date: TODAY,
+                status: 'draft' as const,
+                gross: '870000.00',
+                netPayable: '609000.00',
+              },
+            ]
+          : []),
+      ],
+      advances: [
+        { id: ADVANCE_ID, docNo: 'CA-00001', date: TODAY, status: 'posted', amount: '200000.00' },
+      ],
+      openBill: openBill ? { id: RUNNING_BILL_ID, docNo: 'RB-00002' } : null,
+      canBill: !openBill,
+      canAdvance: true,
+      advanceLeft: '100000.00',
+      payFrom: [
+        { id: BANK, code: '1111', name: 'Bank — current account', nameBn: 'ব্যাংক — চলতি হিসাব' },
+        { id: CASH, code: '1101', name: 'Cash in hand', nameBn: 'হাতে নগদ' },
+      ],
+    };
+  }
+  /** Close RA-2 in the card so a new bill can be made. */
+  billClosed = false;
+
+  private measure(): RunningBillMeasure {
+    const account = (
+      code: string,
+      name: string,
+      nameBn: string,
+      debit: string,
+      credit: string,
+    ) => ({
+      code,
+      name,
+      nameBn,
+      debit,
+      credit,
+    });
+    return {
+      bill: {
+        id: RUNNING_BILL_ID,
+        docNo: 'RB-00002',
+        billNo: 2,
+        status: 'draft',
+        billDate: TODAY,
+        workOrderId: WORK_ORDER_ID,
+        workOrderNo: 'WO-00001',
+        workOrderTitle: 'RCC frame and brickwork, level 4',
+        contractor: 'Rahim Construction',
+        overrunPct: '0.00',
+      },
+      lines: [
+        {
+          id: '0190f5a2-0000-7000-8000-00000000fc71',
+          description: 'RCC in columns and slab',
+          uom: 'cum',
+          boqQty: '100.0000',
+          rate: '8500.0000',
+          previousQty: '40.0000',
+          cumulativeQty: '100.0000',
+          thisQty: '60.0000',
+          amount: '510000.00',
+          limit: '100.0000',
+        },
+        {
+          id: '0190f5a2-0000-7000-8000-00000000fc72',
+          description: 'Brickwork 250 mm',
+          uom: 'sqm',
+          boqQty: '400.0000',
+          rate: '1200.0000',
+          previousQty: '100.0000',
+          cumulativeQty: '400.0000',
+          thisQty: '300.0000',
+          amount: '360000.00',
+          limit: '400.0000',
+        },
+      ],
+      totals: {
+        previousGross: '460000.00',
+        gross: '870000.00',
+        cumulativeGross: '1330000.00',
+        retentionPct: '5.00',
+        retention: '43500.00',
+        securityPct: '2.50',
+        security: '21750.00',
+        advanceRecoveryPct: '10.00',
+        advanceRecovery: '87000.00',
+        advanceOutstanding: '154000.00',
+        vdsPct: '7.50',
+        vds: '65250.00',
+        tdsPct: '5.00',
+        tds: '43500.00',
+        netPayable: '609000.00',
+      },
+      journal: [
+        account('1142', 'Construction work in progress', 'চলমান নির্মাণ কাজ', '870000.00', '0.00'),
+        account('2105', 'Retention money payable', 'জামানত (রিটেনশন) পাওনা', '0.00', '43500.00'),
+        account('2109', 'Contractor security money', 'ঠিকাদারের জামানত', '0.00', '21750.00'),
+        account('1132', 'Advance to contractors', 'ঠিকাদারকে অগ্রিম', '0.00', '87000.00'),
+        account(
+          '2123',
+          'VAT deducted at source (VDS) payable',
+          'উৎসে কর্তিত ভ্যাট প্রদেয়',
+          '0.00',
+          '65250.00',
+        ),
+        account(
+          '2122',
+          'Tax deducted at source (TDS) payable',
+          'উৎসে কর্তিত কর প্রদেয়',
+          '0.00',
+          '43500.00',
+        ),
+        account('2102', 'Contractor payables', 'ঠিকাদারের পাওনা', '0.00', '609000.00'),
+      ],
+      journalProblem: null,
+    };
+  }
+
   private match(): BillMatch {
     return {
       bill: {
@@ -570,6 +938,52 @@ export class MockPurchase {
   }
 
   handle(route: Route, method: string, path: string, body: unknown) {
+    if (path === '/reports') return json(route, 200, { items: purchaseReports.map(reportSummary) });
+    const report = /^\/reports\/(pur\.[a-z_]+)(\/run)?$/.exec(path);
+    if (report) {
+      const def = purchaseReports.find((r) => r.key === report[1]);
+      if (!def)
+        return json(route, 404, { error: { code: 'NOT_FOUND', message: 'Unknown report' } });
+      if (!report[2]) return json(route, 200, reportSummary(def));
+      return json(route, 200, {
+        columns: def.columns.map((c) => ({
+          key: c.key,
+          label: c.label,
+          format: c.format ?? null,
+          aggregate: c.aggregate ?? null,
+        })),
+        rows: def.key === 'pur.pending_deliveries' ? PENDING_ROWS : [],
+        truncated: false,
+      });
+    }
+    if (path === `/purchase/work-orders/${WORK_ORDER_ID}/progress`)
+      return json(route, 200, this.workOrder(!this.billClosed));
+    if (path === `/purchase/work-orders/${WORK_ORDER_ID}/running-bills` && method === 'POST') {
+      this.runningBills += 1;
+      // The refetched card shows a bill open again (the button goes away).
+      this.billClosed = false;
+      return json(route, 201, { id: NEW_RB_ID, docNo: 'RB-00003' });
+    }
+    if (path === `/purchase/work-orders/${WORK_ORDER_ID}/advances` && method === 'POST') {
+      this.advances.push(body);
+      const amount = Number((body as { amount?: string }).amount ?? 0);
+      if (amount > 100000)
+        return error(
+          route,
+          422,
+          'BUSINESS_RULE',
+          'More than the advance agreed: 100,000.00 is left to pay',
+          { rule: 'advance_over_agreed' },
+        );
+      return json(route, 201, { id: NEW_ADVANCE_ID, docNo: 'CA-00002' });
+    }
+    if (path === `/purchase/running-bills/${RUNNING_BILL_ID}/measurement`)
+      return json(route, 200, this.measure());
+    if (path === `/purchase/running-bills/${NEW_RB_ID}/measurement`)
+      return json(route, 200, {
+        ...this.measure(),
+        bill: { ...this.measure().bill, id: NEW_RB_ID, docNo: 'RB-00003', billNo: 3 },
+      });
     if (path === `/purchase/orders/${ORDER_ID}/receiving`)
       return json(route, 200, this.receiving());
     if (path === `/purchase/orders/${ORDER_ID}/receipts` && method === 'POST') {
@@ -758,6 +1172,10 @@ export class MockPurchase {
       order_id: { [ORDER_ID]: 'PO-00001' },
       comparison_id: { [APPROVED_CS_ID]: 'CS-00002' },
       requisition_id: { [REQUISITION_ID]: 'PR-00001' },
+      contractor_id: { [CONTRACTOR]: 'Rahim Construction' },
+      cost_center_id: { [CC_SITE]: 'Banani tower' },
+      work_order_id: { [WORK_ORDER_ID]: 'WO-00001' },
+      pay_from_account_id: { [BANK]: '1111 Bank — current account' },
     };
   }
 }

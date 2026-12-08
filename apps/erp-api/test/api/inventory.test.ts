@@ -424,7 +424,16 @@ describe('stock reports (P6-02)', () => {
     const list = ok<{ items: { key: string; category: string; description: unknown }[] }>(
       await admin.get('/reports'),
     ).items.filter((r) => r.category === 'inventory');
-    expect(list.map((r) => r.key).sort()).toEqual(['inv.stock_balance', 'inv.stock_ledger']);
+    // P6-07 adds consumption, reorder and valuation; purchase files its "received straight to
+    // projects" under the stock reports too.
+    expect(list.map((r) => r.key).sort()).toEqual([
+      'inv.project_consumption',
+      'inv.reorder',
+      'inv.stock_balance',
+      'inv.stock_ledger',
+      'inv.valuation',
+      'pur.site_receipts',
+    ]);
     expect(list.every((r) => r.description)).toBe(true);
   });
 });

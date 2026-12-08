@@ -48,6 +48,28 @@ const summary = (r: (typeof stockReports)[number]) => ({
 
 type Row = Record<string, unknown> & { id: string; version: number };
 
+/** The stock valuation of the sample company (store and site). */
+const VALUATION_ROWS = [
+  {
+    warehouse_code: 'CS',
+    category_name: 'Civil',
+    item_code: 'CEM-OPC',
+    item_name: 'Cement (OPC)',
+    uom: 'kg',
+    qty: '4500.0000',
+    value: '49500.00',
+  },
+  {
+    warehouse_code: 'GUL',
+    category_name: 'Civil',
+    item_code: 'MS-ROD',
+    item_name: 'MS rod',
+    uom: 'kg',
+    qty: '500.0000',
+    value: '47750.00',
+  },
+];
+
 const item = (
   id: string,
   code: string,
@@ -181,7 +203,7 @@ export class MockInventory {
       path.startsWith('/inventory/') ||
       path.startsWith('/e/inventory.') ||
       /^\/meta\/(entities|forms|views)\/inventory\./.test(path) ||
-      (this.reportsOn && path === '/reports')
+      (this.reportsOn && (path === '/reports' || path.startsWith('/reports/inv.')))
     );
   }
 
@@ -256,6 +278,23 @@ export class MockInventory {
 
   handle(route: Route, method: string, path: string) {
     if (path === '/reports') return json(route, 200, { items: stockReports.map(summary) });
+    // P6-07: one report run — the stock valuation as of a date.
+    const report = /^\/reports\/(inv\.[a-z_]+)(\/run)?$/.exec(path);
+    if (report) {
+      const def = stockReports.find((r) => r.key === report[1]);
+      if (!def) return error(route, 404, 'NOT_FOUND', 'Unknown report');
+      if (!report[2]) return json(route, 200, summary(def));
+      return json(route, 200, {
+        columns: def.columns.map((c) => ({
+          key: c.key,
+          label: c.label,
+          format: c.format ?? null,
+          aggregate: c.expr.startsWith('sum(') ? 'sum' : (c.aggregate ?? null),
+        })),
+        rows: VALUATION_ROWS,
+        truncated: false,
+      });
+    }
     const load = /^\/inventory\/counts\/([0-9a-f-]{36})\/load$/.exec(path);
     if (load && method === 'POST') {
       const c = this.counts.find((r) => r.id === load[1]);

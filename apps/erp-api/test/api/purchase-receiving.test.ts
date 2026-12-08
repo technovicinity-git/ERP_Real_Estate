@@ -523,3 +523,92 @@ describe('receiving straight into a site’s work (P6-05)', () => {
     );
   });
 });
+
+describe('purchase reports (P6-07)', () => {
+  const run = (key: string, params: Record<string, unknown> = {}, as: Browser = admin) =>
+    as.post(`/reports/${key}/run`, { format: 'json', params });
+  const rowsOf = async (key: string, params: Record<string, unknown> = {}) =>
+    ok<{ rows: Record<string, unknown>[] }>(await run(key, params)).rows;
+  const yesterday = (() => {
+    const d = new Date(`${TODAY}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    return d.toISOString().slice(0, 10);
+  })();
+
+  it('received straight to projects: the site receipt charged to WIP, by project and item', async () => {
+    expect(await rowsOf('pur.site_receipts', { project: cc.id })).toEqual([
+      expect.objectContaining({
+        cost_center_code: 'P-GUL',
+        item_code: 'CEM-OPC',
+        uom: 'kg',
+        qty: '500.0000',
+        value: '5000.00',
+      }),
+    ]);
+  });
+
+  it('pending deliveries: an approved order not yet received, overdue by its date', async () => {
+    const late = await create('purchase.order', {
+      order_date: yesterday,
+      expected_date: yesterday,
+      supplier_id: supA.id,
+      warehouse_id: site.id,
+      lines: [{ item_id: cement.id, uom_id: bag.id, qty: '20', rate: '500' }],
+    });
+    const submitted = await transition('purchase.order', late.id, 'submit');
+    if (submitted.status === 202) await approve(late.id);
+    const rows = await rowsOf('pur.pending_deliveries', { supplier: supA.id });
+    const line = rows.find((r) => r['doc_no'] === (late['doc_no'] as string));
+    expect(line).toMatchObject({
+      item_code: 'CEM-OPC',
+      ordered_qty: '1000.0000',
+      received_qty: '0.0000',
+      pending_qty: '1000.0000',
+      overdue: 1,
+      due_date: yesterday,
+    });
+    expect(Number(line?.['days_overdue'])).toBeGreaterThanOrEqual(1);
+    // Services and fully received lines are not pending.
+    expect(rows.some((r) => r['item_code'] === 'SRV-SOIL')).toBe(false);
+    expect(rows.every((r) => Number(r['pending_qty']) > 0)).toBe(true);
+  });
+
+  it('the order register: amounts, received and billed per order', async () => {
+    const rows = await rowsOf('pur.order_register', { from: yesterday, to: TODAY });
+    const db = await world.owner.db.execute<{ id: string; received: string; billed: string }>(sql`
+      select o.id,
+             (select coalesce(sum(received_value), 0) from pur_order_lines where order_id = o.id)::text as received,
+             (select coalesce(sum(total), 0) from pur_bills where order_id = o.id and status = 'posted')::text as billed
+        from pur_orders o where o.status <> 'draft'`);
+    // Every order but drafts, once.
+    expect(rows).toHaveLength(db.rows.length);
+    const first = rows.find((r) => r['doc_no'] === (order['doc_no'] as string));
+    const o = db.rows.find((d) => d.id === order.id)!;
+    expect(Number(first?.['received_value'])).toBe(Number(o.received));
+    expect(Number(first?.['billed_total'])).toBe(Number(o.billed));
+    expect(first).toMatchObject({ supplier_name: 'Akij Cement', warehouse_code: 'GUL' });
+  });
+
+  it('price history: order and bill rates per base unit, net of discount; the summary agrees', async () => {
+    const history = await rowsOf('pur.price_history', { item: cement.id });
+    const orders = history.filter((r) => r['source'] === 'order').map((r) => r['rate']);
+    // 480 a bag less 5 % = 456 / 50 kg; 500 a bag = 10 a kg.
+    expect(orders).toEqual(expect.arrayContaining(['9.1200', '10.0000']));
+    // Posted bills only (the bill cancelled above is gone).
+    const billed = await world.owner.db.execute<{ n: string }>(sql`
+      select count(*)::text as n from pur_bill_lines l join pur_bills b on b.id = l.bill_id
+       where b.status = 'posted' and l.item_id = ${cement.id}`);
+    expect(history.filter((r) => r['source'] === 'bill')).toHaveLength(Number(billed.rows[0]!.n));
+    const summary = await rowsOf('pur.price_summary', { item: cement.id });
+    expect(summary).toHaveLength(1);
+    const rates = history.map((r) => Number(r['rate']));
+    expect(Number(summary[0]!['lowest'])).toBe(Math.min(...rates));
+    expect(Number(summary[0]!['highest'])).toBe(Math.max(...rates));
+    expect(Number(summary[0]!['times'])).toBe(history.length);
+  });
+
+  it('without the report grant the purchase reports are refused', async () => {
+    expect((await run('pur.order_register', {}, buyer)).status).toBe(403);
+    expect((await run('pur.site_receipts', {}, buyer)).status).toBe(403);
+  });
+});

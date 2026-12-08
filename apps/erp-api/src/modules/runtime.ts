@@ -55,6 +55,8 @@ import {
   purchaseRoutes,
   PurchaseService,
   ReceiptService,
+  RUNNING_BILL_PRINT,
+  WorkOrderService,
 } from '@nexus/module-purchase';
 import {
   AfterSaleService,
@@ -371,7 +373,18 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     const receiving = receivingDeps
       ? { receipts: new ReceiptService(receivingDeps), bills: new BillService(receivingDeps) }
       : undefined;
-    const hooks = purchaseHooks(p, receiving);
+    // Contractors' work orders, advances and running bills (P6-06).
+    const work = accounting
+      ? new WorkOrderService({
+          inventory: stock,
+          accounting,
+          parties: coreAdminPublic,
+          costCenters: coreAdminPublic,
+          numbering: deps.numbering,
+          ...(deps.settings ? { settings: deps.settings } : {}),
+        })
+      : undefined;
+    const hooks = purchaseHooks(p, receiving, work);
     for (const [key, hook] of Object.entries(hooks.entityHooks))
       deps.entityHooks.register(key, hook);
     for (const [key, hook] of Object.entries(hooks.workflowHooks))
@@ -379,7 +392,11 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     deps.printData?.register(ORDER_PRINT, (req, input) =>
       inTransaction(req, deps.db, {}, (repo) => p.orderPrintData(repo, input.id)),
     );
-    router.use(purchaseRoutes(p, routeKit(deps.db), receiving));
+    if (work)
+      deps.printData?.register(RUNNING_BILL_PRINT, (req, input) =>
+        inTransaction(req, deps.db, {}, (repo) => work.runningBillPrintData(repo, input.id)),
+      );
+    router.use(purchaseRoutes(p, routeKit(deps.db), receiving, work));
   }
 
   if (loaded.has('group_housing')) {

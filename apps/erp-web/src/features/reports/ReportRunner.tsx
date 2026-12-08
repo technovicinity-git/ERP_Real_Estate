@@ -245,7 +245,7 @@ function Runner({ report }: { report: ReportSummary }) {
           ) : null}
           {rows.length ? (
             <div className="overflow-x-auto rounded-md border">
-              <Table>
+              <Table scrollLabel={title}>
                 <TableHeader>
                   <TableRow>
                     {columns.map((c) => (

@@ -205,6 +205,25 @@ export class StockService {
     return { factor: conv.factor, ...u };
   }
 
+  /** A unit of measure (live): code, names, whole-only (P6-06: work order BOQ lines). */
+  async uom(repo: RepoContext, id: string, options: { active?: boolean } = {}) {
+    const [u] = await repo.tx
+      .select({
+        id: invUoms.id,
+        code: invUoms.code,
+        name: invUoms.name,
+        nameBn: invUoms.nameBn,
+        wholeOnly: invUoms.wholeOnly,
+        active: invUoms.active,
+      })
+      .from(invUoms)
+      .where(and(eq(invUoms.id, id), isNull(invUoms.deletedAt)));
+    if (!u) throw notFound('Unit');
+    if (options.active !== false && !u.active)
+      throw rule('uom_inactive', `${u.code} is not active`, 'uom_id');
+    return u;
+  }
+
   /** Whether any move was ever made for the item (or in the warehouse). */
   async hasMoves(repo: RepoContext, where: { itemId?: string; warehouseId?: string }) {
     const [row] = await repo.tx

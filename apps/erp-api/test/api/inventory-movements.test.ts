@@ -512,3 +512,74 @@ describe('stock counts (approved)', () => {
     expect(detail(res)).toMatchObject({ path: 'lines[0].rate' });
   });
 });
+
+describe('inventory reports (P6-07)', () => {
+  const run = async (key: string, params: Record<string, unknown> = {}, as: Browser = admin) =>
+    as.post(`/reports/${key}/run`, { format: 'json', params });
+  const rowsOf = async (key: string, params: Record<string, unknown> = {}) =>
+    ok<{ rows: Record<string, unknown>[] }>(await run(key, params)).rows;
+
+  it('consumption by project: posted issues only — the cancelled site issue drops out', async () => {
+    const rows = await rowsOf('inv.project_consumption', { project: ccGul });
+    expect(rows).toEqual([
+      expect.objectContaining({
+        cost_center_code: 'P-GUL',
+        item_code: 'CEM-OPC',
+        uom: 'kg',
+        qty: '500.0000',
+        value: '5500.00',
+      }),
+    ]);
+    // Every project's figures match the posted issue lines.
+    const all = await rowsOf('inv.project_consumption', { from: TODAY, to: TODAY });
+    const db = await world.owner.db.execute<{ n: string; v: string }>(sql`
+      select coalesce(sum(l.base_qty), 0)::text as n, coalesce(sum(l.value), 0)::text as v
+        from inv_stock_issue_lines l join inv_stock_issues s on s.id = l.issue_id
+       where s.status = 'posted'`);
+    const sum = (k: string) => all.reduce((a, r) => a + Number(r[k]), 0);
+    expect(sum('qty').toFixed(4)).toBe(Number(db.rows[0]!.n).toFixed(4));
+    expect(sum('value').toFixed(2)).toBe(Number(db.rows[0]!.v).toFixed(2));
+    // A period before the issues is empty.
+    expect(await rowsOf('inv.project_consumption', { to: '2000-01-01' })).toEqual([]);
+  });
+
+  it('valuation as of a date sums the ledger up to it', async () => {
+    const rows = await rowsOf('inv.valuation', { as_of: TODAY });
+    expect(
+      rows.find((r) => r['warehouse_code'] === 'CS2' && r['item_code'] === 'CEM-OPC'),
+    ).toMatchObject({ qty: '980.0000', value: '10780.00' });
+    const db = await world.owner.db.execute<{ v: string }>(
+      sql`select coalesce(sum(value), 0)::text as v from inv_stock_balances`,
+    );
+    const total = rows.reduce((a, r) => a + Number(r['value']), 0);
+    expect(total.toFixed(2)).toBe(Number(db.rows[0]!.v).toFixed(2));
+    // Before anything moved, nothing was held.
+    expect(await rowsOf('inv.valuation', { as_of: '2000-01-01' })).toEqual([]);
+  });
+
+  it('reorder: the company’s total on hand at or below the item’s level, with the shortfall', async () => {
+    const r = await get('inventory.item', rod.id);
+    ok(
+      await admin.patch(`/e/inventory.item/${rod.id}`, {
+        version: r.version,
+        reorder_level: '100000',
+        reorder_qty: '5000',
+      }),
+    );
+    const held = await world.owner.db.execute<{ q: string }>(
+      sql`select coalesce(sum(qty), 0)::text as q from inv_stock_balances where item_id = ${rod.id}`,
+    );
+    const rows = await rowsOf('inv.reorder');
+    const line = rows.find((x) => x['item_code'] === 'MS-ROD');
+    expect(Number(line?.['on_hand'])).toBe(Number(held.rows[0]!.q));
+    expect(line).toMatchObject({ reorder_level: '100000.0000', reorder_qty: '5000.0000' });
+    expect(Number(line?.['shortfall'])).toBe(100000 - Number(held.rows[0]!.q));
+    // No reorder level: not listed; the service item never is.
+    expect(rows.some((x) => x['item_code'] === 'CEM-OPC' || x['item_code'] === 'LAB')).toBe(false);
+  });
+
+  it('without the report grant the reports are refused', async () => {
+    expect((await run('inv.valuation', {}, keeper)).status).toBe(403);
+    expect((await run('inv.project_consumption', {}, keeper)).status).toBe(403);
+  });
+});

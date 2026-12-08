@@ -2,17 +2,21 @@
 // orders go through the generic `/e/:entity` API (approvals through the workflow API); these are
 // the requisition's ordering card, the comparative statement (matrix and selection) and making
 // purchase orders; P6-04: the order's receiving card, a goods receipt or supplier bill made from
-// an order, and a bill's match and journal.
+// an order, and a bill's match and journal. P6-06: a work order's card, a running bill or an
+// advance made from it, and a running bill's measurement with the journal it posts.
 import {
   BillFromOrderInputSchema,
   BillMatchSchema,
   ComparisonSelectionInputSchema,
   ComparisonStatementSchema,
+  ContractorAdvanceInputSchema,
   CreatedDocumentSchema,
   CreatedOrdersResponseSchema,
   OrderReceivingSchema,
   RequisitionOrderInputSchema,
   RequisitionProgressSchema,
+  RunningBillMeasureSchema,
+  WorkOrderProgressSchema,
 } from '@nexus/contracts';
 import type { RepoContext } from '@nexus/db';
 import { type Request, type RequestHandler, type Response, Router } from 'express';
@@ -21,6 +25,7 @@ import { z } from 'zod';
 import type { BillService } from './bill-service.js';
 import type { PurchaseService } from './purchase-service.js';
 import type { ReceiptService } from './receipt-service.js';
+import type { WorkOrderService } from './work-order-service.js';
 
 /** erp-api's plumbing (structural; the same shape the other modules use). */
 export interface RouteKit {
@@ -46,8 +51,10 @@ export function purchaseRoutes(
   service: PurchaseService,
   kit: RouteKit,
   receiving?: { receipts: ReceiptService; bills: BillService },
+  work?: WorkOrderService,
 ): Router {
   const r = Router();
+  if (work) workOrderRoutes(r, kit, work);
 
   r.get(
     '/purchase/requisitions/:id/progress',
@@ -161,4 +168,53 @@ export function purchaseRoutes(
   );
 
   return r;
+}
+
+function workOrderRoutes(r: Router, kit: RouteKit, work: WorkOrderService) {
+  r.get(
+    '/purchase/work-orders/:id/progress',
+    kit.requirePermission('pur.work_order.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 'pur.work_order.read', (repo) =>
+        work.progress(repo, params.id),
+      );
+      res.json(WorkOrderProgressSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/purchase/work-orders/:id/running-bills',
+    kit.requirePermission('pur.running_bill.create'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 'pur.running_bill.create', (repo) =>
+        work.createRunningBill(repo, params.id),
+      );
+      res.status(201).json(CreatedDocumentSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/purchase/work-orders/:id/advances',
+    kit.requirePermission('pur.contractor_advance.create'),
+    kit.validated(
+      { params: Id, body: ContractorAdvanceInputSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, 'pur.contractor_advance.create', (repo) =>
+          work.createAdvance(repo, params.id, body),
+        );
+        res.status(201).json(CreatedDocumentSchema.parse(out));
+      },
+    ),
+  );
+
+  r.get(
+    '/purchase/running-bills/:id/measurement',
+    kit.requirePermission('pur.running_bill.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 'pur.running_bill.read', (repo) =>
+        work.measurement(repo, params.id),
+      );
+      res.json(RunningBillMeasureSchema.parse(out));
+    }),
+  );
 }
