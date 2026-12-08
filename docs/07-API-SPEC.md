@@ -81,7 +81,9 @@ POST /auth/password/reset        {email, code, newPassword} → 204
 GET  /auth/me                    → user, roles, companies, permissions, locale
 POST /auth/switch-company        {companyId}  → sets the user's default company only
 GET  /auth/csrf                  → 204, sets the pre-login `nexus_csrf` cookie (P1-02)
+POST /auth/invitation/accept     {token, password} → {username} — public, rate-limited; sets an invited member's first password (P5b-12; 400 when the link expired or was used)
 ```
+`user.kind` is `staff` or `member` (P5b-12). A member's session reaches only `/auth/*` and `/group-housing/portal/*`; every other route answers 403 (rule `portal_only`).
 
 **Implemented (P1-02)** — schemas in `@nexus/contracts` (`LoginRequestSchema`, `LoginResponseSchema`, `MeResponseSchema`, `ChangePasswordRequestSchema`, `SwitchCompanyRequestSchema`); responses are parsed through them before sending, so only contract fields leave the API.
 - **Cookies**: `nexus_session` = opaque 32-byte token (HttpOnly, SameSite=Lax, Secure in production, `expires` = absolute session end); `nexus_csrf` = readable CSRF token, same attributes minus HttpOnly. Only SHA-256 hashes of both are stored.
@@ -603,6 +605,18 @@ Defaults & replacement, lottery & allocation and closure (P5b-10, P5b-11). Posti
 | `GET /group-housing/projects/:id/closure` → `{checks[handovers, fund_balance, refunds, settlements, sign_off], canClose, closedOn}` · `POST …/closure/sign-off {note?}` · `POST …/closure/close {confirm: true}` (422 `closure_blocked` with the open checks; closes the project and its fund book) | `gh.closure.read` / `.update` |
 
 Settlements and allocations are read-only registers in the generic entity API (`/e/group_housing.settlement`, `/e/group_housing.allocation`; writes refused with `use_replacement_screen` / `use_lottery_screen`); prints `gh_settlement_statement` and `gh_allotment_letter` (EN/BN).
+
+Member portal (P5b-12). Every portal endpoint reads the signed-in member's own records (their roster rows, installments, deposits, ledger, allocations) — never an id the request names: another member's receipt is 404, like an unknown one.
+
+| Route | Key |
+|---|---|
+| `GET /group-housing/portal/home` → `{member, projects, next{month, amount}, overdue{amount, months}, paidSoFar, hasPlan, onlinePayment, apartment{status, units}, progress{reached, total, now, next}, recent[]}` · `GET …/portal/account` → `{memberNo, name, phone, email, address, units, groups, purchases}` | `gh.portal.account.read` |
+| `PATCH /group-housing/portal/account {phone?, email?, address?}` (through core_admin's public `updateContact`, audited on the member) | `gh.portal.account.update` |
+| `GET /group-housing/portal/installments` → `{summary, rows[{month, amount, paid, status, kind}], ledger[], deposits[]}` · `GET …/portal/receipts/:id` (own only) | `gh.portal.installments.read` |
+| `GET /group-housing/portal/apartment` → `{entitlements, allocations, draws[{seedHash, seed, verified}]}` (no other member's result) | `gh.portal.apartment.read` |
+| `GET /group-housing/portal/progress` → `{projects[{milestones, tasks{planned, funded, inProgress, done}, now, next}]}` (no costs) | `gh.portal.progress.read` |
+| `GET /group-housing/members/:id/portal` → `{user{username, status, lastLoginAt} \| null, invitationExpiresAt}` | `gh.member.read` |
+| `POST /group-housing/members/:id/portal/invite` → `{access, link, expiresAt, sentTo}` — creates the member user (kind `member`, the member's party, the company, the system role "Member portal" = `gh.portal.*` scope `self`) on the first call, re-enables a disabled one, issues a 7-day single-use link and sends it by SMS (template `gh.portal_invitation`) · `POST …/portal/disable` (sign-in refused, sessions ended) | `gh.member.update` |
 
 ### 4.y Real-estate reports and dashboard (built P5-16)
 Through the report API (`/reports/:key/run`, P2-15) and dashboards (`/dashboards/:key`, P2-16): `re.unit_availability`, `re.booking_register`, `re.sales_register`, `re.collection_register` (date, mode, officer), `re.collection_by_month`, `re.collection_by_mode`, `re.dues_aging` (0–30/31–60/61–90/90+), `re.collection_forecast` (by month), `re.customer_statement` (needs `doc`), `re.project_sales_collection`, `re.cancellation_register`, `re.commission_payable`, `re.landowner_allocation`, `re.budget_vs_actual`, `re.registration_handover`, `re.cheque_register` (pending/cleared/bounced), `re.rent_roll`, `re.rent_arrears`; dashboard `re.management`. Access `report.<key>` / `dashboard.re.management`; rows limited by the view's scope permission (below, 09 §4.5).

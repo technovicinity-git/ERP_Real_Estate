@@ -31,6 +31,7 @@ import { UserAdminService } from './admin/user-admin-service.js';
 import { createApp } from './app.js';
 import { startAuditPartitionKeeper } from './audit/partition-keeper.js';
 import { ValkeyCounterStore } from './auth/counters.js';
+import { InvitationService } from './auth/invitations.js';
 import { AuthService } from './auth/service.js';
 import { dbCheck, tenantCheck, valkeyCheck } from './checks.js';
 import { type Config, loadConfig } from './config.js';
@@ -182,6 +183,7 @@ const runtimes = installModuleRuntimes({
   targets: assignmentTargets,
   messages: messaging.messaging,
   printData,
+  invitations: new InvitationService(auth),
   publicKit: {
     inTenant: (fn) => auth.inTenant(fn),
     hit: async (key, windowSeconds) => (await counters.hit(key, windowSeconds)).count,

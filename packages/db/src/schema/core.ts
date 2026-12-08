@@ -148,6 +148,8 @@ export const branches = pgTable(
 
 export const USER_STATUSES = ['active', 'inactive', 'locked'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
+export const USER_KINDS = ['staff', 'member'] as const;
+export type UserKind = (typeof USER_KINDS)[number];
 
 /** People who sign in (06 §2, 09 §1). Usernames and e-mails are unique per tenant, ignoring case. */
 export const users = pgTable(
@@ -182,6 +184,13 @@ export const users = pgTable(
     /** Temporary lockout after too many failures. `status = 'locked'` is the admin lock. */
     lockedUntil: timestamp('locked_until', { withTimezone: true }),
     passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
+    /**
+     * `staff` (office users) or `member` (group-housing members in the portal, 09 §1.1): a member
+     * holds only portal permissions (scope `self`) and reaches only /auth and /portal routes.
+     */
+    kind: text('kind').$type<UserKind>().notNull().default('staff'),
+    /** The member's party (scope `self` filters by it); required for members. */
+    partyId: uuid('party_id'),
   },
   (t) => [
     foreignKey({
@@ -203,6 +212,9 @@ export const users = pgTable(
     check('users_locale_check', sql`${t.locale} in ('en', 'bn')`),
     check('users_manager_not_self_check', sql`${t.managerUserId} <> ${t.id}`),
     check('users_failed_login_count_check', sql`${t.failedLoginCount} >= 0`),
+    check('users_kind_check', sql`${t.kind} in ('staff', 'member')`),
+    check('users_member_party_check', sql`${t.kind} <> 'member' or ${t.partyId} is not null`),
+    index('users_party_id_idx').on(t.partyId),
     tenantIsolation(),
   ],
 ).enableRLS();
@@ -534,6 +546,43 @@ export const passwordResetCodes = pgTable(
       .on(t.userId)
       .where(sql`${t.usedAt} is null`),
     check('password_reset_codes_attempts_check', sql`${t.attempts} >= 0`),
+    tenantIsolation(),
+  ],
+).enableRLS();
+
+/**
+ * Portal invitations (P5b-12, 09 §1.1): a single-use link token (stored as a keyed hash) that
+ * lets an invited member set their first password. A newer invitation replaces older ones.
+ */
+export const userInvitations = pgTable(
+  'user_invitations',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    tenantId: uuid('tenant_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    /** Set when used, or when a newer invitation replaced it. */
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [
+    foreignKey({
+      name: 'user_invitations_tenant_id_fk',
+      columns: [t.tenantId],
+      foreignColumns: [tenants.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'user_invitations_user_id_fk',
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }).onDelete('restrict'),
+    index('user_invitations_tenant_id_idx').on(t.tenantId),
+    uniqueIndex('user_invitations_token_uq').on(t.tokenHash),
+    index('user_invitations_open_user_idx')
+      .on(t.userId)
+      .where(sql`${t.usedAt} is null`),
     tenantIsolation(),
   ],
 ).enableRLS();

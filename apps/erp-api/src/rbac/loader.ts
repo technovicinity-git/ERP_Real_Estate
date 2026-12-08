@@ -11,6 +11,7 @@ import {
   userDataAssignments,
   userPermissionOverrides,
   userRoles,
+  users,
   withTenant,
 } from '@nexus/db';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
@@ -127,10 +128,16 @@ export async function loadPermissionInput(
       )
       select id from team`);
 
+    // A member's party drives the `self` scope (portal, P5b-12).
+    const [who] = await tx
+      .select({ partyId: users.partyId, kind: users.kind })
+      .from(users)
+      .where(eq(users.id, userId));
+
     return {
       userId,
       companyId,
-      partyId: null,
+      partyId: who?.kind === 'member' ? who.partyId : null,
       roles: assignments.filter((a) => a.userId === userId).map(toRole),
       overrides,
       delegations: delegated,

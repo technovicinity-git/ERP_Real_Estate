@@ -6,7 +6,8 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { loginUrl } from './lib/safe-next';
 
-const PUBLIC_PATHS = new Set(['/login', '/forgot-password']);
+// The portal invitation link sets a member's first password before any session (P5b-12).
+const PUBLIC_PATHS = new Set(['/login', '/forgot-password', '/portal/invite']);
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

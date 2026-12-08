@@ -41,6 +41,9 @@ export function LoginForm() {
         session.getState().reset();
         const target = encodeURIComponent(next);
         if (res.mfaRequired) router.replace(`/login/mfa?next=${target}`);
+        else if (res.user.kind === 'member')
+          // Members have only the portal (P5b-12).
+          router.replace(next.startsWith('/portal') ? next : '/portal');
         else router.replace(res.mustChangePassword ? `/change-password?next=${target}` : next);
       },
       onError: () => {

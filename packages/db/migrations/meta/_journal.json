@@ -148,6 +148,13 @@
       "when": 1796627904794,
       "tag": "0020_fund_books",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796643742993,
+      "tag": "0021_member_users",
+      "breakpoints": true
     }
   ]
 }

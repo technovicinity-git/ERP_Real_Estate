@@ -17,6 +17,7 @@ import {
   loginRateLimit,
   RATE_LIMITED_ROUTES,
 } from './auth/http.js';
+import { InvitationService } from './auth/invitations.js';
 import { MfaService } from './auth/mfa.js';
 import { PasswordResetService, type ResetMail } from './auth/password-reset.js';
 import type { AuthService } from './auth/service.js';
@@ -151,6 +152,7 @@ export function createApp(deps: AppDeps): Express {
         viewAs: new ViewAsService(service, permissions),
         mfa: new MfaService(service),
         passwordReset: new PasswordResetService(service),
+        invitations: new InvitationService(service),
         sendResetMail: resetMailSender(messaging.messaging),
         ...(deps.license ? { license: deps.license } : {}),
       }),

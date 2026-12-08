@@ -78,6 +78,10 @@ export interface AuthSession {
   /** `mfa`: password accepted, second factor due (only verify/logout allowed). */
   stage: SessionStage;
   mustChangePassword: boolean;
+  /** `member` users reach only /auth and /portal routes (P5b-12). */
+  kind: 'staff' | 'member';
+  /** The member's party (scope `self`). */
+  partyId: string | null;
   /** While viewing as another user: their companies the administrator also has. */
   companies: CompanyAccess[];
   /** Set while the session views as another user (read-only, 09 §2.6 #8, P1-04c). */
@@ -128,6 +132,7 @@ const userColumns = {
   tz: users.tz,
   mustChangePassword: users.mustChangePassword,
   mfaEnabled: users.mfaEnabled,
+  kind: users.kind,
 };
 
 export function toAuthUser(u: {
@@ -139,6 +144,7 @@ export function toAuthUser(u: {
   tz: string;
   mustChangePassword: boolean;
   mfaEnabled: boolean;
+  kind?: string;
 }): AuthUser {
   // Pick fields explicitly: the row passed in may carry the password hash, status, etc.
   return {
@@ -150,6 +156,7 @@ export function toAuthUser(u: {
     tz: u.tz,
     mustChangePassword: u.mustChangePassword,
     mfaEnabled: u.mfaEnabled,
+    kind: u.kind === 'member' ? 'member' : 'staff',
   };
 }
 
@@ -389,6 +396,8 @@ export class AuthService {
           status: users.status,
           deletedAt: users.deletedAt,
           mustChangePassword: users.mustChangePassword,
+          kind: users.kind,
+          partyId: users.partyId,
         })
         .from(sessions)
         .innerJoin(users, eq(users.id, sessions.userId))
@@ -497,6 +506,8 @@ export class AuthService {
           expiresAt: row.expiresAt,
           stage: row.stage,
           mustChangePassword: row.mustChangePassword,
+          kind: row.kind === 'member' ? 'member' : 'staff',
+          partyId: row.partyId,
           companies: viewAs ? viewAsCompanies : access,
           viewAs,
         },

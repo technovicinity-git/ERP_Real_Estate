@@ -64,6 +64,12 @@ export function ErpShell({ children }: { children: ReactNode }) {
     if (mustChange) router.replace(`/change-password?next=${encodeURIComponent(pathname)}`);
   }, [mustChange, pathname, router]);
 
+  // Members have only the portal (P5b-12).
+  const isMember = me.data?.user.kind === 'member';
+  useEffect(() => {
+    if (isMember) router.replace('/portal');
+  }, [isMember, router]);
+
   // Following a link closes the drawer.
   useEffect(() => {
     setNavOpen(false);

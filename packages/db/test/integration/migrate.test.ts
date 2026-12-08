@@ -47,6 +47,7 @@ const CORE_TABLES = [
   'tenants',
   'user_company_access',
   'user_data_assignments',
+  'user_invitations',
   'user_permission_overrides',
   'user_recovery_codes',
   'user_roles',

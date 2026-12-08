@@ -28,6 +28,7 @@ import type { Route } from '@playwright/test';
 
 import { MockGroupAlloc } from './mock-group-alloc';
 import { MockGroupPlan } from './mock-group-plan';
+import { MockGroupPortal } from './mock-group-portal';
 
 const uuid = (n: number) => `0190f5a2-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const NOW = '2026-12-07T06:00:00.000Z';
@@ -92,6 +93,8 @@ export class MockGroupHousing {
   readonly plan = new MockGroupPlan();
   /** Defaults & replacement, lottery & allocation of a third project (P5b-10, P5b-11). */
   readonly alloc = new MockGroupAlloc();
+  /** The member portal and the office portal-access card (P5b-12). */
+  readonly portal = new MockGroupPortal();
   private seq = 0x9b00;
   readonly members: MemberSummary[] = [
     this.member('M-0001', 'Nasima Akter', '01811-000222'),
@@ -467,6 +470,10 @@ export class MockGroupHousing {
   }
 
   handle(route: Route, method: string, path: string, body: unknown) {
+    if (this.portal.claims(path)) {
+      const done = this.portal.handle(route, method, path, body);
+      if (done) return done;
+    }
     if (this.alloc.claims(path)) {
       const done = this.alloc.handle(route, method, path, body);
       if (done) return done;

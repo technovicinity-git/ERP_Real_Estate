@@ -12,6 +12,7 @@ export * from './filter.js';
 export * from './group-housing.js';
 export * from './group-housing-alloc.js';
 export * from './group-housing-plan.js';
+export * from './group-housing-portal.js';
 export * from './messaging.js';
 export * from './meta.js';
 export * from './money.js';

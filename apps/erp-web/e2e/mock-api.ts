@@ -10,6 +10,7 @@ import { MockAccounting } from './mock-accounting';
 import { MockAdmin } from './mock-admin';
 import { MockCrm } from './mock-crm';
 import { MockGroupHousing } from './mock-group-housing';
+import { memberMe } from './mock-group-portal';
 import { MockMessaging } from './mock-messaging';
 import { MockMeta } from './mock-meta';
 import { MockNumbering } from './mock-numbering';
@@ -174,7 +175,9 @@ export class MockApi {
           );
         }
         if (body.password === E2E_PASSWORD || body.password === E2E_TEMP_PASSWORD) {
-          this.me = meFixture({ mustChangePassword: body.password === E2E_TEMP_PASSWORD });
+          this.me = body.username.startsWith('mem-')
+            ? memberMe()
+            : meFixture({ mustChangePassword: body.password === E2E_TEMP_PASSWORD });
           this.sessionState = 'valid';
           return this.json(
             route,
@@ -188,6 +191,18 @@ export class MockApi {
           );
         }
         return this.error(route, 401, 'UNAUTHENTICATED', 'Invalid username or password');
+      }
+      case 'POST /auth/invitation/accept': {
+        // Portal invitation (P5b-12): a known e2e token sets the password of member mem-00042.
+        const body = request.postDataJSON() as { token: string };
+        if (!body.token.startsWith('e2e-'))
+          return this.error(
+            route,
+            400,
+            'VALIDATION_FAILED',
+            'This invitation has expired or was already used. Ask the office to send a new one.',
+          );
+        return this.json(route, 200, { username: 'mem-00042' });
       }
       case 'GET /auth/me':
         if (!hasSession) return this.error(route, 401, 'UNAUTHENTICATED', 'Sign in to continue');

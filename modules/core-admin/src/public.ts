@@ -42,6 +42,15 @@ export interface CoreAdminPublic {
     repo: RepoContext,
     input: { phone?: string | null; nid?: string | null },
   ): Promise<PartyMatch[]>;
+  /**
+   * A party's contact details (phone, e-mail, address), e.g. a member editing their own in the
+   * portal (P5b-12). Returns what changed (before/after) for the caller's audit entry.
+   */
+  updateContact(
+    repo: RepoContext,
+    partyId: string,
+    input: { phone?: string | null; email?: string | null; address?: string | null },
+  ): Promise<{ before: Record<string, string | null>; after: Record<string, string | null> }>;
 }
 
 const costCenterHelpers = {
@@ -121,6 +130,29 @@ const digits = (v: string) => v.replace(/\D/g, '');
 const phoneTail = (v: string) => digits(v).slice(-10);
 
 const partyHelpers = {
+  async updateContact(
+    repo: RepoContext,
+    partyId: string,
+    input: { phone?: string | null; email?: string | null; address?: string | null },
+  ) {
+    const [p] = await repo.tx
+      .select({ phone: parties.phone, email: parties.email, address: parties.address })
+      .from(parties)
+      .where(and(eq(parties.id, partyId), isNull(parties.deletedAt)))
+      .for('update');
+    if (!p) throw new Error('Party not found');
+    const after = {
+      phone: input.phone !== undefined ? input.phone : p.phone,
+      email: input.email !== undefined ? input.email : p.email,
+      address: input.address !== undefined ? input.address : p.address,
+    };
+    await repo.tx
+      .update(parties)
+      .set({ ...after, updatedAt: new Date(), updatedBy: repo.userId })
+      .where(eq(parties.id, partyId));
+    return { before: { ...p }, after };
+  },
+
   async createParty(repo: RepoContext, input: PartyInput): Promise<{ id: string; code: string }> {
     const type = input.partyType ?? 'customer';
     const prefix = type === 'customer' ? 'CUS' : type.slice(0, 3).toUpperCase();
@@ -178,6 +210,6 @@ const partyHelpers = {
       matchedOn: nid.length >= 10 && r.nid && digits(r.nid) === nid ? 'nid' : 'phone',
     }));
   },
-} satisfies Pick<CoreAdminPublic, 'createParty' | 'findParties'>;
+} satisfies Pick<CoreAdminPublic, 'createParty' | 'findParties' | 'updateContact'>;
 
 export const coreAdminPublic: CoreAdminPublic = { ...costCenterHelpers, ...partyHelpers };

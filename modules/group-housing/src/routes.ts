@@ -53,6 +53,8 @@ import { z } from 'zod';
 
 import { allocRoutes, type AllocRouteServices } from './alloc-routes.js';
 import { planRoutes, type PlanRouteServices } from './plan-routes.js';
+import { portalRoutes } from './portal-routes.js';
+import type { PortalService } from './portal-service.js';
 import type { GroupProjectService } from './project-service.js';
 import type { UnitSaleService } from './sale-service.js';
 import type { GroupHousingService } from './service.js';
@@ -87,6 +89,8 @@ export interface GroupHousingRouteServices {
   plan?: PlanRouteServices;
   /** Defaults & replacement, lottery & allocation, closure (P5b-10, P5b-11). */
   alloc?: AllocRouteServices;
+  /** The member portal (P5b-12). */
+  portal?: PortalService;
 }
 
 export function groupHousingRoutes(
@@ -100,6 +104,7 @@ export function groupHousingRoutes(
     projectRoutes(r, more.projects, kit);
     if (more.plan) planRoutes(r, more.plan, kit);
     if (more.alloc) allocRoutes(r, more.alloc, kit);
+    if (more.portal) portalRoutes(r, more.portal, kit);
   }
 
   r.get(

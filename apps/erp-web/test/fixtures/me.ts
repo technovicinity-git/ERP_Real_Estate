@@ -34,6 +34,7 @@ export function meFixture(
       tz: 'Asia/Dhaka',
       mustChangePassword,
       mfaEnabled: false,
+      kind: 'staff',
     },
     isSuperAdmin: false,
     roles: [{ key: 'sales_executive', name: { en: 'Sales executive', bn: 'বিক্রয় নির্বাহী' } }],

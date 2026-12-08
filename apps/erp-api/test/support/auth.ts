@@ -42,6 +42,7 @@ import { AdminQueries } from '../../src/admin/queries.js';
 import { UserAdminService } from '../../src/admin/user-admin-service.js';
 import { createApp, type MessagingDeps } from '../../src/app.js';
 import { type CounterStore, MemoryCounterStore } from '../../src/auth/counters.js';
+import { InvitationService } from '../../src/auth/invitations.js';
 import { AuthService } from '../../src/auth/service.js';
 import type { AuthConfig } from '../../src/config.js';
 import { DashboardService } from '../../src/dashboards/service.js';
@@ -278,6 +279,7 @@ export async function buildAuthApp(
     ...(options.targets ? {} : { targets: moduleTargets }),
     messages: messaging.messaging,
     printData,
+    invitations: new InvitationService(service),
     publicKit: {
       inTenant: (fn) => service.inTenant(fn),
       hit: async (key, windowSeconds) => (await counters.hit(key, windowSeconds)).count,

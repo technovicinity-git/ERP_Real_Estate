@@ -24,6 +24,7 @@ const USER = {
   tz: 'Asia/Dhaka',
   mustChangePassword: false,
   mfaEnabled: false,
+  kind: 'staff' as const,
 } as const;
 
 describe('auth contracts (07 §4.1)', () => {

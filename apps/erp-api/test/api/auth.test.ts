@@ -77,6 +77,7 @@ describe('login', () => {
         'email',
         'fullName',
         'id',
+        'kind',
         'locale',
         'mfaEnabled',
         'mustChangePassword',

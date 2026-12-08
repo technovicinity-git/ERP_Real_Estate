@@ -65,6 +65,7 @@ export {
   runway,
 } from './plan-rules.js';
 export { PLAN_ENTITY, PlanningService } from './planning-service.js';
+export { type PortalDeps, PortalService } from './portal-service.js';
 export {
   type FundBookPort,
   type GroupProjectDeps,

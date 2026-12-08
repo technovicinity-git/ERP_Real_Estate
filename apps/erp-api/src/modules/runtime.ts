@@ -36,6 +36,7 @@ import {
   GroupProjectService,
   LotteryService,
   PlanningService,
+  PortalService,
   ProjectFunds,
   ReplacementService,
   UnitSaleService,
@@ -61,8 +62,10 @@ import {
 import { eq } from 'drizzle-orm';
 import { type RequestHandler, Router } from 'express';
 
+import type { InvitationService } from '../auth/invitations.js';
 import type { EntityHookRegistry } from '../entities/hooks.js';
 import { validated } from '../middleware/validate.js';
+import { portalAccessRoutes, PortalAccessService } from '../portal/access.js';
 import type { PrintDataRegistry } from '../print/data.js';
 import type { AssignmentTargetRegistry } from '../rbac/assignment-targets.js';
 import { requirePermission } from '../rbac/http.js';
@@ -85,6 +88,8 @@ export interface ModuleRuntimeDeps {
   messages?: MessagePort;
   /** Data modules add to their print templates (statement, agreement…, P5-17). */
   printData?: PrintDataRegistry;
+  /** Portal invitations (P5b-12): the office invites members to the portal. */
+  invitations?: InvitationService;
 }
 
 export interface ModuleRuntimes {
@@ -341,7 +346,27 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
             },
           }
         : undefined;
-    router.use(groupHousingRoutes(groupHousing, routeKit(deps.db), more));
+    // The member portal (P5b-12): members read their own records; online payment comes with
+    // payments_sslcommerz (P8-04).
+    const portal = new PortalService(groupHousing, {
+      parties: coreAdminPublic,
+      onlinePayment: () => false,
+    });
+    router.use(
+      groupHousingRoutes(groupHousing, routeKit(deps.db), more ? { ...more, portal } : undefined),
+    );
+    if (deps.invitations)
+      router.use(
+        portalAccessRoutes(
+          new PortalAccessService({
+            db: deps.db,
+            invitations: deps.invitations,
+            groupHousing,
+            ...(deps.messages ? { messages: deps.messages } : {}),
+          }),
+          deps.db,
+        ),
+      );
   }
 
   return {

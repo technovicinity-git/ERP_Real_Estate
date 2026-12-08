@@ -60,6 +60,12 @@ export interface PartyPort {
     repo: RepoContext,
     input: { phone?: string | null; nid?: string | null },
   ): Promise<PartyMatch[]>;
+  /** A party's contact details (the member portal, P5b-12). */
+  updateContact(
+    repo: RepoContext,
+    partyId: string,
+    input: { phone?: string | null; email?: string | null; address?: string | null },
+  ): Promise<{ before: Record<string, string | null>; after: Record<string, string | null> }>;
   /** The company's cost centre with this code, created when missing (lands get one, §11). */
   ensureCostCenter(
     repo: RepoContext,
@@ -470,6 +476,23 @@ export class GroupHousingService {
   }
 
   // ---------------------------------------------------------------- members
+
+  /** Links (or unlinks) the member's portal user (P5b-12, office invitation). */
+  async linkPortalUser(repo: RepoContext, memberId: string, userId: string | null) {
+    await repo.tx
+      .update(ghMembers)
+      .set({ portalUserId: userId, updatedAt: this.now(), updatedBy: repo.userId })
+      .where(and(eq(ghMembers.id, memberId), eq(ghMembers.companyId, companyOf(repo))));
+  }
+
+  /** The member's portal user id, if invited. */
+  async portalUserOf(repo: RepoContext, memberId: string) {
+    const [m] = await repo.tx
+      .select({ userId: ghMembers.portalUserId })
+      .from(ghMembers)
+      .where(and(eq(ghMembers.id, memberId), eq(ghMembers.companyId, companyOf(repo))));
+    return m?.userId ?? null;
+  }
 
   async member(repo: RepoContext, id: string) {
     const [row] = await repo.tx

@@ -267,7 +267,11 @@ export const manifest = defineModule({
         en: 'Members follow their installments, apartment and project progress.',
         bn: 'সদস্যরা নিজেদের কিস্তি, ফ্ল্যাট ও প্রকল্পের অগ্রগতি দেখেন।',
       },
-      { permissions: ['gh.portal.*'] },
+      {
+        permissions: ['gh.portal.*'],
+        messageTemplates: ['gh.portal_invitation'],
+        routes: ['/group-housing/portal*'],
+      },
     ),
   ],
   permissions: [
@@ -412,6 +416,43 @@ export const manifest = defineModule({
       { key: 'gh.replacement', label: { en: 'Defaults & replacement', bn: 'খেলাপি ও প্রতিস্থাপন' } },
       { key: 'gh.allocation', label: { en: 'Lottery & allocation', bn: 'লটারি ও বরাদ্দ' } },
     ]),
+  ],
+  // The portal invitation (P5b-12): SMS / e-mail through the client's providers.
+  messageTemplates: [
+    {
+      key: 'gh.portal_invitation',
+      label: { en: 'Member portal invitation', bn: 'সদস্য পোর্টালের আমন্ত্রণ' },
+      variables: [
+        { name: 'memberName', label: { en: 'Member', bn: 'সদস্য' }, example: 'Rahim Uddin' },
+        { name: 'username', label: { en: 'Username', bn: 'ইউজারনেম' }, example: 'mem-00042' },
+        {
+          name: 'link',
+          label: { en: 'Invitation link', bn: 'আমন্ত্রণ লিংক' },
+          example: 'https://erp.example.com/portal/invite?token=…',
+        },
+        { name: 'days', label: { en: 'Valid for (days)', bn: 'মেয়াদ (দিন)' }, example: '7' },
+      ],
+      defaults: {
+        sms: {
+          en: {
+            body: 'Dear {{memberName}}, follow your installments and apartment online. Set your password within {{days}} days: {{link}} (username {{username}})',
+          },
+          bn: {
+            body: 'প্রিয় {{memberName}}, অনলাইনে আপনার কিস্তি ও ফ্ল্যাটের খবর দেখুন। {{days}} দিনের মধ্যে পাসওয়ার্ড দিন: {{link}} (ইউজারনেম {{username}})',
+          },
+        },
+        email: {
+          en: {
+            subject: 'Your member portal invitation',
+            body: 'Dear {{memberName}},\n\nYou can now follow your installments, payments, apartment and the project online. Set your password within {{days}} days:\n{{link}}\n\nYour username: {{username}}',
+          },
+          bn: {
+            subject: 'সদস্য পোর্টালের আমন্ত্রণ',
+            body: 'প্রিয় {{memberName}},\n\nএখন অনলাইনে আপনার কিস্তি, পরিশোধ, ফ্ল্যাট ও প্রকল্পের খবর দেখতে পারবেন। {{days}} দিনের মধ্যে পাসওয়ার্ড দিন:\n{{link}}\n\nআপনার ইউজারনেম: {{username}}',
+          },
+        },
+      },
+    },
   ],
   // Numbered documents (03 §10, P1-09).
   documentTypes: [
@@ -575,6 +616,14 @@ export const manifest = defineModule({
       key: 'gh.GroupBuilder',
       label: { en: 'Group builder (members and their units)', bn: 'গ্রুপ গঠন (সদস্য ও তাঁদের ইউনিট)' },
       entity: 'group_housing.group',
+    },
+    {
+      key: 'gh.PortalAccess',
+      label: {
+        en: 'Member portal access (invite, disable)',
+        bn: 'সদস্য পোর্টালে প্রবেশ (আমন্ত্রণ, বন্ধ)',
+      },
+      entity: 'group_housing.member',
     },
   ],
   hooks: [

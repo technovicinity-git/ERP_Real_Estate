@@ -417,6 +417,7 @@ export const forms: FormDefinitionInput[] = [
       'registered_on',
       { field: 'notes', colSpan: 2 },
     ]),
+    section('portal', [{ component: 'gh.PortalAccess', colSpan: 1 }], 1),
   ]),
   form('gh_group.default', 'group_housing.group', t('Group', 'গ্রুপ'), [
     section('main', [

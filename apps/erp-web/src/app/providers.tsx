@@ -21,7 +21,7 @@ import { GlobalShortcuts } from '../features/shell/use-global-shortcuts';
 import { loginUrl, safeNext } from '../lib/safe-next';
 
 /** Pages that handle a missing session themselves (no redirect loop). */
-const SIGN_IN_PATHS = new Set(['/login', '/login/mfa', '/forgot-password']);
+const SIGN_IN_PATHS = new Set(['/login', '/login/mfa', '/forgot-password', '/portal/invite']);
 
 /** Same origin; next.config rewrites /api/* to erp-api (Caddy does it in production). */
 const API_BASE_URL = '/api/v1';

@@ -26,6 +26,8 @@ export const AuthUserSchema = z.object({
   tz: z.string(),
   mustChangePassword: z.boolean(),
   mfaEnabled: z.boolean(),
+  /** `member`: a group-housing member in the portal (P5b-12) — only /portal and /auth routes. */
+  kind: z.enum(['staff', 'member']).default('staff'),
 });
 export type AuthUser = z.infer<typeof AuthUserSchema>;
 
@@ -156,3 +158,13 @@ export const ResetPasswordRequestSchema = z.object({
   newPassword: z.string().min(1).max(1024),
 });
 export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;
+
+// ------------------------------------------------------------------ portal invitations (P5b-12)
+
+/** Sets the first password of an invited member (the link's token is the credential). */
+export const AcceptInvitationRequestSchema = z.object({
+  token: z.string().trim().min(20).max(200),
+  password: z.string().min(1).max(1024),
+});
+export type AcceptInvitationRequest = z.infer<typeof AcceptInvitationRequestSchema>;
+export const AcceptInvitationResponseSchema = z.object({ username: z.string() });

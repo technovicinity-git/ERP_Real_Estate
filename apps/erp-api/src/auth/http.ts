@@ -2,6 +2,8 @@
 // middleware, and the /auth routes. Order inside /api/v1:
 //   authenticate → login rate limit → CSRF → routes
 import {
+  AcceptInvitationRequestSchema,
+  AcceptInvitationResponseSchema,
   AppError,
   ChangePasswordRequestSchema,
   CSRF_COOKIE,
@@ -34,6 +36,7 @@ import {
   setSessionCookies,
 } from './cookies.js';
 import type { CounterStore } from './counters.js';
+import type { InvitationService } from './invitations.js';
 import type { MfaService } from './mfa.js';
 import type { PasswordResetService, ResetMail } from './password-reset.js';
 import {
@@ -61,13 +64,21 @@ const PUBLIC_ROUTES = new Set([
   'POST /auth/login',
   'POST /auth/password/forgot',
   'POST /auth/password/reset',
+  'POST /auth/invitation/accept',
 ]);
 /** Signed file downloads (P1-08): the link's signature is the credential, not a session. */
 const PUBLIC_PATTERNS = [/^GET \/files\/[0-9a-f-]{36}\/content$/i];
 /** What a pending (`mfa` stage) session may do: enter the code, or give up. */
 const MFA_PENDING_ALLOWED = new Set(['POST /auth/mfa/verify', 'POST /auth/logout']);
 /** Public routes that check a secret (password or code): per-IP rate limit (07 §1). */
-export const RATE_LIMITED_ROUTES = ['/auth/login', '/auth/mfa/verify', '/auth/password/reset'];
+export const RATE_LIMITED_ROUTES = [
+  '/auth/login',
+  '/auth/mfa/verify',
+  '/auth/password/reset',
+  '/auth/invitation/accept',
+];
+/** Members (users of kind `member`, P5b-12) reach only their own portal and their session. */
+const MEMBER_ALLOWED = [/^\/auth\//, /^\/group-housing\/portal(\/|$)/];
 /** What a user with a temporary password may still do. */
 const PASSWORD_CHANGE_ALLOWED = new Set([
   'GET /auth/me',
@@ -147,6 +158,16 @@ export function authenticate(auth: AuthService): RequestHandler {
     if (session.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.has(routeKey(req))) {
       throw new AppError('PASSWORD_CHANGE_REQUIRED', 'Change your password to continue');
     }
+    // Office routes are not for members, whatever permission a misconfigured role gives them.
+    if (session.kind === 'member' && !MEMBER_ALLOWED.some((p) => p.test(req.path))) {
+      throw new AppError(
+        'FORBIDDEN',
+        'This is the office part of the system: use the member portal',
+        {
+          rule: 'portal_only',
+        },
+      );
+    }
     next();
   };
 }
@@ -197,6 +218,8 @@ export interface AuthRouteDeps {
   viewAs: ViewAsService;
   mfa: MfaService;
   passwordReset: PasswordResetService;
+  /** Portal invitations (P5b-12): the first password of an invited member. */
+  invitations?: InvitationService;
   /** Sends the reset code (through the client's e-mail provider, P1-10); rejects on failure. */
   sendResetMail: (mail: ResetMail) => Promise<void>;
   /** The installation's license (P3-05): its state goes into /auth/me. */
@@ -218,6 +241,7 @@ export function authRoutes({
   passwordReset,
   sendResetMail,
   license,
+  invitations,
 }: AuthRouteDeps): Router {
   const router = Router();
   const secure = () => auth.config.cookieSecure;
@@ -389,6 +413,16 @@ export function authRoutes({
       res.status(204).end();
     }),
   );
+
+  // Portal invitation (P5b-12): the link's token sets the member's first password.
+  if (invitations)
+    router.post(
+      '/auth/invitation/accept',
+      validated({ body: AcceptInvitationRequestSchema }, async ({ body }, _ctx, req, res) => {
+        const out = await invitations.accept(body, requestMeta(req));
+        res.json(AcceptInvitationResponseSchema.parse(out));
+      }),
+    );
 
   return router;
 }
