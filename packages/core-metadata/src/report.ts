@@ -36,6 +36,8 @@ export const ReportDefinitionSchema = z
   .object({
     key: ObjectKeySchema,
     label: I18nTextSchema,
+    /** What the figures cover, shown in the report index (P5b-13). */
+    description: I18nTextSchema.optional(),
     category: z.string().regex(/^[a-z][a-z0-9_]*$/),
     source: z.union([
       z.strictObject({

@@ -257,6 +257,7 @@ function summary(r: ReportDefinition) {
   return {
     key: r.key,
     label: r.label,
+    description: r.description ?? null,
     category: r.category,
     params: r.params.map((p) => ({
       key: p.key,

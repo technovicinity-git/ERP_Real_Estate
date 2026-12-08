@@ -15,11 +15,14 @@ import {
   TRANSFER_CHECKLIST,
   type TransferChecklistItem,
 } from '@nexus/contracts';
+import { publish } from '@nexus/core-events';
 import { newId, type RepoContext } from '@nexus/db';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { refundSchedule, settlementOf, shareOf } from './alloc-rules.js';
+import { defaulterFlagged, EVENT_AGGREGATE } from './events.js';
 import { D, invalid, m2, type ProjectFunds, rule } from './funds.js';
+import { companyOf, holders } from './notice-service.js';
 import { firstDay, monthOf } from './plan-rules.js';
 import type { PlanningService } from './planning-service.js';
 import {
@@ -35,6 +38,7 @@ import {
   ghSettlements,
   ghTransferChecklistItems,
   parties,
+  reProjects,
 } from './schema.js';
 import type { GroupHousingService, NumberIssuer } from './service.js';
 
@@ -145,6 +149,13 @@ export class ReplacementService {
     const due = await this.overdue(repo, projectId);
     let flagged = 0;
     let cleared = 0;
+    const newly: {
+      rosterId: string;
+      memberNo: string;
+      name: string;
+      amount: string;
+      months: number;
+    }[] = [];
     for (const r of await this.roster(repo, projectId)) {
       if (r.status !== 'active' && r.status !== 'defaulter') continue;
       const o = due.get(r.rosterId);
@@ -154,8 +165,16 @@ export class ReplacementService {
         months >= rule.months || (rule.amount !== null && amount.gt(0) && amount.gte(rule.amount));
       const status = isDefaulter ? 'defaulter' : 'active';
       if (status !== r.status) {
-        if (isDefaulter) flagged++;
-        else cleared++;
+        if (isDefaulter) {
+          flagged++;
+          newly.push({
+            rosterId: r.rosterId,
+            memberNo: r.memberNo,
+            name: r.name,
+            amount: m2(amount),
+            months,
+          });
+        } else cleared++;
       }
       await repo.tx
         .update(ghRoster)
@@ -167,6 +186,31 @@ export class ReplacementService {
           ...(status !== r.status ? { version: r.version + 1, updatedAt: this.now() } : {}),
         })
         .where(eq(ghRoster.id, r.rosterId));
+    }
+    // Defaulter flagged → the committee's office side is told (§16, default automation).
+    if (newly.length) {
+      const [p] = await repo.tx
+        .select({ name: reProjects.name })
+        .from(reProjects)
+        .where(eq(reProjects.id, projectId));
+      const notifyUserIds = await holders(repo, 'gh.replacement.approve');
+      for (const n of newly)
+        await publish(
+          repo,
+          defaulterFlagged,
+          {
+            rosterId: n.rosterId,
+            projectId,
+            projectName: p?.name ?? '',
+            memberNo: n.memberNo,
+            memberName: n.name,
+            overdueAmount: n.amount,
+            overdueMonths: n.months,
+            notifyUserIds,
+            companyId: companyOf(repo),
+          },
+          { aggregate: EVENT_AGGREGATE.roster, aggregateId: n.rosterId },
+        );
     }
     return { flagged, cleared };
   }

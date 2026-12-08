@@ -444,6 +444,15 @@ describe('lottery, allocation and closure (P5b-11)', () => {
     expect(draw.status).toBe('revealed');
     expect(draw.verified).toBe(true);
     expect(createHash('sha256').update(draw.seed!).digest('hex')).toBe(draw.seedHash);
+    // The result is published (§16): one event per apartment; owing nothing → handover ready.
+    const events = await world.owner.db.execute<{ event_type: string; n: number }>(sql`
+      select event_type, count(*)::int as n from outbox_events
+       where aggregate = 'group_housing.allocation'
+         and aggregate_id in (select id::text from gh_allocations where draw_id = ${draw.id})
+       group by event_type`);
+    const count = (type: string) => events.rows.find((r) => r.event_type === type)?.n ?? 0;
+    expect(count('group_housing.lottery.published')).toBe(4);
+    expect(count('group_housing.handover.ready')).toBeGreaterThan(0);
     const v = ok<{ hashMatches: boolean; rerunMatches: boolean; allocations: number }>(
       await admin.post(`/group-housing/draws/${draw.id}/verify`, {}),
     );

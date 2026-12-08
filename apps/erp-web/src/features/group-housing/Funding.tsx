@@ -73,6 +73,15 @@ const MOVE: Record<string, MessageKey> = {
   other: 'gh.fund.moveOther',
 };
 
+/** The installment money receipt (EN/BN, office and member copies) in a new tab. */
+function printReceipt(id: string, locale: string) {
+  window.open(
+    `/api/v1/print/gh_deposit_receipt/group_housing.deposit/${id}/preview?locale=${locale}`,
+    '_blank',
+    'noopener',
+  );
+}
+
 export function FundingPage({ projectId }: { projectId: string }) {
   const dash = useFundingDashboard(projectId);
   if (dash.isPending) return <Loading />;
@@ -409,6 +418,7 @@ export function RecordDeposit({
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<Deposit | null>(null);
+  const canPrint = useCan('print.gh_deposit_receipt');
   const put = (k: string, value: string) => setV((x) => ({ ...x, [k]: value }));
   const members = options.data?.members ?? [];
   const accounts = options.data?.accounts ?? [];
@@ -485,6 +495,15 @@ export function RecordDeposit({
               </p>
             ) : null}
             <DialogFooter>
+              {canPrint ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => printReceipt(saved.id, locale)}
+                >
+                  {t('gh.fund.printReceipt')}
+                </Button>
+              ) : null}
               <Button type="button" onClick={onClose}>
                 {t('gh.fund.done')}
               </Button>
@@ -790,6 +809,7 @@ export function MemberLedgerPage({ projectId, rosterId }: { projectId: string; r
   const cancel = useCancelDeposit();
   const canDeposit = useCan('gh.deposit.create');
   const canCancel = useCan('gh.deposit.cancel');
+  const canPrint = useCan('print.gh_deposit_receipt');
   const [recording, setRecording] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
   if (ledger.isPending) return <Loading />;
@@ -906,19 +926,32 @@ export function MemberLedgerPage({ projectId, rosterId }: { projectId: string; r
                     <span className="text-xs text-muted-foreground"> · {dep.voucher.docNo}</span>
                   ) : null}
                 </span>
-                {dep.status === 'cancelled' ? (
-                  <StatusBadge tone="danger">{t('gh.fund.cancelled')}</StatusBadge>
-                ) : canCancel ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={cancel.isPending}
-                    onClick={() => setCancelling(dep.id)}
-                  >
-                    {t('gh.fund.cancel')}
-                  </Button>
-                ) : null}
+                <span className="flex items-center gap-2">
+                  {canPrint ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t('gh.fund.printReceiptOf', { no: dep.docNo })}
+                      onClick={() => printReceipt(dep.id, locale)}
+                    >
+                      {t('gh.fund.printReceipt')}
+                    </Button>
+                  ) : null}
+                  {dep.status === 'cancelled' ? (
+                    <StatusBadge tone="danger">{t('gh.fund.cancelled')}</StatusBadge>
+                  ) : canCancel ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={cancel.isPending}
+                      onClick={() => setCancelling(dep.id)}
+                    >
+                      {t('gh.fund.cancel')}
+                    </Button>
+                  ) : null}
+                </span>
               </li>
             ))}
           </ul>

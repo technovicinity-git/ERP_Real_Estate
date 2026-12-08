@@ -327,7 +327,8 @@ export class AutomationEngine {
         this.deps.context && envelope.aggregateId
           ? await this.deps.context.values(model.key, repo, envelope.aggregateId, {})
           : {};
-      const extra = { ...provided, facts: provided, event: payload };
+      // The event's plain values are message variables too ({{taskName}}); facts win (P5b-13).
+      const extra = { ...plainValues(payload), ...provided, facts: provided, event: payload };
       // Messages in the language the event was made in (a receipt taken in Bangla), else the
       // client's.
       const locale =
@@ -433,4 +434,13 @@ export function automationScheduleJob(
       };
     },
   });
+}
+
+/** The string / number / boolean values of an event payload (message variables). */
+export function plainValues(payload: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(payload).filter(
+      ([, v]) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean',
+    ),
+  );
 }

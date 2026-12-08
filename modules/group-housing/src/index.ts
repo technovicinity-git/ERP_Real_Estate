@@ -16,6 +16,15 @@ export {
   settlementOf,
 } from './alloc-rules.js';
 export {
+  defaulterFlagged,
+  AUTOMATION_EVENTS as GROUP_HOUSING_AUTOMATION_EVENTS,
+  handoverReady,
+  lotteryPublished,
+  reconciliationDifference,
+  taskBlocked,
+  taskFunded,
+} from './events.js';
+export {
   ExecutionService,
   OVERRUN_ENTITY,
   PROJECT_SUPPORT_MAPPING,
@@ -51,6 +60,12 @@ export {
   type ProjectClosePort,
 } from './lottery-service.js';
 export { manifest } from './manifest.js';
+export { companyDashboard, ghReports } from './metadata-reports.js';
+export {
+  dueFacts,
+  NoticeService as GroupHousingNoticeService,
+  lastDayOf,
+} from './notice-service.js';
 export { type PlanRouteServices } from './plan-routes.js';
 export {
   allocateOldestFirst,

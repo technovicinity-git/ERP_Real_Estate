@@ -54,6 +54,7 @@ export const HOOK_KEYS = {
   committeeRegister: 'group_housing.committee.register',
   settlement: 'group_housing.settlement',
   allocation: 'group_housing.allocation',
+  deposit: 'group_housing.deposit',
 } as const;
 
 /** Seats one person holds at a time (any number of plain `member` seats). */
@@ -224,6 +225,12 @@ export function groupHousingHooks(service: GroupHousingService) {
     'Allocations',
     'use_lottery_screen',
     'the lottery screen',
+  );
+  // Made on the joint account screen (P5b-08); the register and receipt are P5b-13.
+  entityHooks[HOOK_KEYS.deposit] = readOnly(
+    'Member deposits',
+    'use_funding_screen',
+    'the joint account screen',
   );
   entityHooks[HOOK_KEYS.requirement] = {
     async beforeCreate(ctx) {

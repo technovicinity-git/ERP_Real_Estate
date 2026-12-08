@@ -6,11 +6,14 @@
 import { companies, type Database, withTenant } from '@nexus/db';
 import { and, eq, isNull } from 'drizzle-orm';
 
+import type { ExecutionService } from './execution-service.js';
 import { type FundingService, RECONCILE_JOB } from './funding-service.js';
 import { DEFAULTER_JOB, type ReplacementService } from './replacement-service.js';
 
 export interface ReconcileJobDeps {
   funding: FundingService;
+  /** The funding look-ahead (tasks soon due that the joint account can't fund; P5b-13). */
+  execution?: ExecutionService;
   /** The funding feature is on (`modules.hasFeature('group_housing.funding')`). */
   enabled: () => boolean;
 }
@@ -38,16 +41,22 @@ export function reconcileFundingJob(deps: ReconcileJobDeps) {
       const results: Record<string, unknown>[] = [];
       for (const company of list) {
         try {
+          const repo = (tx: Parameters<Parameters<typeof withTenant>[1]>[0]) => ({
+            tx,
+            tenantId: ctx.tenantId,
+            companyId: company.id,
+            companyIds: [company.id],
+            userId: null,
+          });
           const runs = await withTenant({ db: ctx.db, tenantId: ctx.tenantId }, (tx) =>
-            deps.funding.reconcileAll({
-              tx,
-              tenantId: ctx.tenantId,
-              companyId: company.id,
-              companyIds: [company.id],
-              userId: null,
-            }),
+            deps.funding.reconcileAll(repo(tx)),
           );
-          if (runs.length) results.push({ company: company.code, runs });
+          const lookAhead = deps.execution
+            ? await withTenant({ db: ctx.db, tenantId: ctx.tenantId }, (tx) =>
+                deps.execution!.lookAheadAll(repo(tx)),
+              )
+            : [];
+          if (runs.length) results.push({ company: company.code, runs, lookAhead });
         } catch (error) {
           results.push({
             company: company.code,

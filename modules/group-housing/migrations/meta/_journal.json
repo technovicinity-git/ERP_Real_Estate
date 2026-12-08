@@ -29,6 +29,13 @@
       "when": 1797170000000,
       "tag": "0003_group_housing_replacement_allocation",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797260000000,
+      "tag": "0004_group_housing_reports",
+      "breakpoints": true
     }
   ]
 }

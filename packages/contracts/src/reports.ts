@@ -7,6 +7,8 @@ const ColumnFormat = z.enum(['text', 'number', 'money', 'percent', 'date', 'date
 export const ReportSummarySchema = z.object({
   key: z.string(),
   label: I18n,
+  /** What the figures cover (report index). */
+  description: I18n.nullable().default(null),
   category: z.string(),
   params: z.array(
     z.object({

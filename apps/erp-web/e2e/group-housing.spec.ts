@@ -312,6 +312,7 @@ const PLANNING = [
   'gh.deposit.read',
   'gh.deposit.create',
   'gh.deposit.cancel',
+  'print.gh_deposit_receipt',
   'gh.reconcile.run',
   'gh.task.read',
   'gh.task.create',
@@ -396,6 +397,8 @@ test.describe('group housing planning, joint account and task board', () => {
       page.getByRole('dialog', { name: 'Deposit DP-2026-00313 recorded' }),
     ).toBeVisible();
     await expect(page.getByText(/Pays Nov 2026/)).toBeVisible();
+    // The installment money receipt prints from here (P5b-13).
+    await expect(page.getByRole('button', { name: 'Print receipt' })).toBeVisible();
     expect(api.groupHousing.plan.calls.at(-1)).toMatchObject({
       action: 'deposit',
       body: { amount: '35000.00', mode: 'cash' },
@@ -534,5 +537,78 @@ test.describe('group housing lottery in Bangla', () => {
     await expect(page.getByText('সিড প্রতিশ্রুত')).toBeVisible();
     await expectNoA11yViolations(page);
     await screenshot(page, 'lottery-draw-bn');
+  });
+});
+
+const OVERVIEW = [
+  ...ALL_MENU_PERMISSIONS,
+  'menu.gh.overview',
+  'menu.gh.reports',
+  'dashboard.gh.company_home',
+  'gh.report.read',
+];
+
+test.describe('group housing overview and reports (P5b-13)', () => {
+  test.beforeEach(({ api }) => {
+    api.me = meFixture({ permissions: OVERVIEW });
+    api.groupHousing = new MockGroupHousing();
+    api.groupHousing.reports.on = true;
+  });
+
+  test('overview: pipeline, this month’s collection and the needs-attention tiles', async ({
+    page,
+  }) => {
+    await page.goto('/group-housing/overview');
+    await ready(page);
+    await expect(
+      page.getByRole('heading', { name: 'Group housing overview', level: 1 }),
+    ).toBeVisible();
+    const tile = (title: string) => page.locator('[data-widget]').filter({ hasText: title });
+    await expect(tile('Lands selling units')).toContainText('3');
+    await expect(tile('Installments due this month')).toContainText('24,50,000');
+    await expect(tile('Members overdue')).toContainText('3');
+    // A tile opens the screen to act on.
+    await expect(page.getByRole('link', { name: 'Tasks blocked by funds' })).toHaveAttribute(
+      'href',
+      '/group-housing/execution',
+    );
+    await expect(page.getByText('Rahim Uddin')).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'gh-overview');
+  });
+
+  test('report index: every report with what its figures cover', async ({ page }) => {
+    await page.goto('/group-housing/reports');
+    await ready(page);
+    await expect(
+      page.getByRole('heading', { name: 'Group housing reports', level: 1 }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Land sales & earnings (earned on sale)' }),
+    ).toHaveAttribute('href', '/reports/gh.land_sales');
+    await expect(page.getByText('Earnings method: on sale', { exact: false })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Joint account statement' })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'gh-reports');
+  });
+});
+
+test.describe('group housing overview in Bangla', () => {
+  test.use({ locale: 'bn-BD' });
+
+  test('the overview and the report index read in Bangla', async ({ page, api }) => {
+    api.me = meFixture({ permissions: OVERVIEW });
+    api.groupHousing = new MockGroupHousing();
+    api.groupHousing.reports.on = true;
+    await page.goto('/group-housing/overview');
+    await ready(page);
+    await expect(page.getByRole('link', { name: 'বকেয়া সদস্য', exact: true })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'gh-overview-bn');
+    await page.goto('/group-housing/reports');
+    await ready(page);
+    await expect(page.getByText('আয়ের পদ্ধতি: বিক্রয়ে', { exact: false })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'gh-reports-bn');
   });
 });

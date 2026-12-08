@@ -17,11 +17,14 @@ import {
   type OverrunPolicy,
   toBusinessDate,
 } from '@nexus/contracts';
+import { publish } from '@nexus/core-events';
 import { newId, type RepoContext } from '@nexus/db';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
+import { EVENT_AGGREGATE, taskBlocked, taskFunded } from './events.js';
 import { EXPENSE_ENTITY } from './funding-service.js';
 import { D, type FundBook, invalid, m2, type ProjectFunds, rule } from './funds.js';
+import { companyOf, projectManagers } from './notice-service.js';
 import {
   deriveInstallments,
   firstDay,
@@ -63,6 +66,10 @@ export const PROJECT_SUPPORT_MAPPING = 'gh.project_support';
 
 type Task = typeof ghTasks.$inferSelect;
 type Cover = typeof ghOverrunCovers.$inferSelect;
+
+/** A business date plus days (`YYYY-MM-DD`). */
+const addDays = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 const conflict = () =>
   new AppError('VERSION_CONFLICT', 'Someone else changed this task. The board was refreshed.');
@@ -407,7 +414,7 @@ export class ExecutionService {
   /** planned → funded (`gh.task.fund`): the funding check, figures stored, book locked. */
   async fund(repo: RepoContext, id: string, input: { version: number }) {
     const t0 = await this.task(repo, id);
-    const { book } = await this.context(repo, t0.projectId);
+    const { book, project } = await this.context(repo, t0.projectId);
     this.funds.assertOpen(book);
     await this.funds.lock(repo, book);
     const t = await this.task(repo, id, true);
@@ -445,10 +452,108 @@ export class ExecutionService {
       },
       'funded',
     );
+    // Task funded → the project manager is told (§16, default automation).
+    await publish(
+      repo,
+      taskFunded,
+      {
+        taskId: t.id,
+        projectId: t.projectId,
+        projectName: project.name,
+        taskName: t.name,
+        amount: remaining,
+        available: pos.available,
+        notifyUserIds: await projectManagers(repo, t.projectId),
+        companyId: companyOf(repo),
+      },
+      { aggregate: EVENT_AGGREGATE.project, aggregateId: t.projectId },
+    );
     return {
       detail: await this.detail(repo, id),
       check: { remaining, available: pos.available, after: check.after },
     };
+  }
+
+  /**
+   * Funding look-ahead (daily, with the reconciliation job; §16): planned tasks starting within
+   * `days` (or already due) that the joint account can't fund now get a failed check stored and
+   * the project manager is told — once, until the task is funded or a check passes again.
+   */
+  async lookAhead(repo: RepoContext, projectId: string, days = 7) {
+    const { book, project } = await this.context(repo, projectId);
+    if (book.closedAt) return { blocked: 0, told: 0 };
+    const until = addDays(this.today(), days);
+    const tasks = await repo.tx
+      .select()
+      .from(ghTasks)
+      .where(
+        and(
+          eq(ghTasks.projectId, projectId),
+          eq(ghTasks.status, 'planned'),
+          sql`${ghTasks.plannedStart} <= ${until}`,
+          isNull(ghTasks.deletedAt),
+        ),
+      )
+      .orderBy(asc(ghTasks.plannedStart));
+    if (!tasks.length) return { blocked: 0, told: 0 };
+    const pos = await this.funds.position(repo, projectId, book);
+    let blocked = 0;
+    let told = 0;
+    let managers: string[] | null = null;
+    for (const t of tasks) {
+      const remaining = remainingOf(t.plannedCost, t.covered, t.spent);
+      const check = fundingCheck(pos.available, remaining);
+      if (check.ok) continue;
+      blocked++;
+      const [last] = await repo.tx
+        .select({ ok: ghTaskFundingChecks.ok })
+        .from(ghTaskFundingChecks)
+        .where(and(eq(ghTaskFundingChecks.taskId, t.id), isNull(ghTaskFundingChecks.deletedAt)))
+        .orderBy(desc(ghTaskFundingChecks.checkedAt))
+        .limit(1);
+      if (last && !last.ok) continue; // told already
+      await repo.tx.insert(ghTaskFundingChecks).values({
+        id: newId(),
+        ...this.gh.stamp(repo),
+        taskId: t.id,
+        checkedAt: this.now(),
+        remaining,
+        available: pos.available,
+        ok: false,
+      });
+      managers ??= await projectManagers(repo, projectId);
+      await publish(
+        repo,
+        taskBlocked,
+        {
+          taskId: t.id,
+          projectId,
+          projectName: project.name,
+          taskName: t.name,
+          plannedStart: t.plannedStart,
+          amount: remaining,
+          available: pos.available,
+          shortfall: check.short ?? '0.00',
+          notifyUserIds: managers,
+          companyId: companyOf(repo),
+        },
+        { aggregate: EVENT_AGGREGATE.project, aggregateId: projectId },
+      );
+      told++;
+    }
+    return { blocked, told };
+  }
+
+  /** The daily job: the look-ahead on every open group project of the company with a joint account. */
+  async lookAheadAll(repo: RepoContext) {
+    const res = await repo.tx.execute<{ id: string; code: string }>(sql`
+      select p.id, p.code from re_projects p
+      join companies c on c.project_id = p.id and c.kind = 'fund' and c.deleted_at is null
+      where p.company_id = ${repo.companyId} and p.delivery_model = 'group'
+        and p.status <> 'closed' and p.deleted_at is null`);
+    const out = [];
+    for (const p of res.rows) out.push({ project: p.code, ...(await this.lookAhead(repo, p.id)) });
+    return out;
   }
 
   /** funded → in progress (`gh.task.update`); the money was committed at funding. */

@@ -20,6 +20,23 @@ import {
   settlementStatementTemplate,
 } from './metadata-alloc.js';
 import {
+  deposit,
+  depositForm,
+  depositReceiptTemplate,
+  depositTranslations,
+  depositView,
+} from './metadata-deposits.js';
+import {
+  allocationAutomations,
+  executionAutomations,
+  FEATURE_AUTOMATIONS,
+  FEATURE_MESSAGE_TEMPLATES,
+  fundingAutomations,
+  noticeMessageTemplates,
+  noticeSettings,
+  replacementAutomations,
+} from './metadata-notices.js';
+import {
   committeeWorkflow,
   projectEntities,
   projectForms,
@@ -27,7 +44,14 @@ import {
   projectViews,
   unitSaleReceiptTemplate,
 } from './metadata-projects.js';
+import { companyDashboard, FEATURE_REPORTS, ghReports } from './metadata-reports.js';
 import { DEFAULTER_JOB } from './replacement-service.js';
+
+/** Dashboard widgets that read a feature's reports (they go with it). */
+const widgetsOf = (reports: readonly string[]) =>
+  companyDashboard.widgets
+    .filter((w) => reports.includes(w.report))
+    .map((w) => `${companyDashboard.key}.${w.key}`);
 
 const act = (
   action: string,
@@ -129,6 +153,8 @@ export const manifest = defineModule({
         forms: ['gh_unit_sale.default', 'gh_unit_sale_payment.default'],
         views: ['gh_unit_sale.list', 'gh_unit_sale_payment.list'],
         printTemplates: ['gh_unit_sale_receipt'],
+        reports: [...FEATURE_REPORTS.unit_sales],
+        dashboardWidgets: widgetsOf(FEATURE_REPORTS.unit_sales),
         menus: ['gh.unit_sales'],
         routes: ['/group-housing/unit-sales*'],
       },
@@ -177,6 +203,8 @@ export const manifest = defineModule({
       },
       {
         permissions: ['gh.plan.*', 'gh.installment_plan.*', 'menu.gh.planning'],
+        reports: [...FEATURE_REPORTS.planning],
+        dashboardWidgets: widgetsOf(FEATURE_REPORTS.planning),
         menus: ['gh.planning'],
         routes: ['/group-housing/planning*', '/group-housing/plan-versions*'],
       },
@@ -192,6 +220,14 @@ export const manifest = defineModule({
       {
         permissions: ['gh.deposit.*', 'gh.reconcile.*', 'menu.gh.funding'],
         documentTypes: ['gh.deposit'],
+        entities: ['group_housing.deposit'],
+        forms: ['gh_deposit.default'],
+        views: ['gh_deposit.list'],
+        printTemplates: ['gh_deposit_receipt'],
+        reports: [...FEATURE_REPORTS.funding],
+        dashboardWidgets: widgetsOf(FEATURE_REPORTS.funding),
+        automations: FEATURE_AUTOMATIONS.funding,
+        messageTemplates: FEATURE_MESSAGE_TEMPLATES.funding,
         menus: ['gh.funding'],
         jobs: [RECONCILE_JOB],
         routes: ['/group-housing/funding*', '/group-housing/deposits*'],
@@ -207,6 +243,8 @@ export const manifest = defineModule({
       },
       {
         permissions: ['gh.task.*', 'gh.expense.*', 'gh.overrun.*', 'menu.gh.execution'],
+        automations: FEATURE_AUTOMATIONS.execution,
+        messageTemplates: FEATURE_MESSAGE_TEMPLATES.execution,
         menus: ['gh.execution'],
         routes: ['/group-housing/execution*', '/group-housing/tasks*', '/group-housing/overruns*'],
       },
@@ -231,6 +269,10 @@ export const manifest = defineModule({
         forms: ['gh_settlement.default'],
         views: ['gh_settlement.list'],
         printTemplates: ['gh_settlement_statement'],
+        reports: [...FEATURE_REPORTS.replacement],
+        dashboardWidgets: widgetsOf(FEATURE_REPORTS.replacement),
+        automations: FEATURE_AUTOMATIONS.replacement,
+        messageTemplates: FEATURE_MESSAGE_TEMPLATES.replacement,
         menus: ['gh.replacement'],
         jobs: [DEFAULTER_JOB],
         routes: ['/group-housing/replacement*', '/group-housing/replacements*'],
@@ -251,6 +293,10 @@ export const manifest = defineModule({
         forms: ['gh_allocation.default'],
         views: ['gh_allocation.list'],
         printTemplates: ['gh_allotment_letter'],
+        reports: [...FEATURE_REPORTS.allocation],
+        dashboardWidgets: widgetsOf(FEATURE_REPORTS.allocation),
+        automations: FEATURE_AUTOMATIONS.allocation,
+        messageTemplates: FEATURE_MESSAGE_TEMPLATES.allocation,
         menus: ['gh.allocation'],
         routes: [
           '/group-housing/allocation*',
@@ -415,10 +461,14 @@ export const manifest = defineModule({
       { key: 'gh.execution', label: { en: 'Task board', bn: 'কাজের বোর্ড' } },
       { key: 'gh.replacement', label: { en: 'Defaults & replacement', bn: 'খেলাপি ও প্রতিস্থাপন' } },
       { key: 'gh.allocation', label: { en: 'Lottery & allocation', bn: 'লটারি ও বরাদ্দ' } },
+      { key: 'gh.overview', label: { en: 'Group housing overview', bn: 'গ্রুপ হাউজিং সারসংক্ষেপ' } },
+      { key: 'gh.reports', label: { en: 'Group housing reports', bn: 'গ্রুপ হাউজিং রিপোর্ট' } },
     ]),
   ],
   // The portal invitation (P5b-12): SMS / e-mail through the client's providers.
   messageTemplates: [
+    // Default automations' messages (§16, P5b-13).
+    ...noticeMessageTemplates,
     {
       key: 'gh.portal_invitation',
       label: { en: 'Member portal invitation', bn: 'সদস্য পোর্টালের আমন্ত্রণ' },
@@ -650,17 +700,37 @@ export const manifest = defineModule({
     },
   ],
   metadata: {
-    entities: [...entities, ...projectEntities, ...allocEntities],
-    forms: [...forms, ...projectForms, ...allocForms],
-    views: [...views, ...projectViews, ...allocViews],
+    entities: [...entities, ...projectEntities, ...allocEntities, deposit],
+    forms: [...forms, ...projectForms, ...allocForms, depositForm],
+    views: [...views, ...projectViews, ...allocViews, depositView],
     workflows: [decisionWorkflow, committeeWorkflow],
-    printTemplates: [unitSaleReceiptTemplate, settlementStatementTemplate, allotmentLetterTemplate],
-    translations: [...projectTranslations, ...allocTranslations],
+    printTemplates: [
+      unitSaleReceiptTemplate,
+      settlementStatementTemplate,
+      allotmentLetterTemplate,
+      depositReceiptTemplate,
+    ],
+    translations: [...projectTranslations, ...allocTranslations, ...depositTranslations],
+    reports: ghReports,
+    dashboards: [companyDashboard],
+    settings: noticeSettings,
+    automations: [
+      ...fundingAutomations,
+      ...replacementAutomations,
+      ...executionAutomations,
+      ...allocationAutomations,
+    ],
     menus: [
       {
         key: 'gh',
         label: { en: 'Group housing', bn: 'গ্রুপ হাউজিং' },
         items: [
+          {
+            key: 'gh.overview',
+            label: { en: 'Overview', bn: 'সারসংক্ষেপ' },
+            icon: 'dashboard',
+            path: '/group-housing/overview',
+          },
           {
             key: 'gh.lands',
             label: { en: 'Group lands', bn: 'গ্রুপের জমি' },
@@ -744,6 +814,12 @@ export const manifest = defineModule({
             label: { en: 'Lottery & allocation', bn: 'লটারি ও বরাদ্দ' },
             icon: 'key',
             path: '/group-housing/allocation',
+          },
+          {
+            key: 'gh.reports',
+            label: { en: 'Reports', bn: 'রিপোর্ট' },
+            icon: 'report',
+            path: '/group-housing/reports',
           },
         ],
         order: 320,

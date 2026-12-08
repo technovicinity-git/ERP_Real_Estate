@@ -10,6 +10,7 @@
 // over, refunds paid, the joint account at zero and the committee's sign-off — then the project
 // and its fund book are closed.
 import { AppError, Decimal, toBusinessDate } from '@nexus/contracts';
+import { publish } from '@nexus/core-events';
 import { newId, type RepoContext } from '@nexus/db';
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 
@@ -22,7 +23,9 @@ import {
   seedHash,
   seedMatches,
 } from './alloc-rules.js';
+import { EVENT_AGGREGATE, lotteryPublished } from './events.js';
 import { D, type FundBook, invalid, m2, type ProjectFunds, rule } from './funds.js';
+import { companyOf, NoticeService } from './notice-service.js';
 import { firstDay, monthOf } from './plan-rules.js';
 import {
   ghAllocations,
@@ -476,7 +479,56 @@ export class LotteryService {
     const seed = d.seedSecret ?? '';
     const ok = seedMatches(seed, d.seedHash ?? '') && (await this.rerun(repo, d, seed)).matches;
     await this.bump(repo, d, { status: 'revealed', seed, revealedAt: this.now(), verified: ok });
+    await this.announceResult(repo, d);
     return this.detail(repo, id);
+  }
+
+  /**
+   * The result is published (§16): each member hears their apartment (portal + SMS by the default
+   * automation) and those who owe nothing due hear the apartment can be handed over.
+   */
+  private async announceResult(repo: RepoContext, d: Draw) {
+    const rows = await repo.tx
+      .select({
+        id: ghAllocations.id,
+        unitCode: ghAllocations.unitCode,
+        aptType: ghAllocations.aptType,
+        floor: ghAllocations.floor,
+        memberName: parties.name,
+        memberPhone: parties.phone,
+        projectName: sql<string>`(select name from re_projects where id = ${ghAllocations.projectId})`,
+      })
+      .from(ghAllocations)
+      .innerJoin(ghMembers, eq(ghMembers.id, ghAllocations.memberId))
+      .innerJoin(parties, eq(parties.id, ghMembers.partyId))
+      .where(
+        and(
+          eq(ghAllocations.drawId, d.id),
+          eq(ghAllocations.status, 'allotted'),
+          isNull(ghAllocations.deletedAt),
+        ),
+      );
+    for (const a of rows)
+      await publish(
+        repo,
+        lotteryPublished,
+        {
+          allocationId: a.id,
+          drawNo: d.docNo,
+          projectName: a.projectName,
+          memberName: a.memberName,
+          memberPhone: a.memberPhone ?? null,
+          unitCode: a.unitCode,
+          aptType: a.aptType,
+          floor: a.floor ?? null,
+          companyId: companyOf(repo),
+        },
+        { aggregate: EVENT_AGGREGATE.allocation, aggregateId: a.id },
+      );
+    if (rows.length)
+      await new NoticeService(this.now).announceHandoverReady(repo, {
+        allocationIds: rows.map((a) => a.id),
+      });
   }
 
   /** Verification report: the revealed seed (or one given) against the hash and the result. */

@@ -28,7 +28,10 @@ import {
 import { coreAdminPublic } from '@nexus/module-core-admin';
 import { CrmService } from '@nexus/module-crm';
 import {
+  ExecutionService,
   FundingService,
+  GROUP_HOUSING_AUTOMATION_EVENTS,
+  GroupHousingNoticeService,
   GroupHousingService,
   PlanningService,
   ProjectFunds,
@@ -221,8 +224,19 @@ if (collectionsForJobs) {
   for (const [entity, provider] of Object.entries(notices.automationContext()))
     automationContext.register(entity, (repo, id) => provider(repo, id));
 }
+// Group housing reminders (P5b-13): member, project and dues per roster row.
+const groupHousingLoaded = modules.loaded.some((m) => m.key === 'group_housing');
+if (groupHousingLoaded)
+  for (const [entity, provider] of Object.entries(
+    new GroupHousingNoticeService().automationContext(),
+  ))
+    automationContext.register(entity, (repo, id) => provider(repo, id));
 // Events automations can react to: approval requests (any workflow) and the modules' own.
-const automationEvents = [workflowSubmitted, ...(realEstate ? AUTOMATION_EVENTS : [])];
+const automationEvents = [
+  workflowSubmitted,
+  ...(realEstate ? AUTOMATION_EVENTS : []),
+  ...(groupHousingLoaded ? GROUP_HOUSING_AUTOMATION_EVENTS : []),
+];
 
 // Monthly rent invoices of active leases (P5-15), daily; only with the rental feature on.
 const rentInvoices =
@@ -245,6 +259,8 @@ const reconcileFunding =
         const planning = new PlanningService(gh, funds);
         return {
           funding: new FundingService(gh, funds, planning, numbering),
+          // The funding look-ahead runs with it (tasks soon due without funds; P5b-13).
+          execution: new ExecutionService(gh, funds, planning),
           enabled: () => modules.hasFeature('group_housing.funding'),
           replacements: new ReplacementService(gh, funds, planning, numbering),
         };

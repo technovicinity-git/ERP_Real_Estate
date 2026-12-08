@@ -9,10 +9,13 @@
 //   (c) every deposit has its posted voucher and every deposit voucher has its deposit,
 // and stores each run; a difference is a needs-attention item.
 import { AppError, toBusinessDate } from '@nexus/contracts';
+import { publish } from '@nexus/core-events';
 import { newId, type RepoContext } from '@nexus/db';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 
+import { EVENT_AGGREGATE, reconciliationDifference } from './events.js';
 import { D, type FundBook, invalid, m2, type ProjectFunds, rule } from './funds.js';
+import { companyOf, holders, NoticeService } from './notice-service.js';
 import {
   allocateOldestFirst,
   firstDay,
@@ -524,6 +527,9 @@ export class FundingService {
       voucher: posted.docNo,
       allocations: allocations.map((a) => `${monthOf(a.month)}:${a.amount}`),
     });
+    // Paid what was due → an apartment allotted to the member may be handed over (§16).
+    if (allocations.some((a) => monthOf(a.month) <= monthOf(this.today())))
+      await new NoticeService(this.now).announceHandoverReady(repo, { rosterId: member.rosterId });
     return this.depositView(repo, id);
   }
 
@@ -851,6 +857,14 @@ export class FundingService {
       },
     ];
     const id = newId();
+    const [previous] = await repo.tx
+      .select({ status: ghReconciliationRuns.status })
+      .from(ghReconciliationRuns)
+      .where(
+        and(eq(ghReconciliationRuns.projectId, projectId), isNull(ghReconciliationRuns.deletedAt)),
+      )
+      .orderBy(desc(ghReconciliationRuns.runAt))
+      .limit(1);
     const run = {
       id,
       ...this.gh.stamp(repo),
@@ -862,6 +876,27 @@ export class FundingService {
       checks,
     };
     await repo.tx.insert(ghReconciliationRuns).values(run);
+    // A new difference → those who reconcile are told (§16); not again while it stays.
+    if (run.status === 'difference' && previous?.status !== 'difference') {
+      const [p] = await repo.tx
+        .execute<{ name: string }>(sql`select name from re_projects where id = ${projectId}`)
+        .then((r) => r.rows);
+      await publish(
+        repo,
+        reconciliationDifference,
+        {
+          runId: id,
+          projectId,
+          projectName: p?.name ?? '',
+          cashDifference: checks[0]!.difference,
+          depositsDifference: checks[1]!.difference,
+          items: checks.reduce((n, c) => n + c.items.length, 0),
+          notifyUserIds: await holders(repo, 'gh.reconcile.run'),
+          companyId: companyOf(repo),
+        },
+        { aggregate: EVENT_AGGREGATE.project, aggregateId: projectId },
+      );
+    }
     return runView({
       ...run,
       version: 1,

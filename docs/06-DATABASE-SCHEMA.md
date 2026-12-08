@@ -305,6 +305,8 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 - `gh_lottery_draws` (doc no. series `gh.lottery` `LD`, project — one live draw per project, `status prepared | committed | drawn | revealed | superseded`, `algorithm`, `pools` frozen at commit (tickets and apartments per type, drawn flag), `seed_hash` (SHA-256, published), `seed_secret` (never returned before the reveal), `seed` (after the reveal), `witnesses` (committee seats), committed/drawn/revealed at, `verified`, `superseded_reason`).
 - `gh_allocations` (project, draw, roster row, member, real-estate unit — one live allocation per unit, `unit_code`, `floor`, `apt_type`, `size_sft`, `pool`, `ticket`, `status allotted | handed_over | cancelled`, `handed_over_on` (required when handed over), `handover_checklist`, `handover_exception`) and `gh_project_closures` (project — one, sign-off by/on/note, `checks` snapshot, `closed_on`).
 
+`modules/group-housing/migrations/0004_group_housing_reports.sql` (P5b-13): vendor report views (`security_invoker`, SELECT granted to the app role; rows still pass RLS): `rpt_gh_collections`, `rpt_gh_land_sales`, `rpt_gh_budget`, `rpt_gh_progress`, `rpt_gh_fund_statement` (company = the fund book's parent company), `rpt_gh_member_statement`, `rpt_gh_defaulters`, `rpt_gh_reconciliation` (`is_latest`), `rpt_gh_unassigned`, `rpt_gh_allocations`, `rpt_gh_settlements`, `rpt_gh_collection_status`, `rpt_gh_pipeline` and `rpt_gh_attention` (0/1 indicator columns so dashboard KPIs are totals). No tables change.
+
 ### 3.3 CRM (built P5-05)
 `modules/crm/migrations/0000_crm_leads.sql` (standard columns, RLS):
 - `crm_sources` (code unique per company), `crm_lost_reasons`.

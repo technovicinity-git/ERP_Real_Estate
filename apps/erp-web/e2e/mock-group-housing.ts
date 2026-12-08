@@ -29,6 +29,7 @@ import type { Route } from '@playwright/test';
 import { MockGroupAlloc } from './mock-group-alloc';
 import { MockGroupPlan } from './mock-group-plan';
 import { MockGroupPortal } from './mock-group-portal';
+import { MockGroupReports } from './mock-group-reports';
 
 const uuid = (n: number) => `0190f5a2-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const NOW = '2026-12-07T06:00:00.000Z';
@@ -95,6 +96,8 @@ export class MockGroupHousing {
   readonly alloc = new MockGroupAlloc();
   /** The member portal and the office portal-access card (P5b-12). */
   readonly portal = new MockGroupPortal();
+  /** Overview dashboard and report index (P5b-13). */
+  readonly reports = new MockGroupReports();
   private seq = 0x9b00;
   readonly members: MemberSummary[] = [
     this.member('M-0001', 'Nasima Akter', '01811-000222'),
@@ -436,6 +439,7 @@ export class MockGroupHousing {
 
   claims(path: string) {
     return (
+      this.reports.claims(path) ||
       path.startsWith('/group-housing/') ||
       path.startsWith('/e/group_housing.') ||
       /^\/meta\/(entities|forms|views)\/group_housing\./.test(path)
@@ -470,6 +474,7 @@ export class MockGroupHousing {
   }
 
   handle(route: Route, method: string, path: string, body: unknown) {
+    if (this.reports.claims(path)) return this.reports.handle(route, path);
     if (this.portal.claims(path)) {
       const done = this.portal.handle(route, method, path, body);
       if (done) return done;
