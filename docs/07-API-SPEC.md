@@ -631,7 +631,7 @@ Through the report API (`/reports/:key/run`, P2-15) and dashboards (`/dashboards
 
 Leads, activities, site visits, sources, lost reasons and capture keys (read, label/source/active) use the generic entity API under `/e/crm.*`. A lead whose phone is already another lead's → 409 `DUPLICATE` (rule `duplicate_phone`), any spelling of the number; a `lost` lead needs a lost reason. Views: `lead.list`, `lead.pipeline` (kanban on `status`), `lead.follow_up`.
 
-### 4.u3 Purchase (built P6-03)
+### 4.u3 Purchase (built P6-03, P6-04)
 | Route | Key |
 |---|---|
 | `GET /purchase/requisitions/:id/progress` → per line ordered and remaining quantities, quotations, comparison and orders | `pur.requisition.read` |
@@ -641,6 +641,17 @@ Leads, activities, site visits, sources, lost reasons and capture keys (read, la
 | `POST /purchase/comparisons/:id/orders` → 201, one draft PO per chosen supplier (422 `comparison_not_approved`, `orders_exist`) | `pur.order.create` |
 
 Requisitions, quotations, comparisons and orders use the generic entity API under `/e/purchase.*` (draft-only edits: 422 `requisition_not_draft`, `quotation_locked`, `comparison_not_draft`, `order_not_draft`, `duplicate_item`, `duplicate_quotation`, `line_not_in_requisition`, `item_mismatch`). Workflows `pur_requisition` (submit, close, cancel), `pur_comparison` (submit, cancel) and `pur_order` (submit, close = short-close, cancel) go through `/workflow` and the approvals inbox; PO approval checks the requisition remaining quantities under a row lock (422 `over_requisition`). Print `pur_purchase_order` (EN/BN).
+
+P6-04 receiving and billing:
+
+| Route | Key |
+|---|---|
+| `GET /purchase/orders/:id/receiving` → `{order{status, receiptStatus, billStatus, supplier}, lines[{itemCode, stocked, uom, ordered, received, billed, toReceive}], receipts[], bills[], canReceive, canBill}` (quantities in the order line's unit) | `pur.order.read` |
+| `POST /purchase/orders/:id/receipts` → 201 `{id, docNo}` — draft goods receipt of what is still to come (422 `order_not_open`, `nothing_to_receive`) | `pur.grn.create` |
+| `POST /purchase/orders/:id/bills {supplierInvoiceNo, supplierInvoiceDate?, billDate?}` → 201 `{id, docNo}` — draft bill of posted receipt lines not yet billed (3-way) and non-stock / service lines without a receipt (2-way), VDS / TDS suggested by the withholding provider (422 `order_not_billable`, `duplicate_invoice`, `nothing_to_bill`) | `pur.bill.create` |
+| `GET /purchase/bills/:id/match` → per line the receipt or order it matches, billed vs order rate, `variancePct`, `matchStatus`, VAT / VDS / TDS; totals; `journal[{code, name, debit, credit}]` it posts (or posted), `journalProblem` | `pur.bill.read` |
+
+Goods receipts and bills use the generic entity API (`/e/purchase.grn`, `/e/purchase.bill`, child `lines`; lines filled from the order when none are sent; drafts only: 422 `receipt_not_draft`, `bill_not_draft`, `line_not_in_order`, `duplicate_line`, `accepted_over_received`, `rejection_reason_required`, `receipt_required`, `receipt_mismatch`, `vds_over_vat`). Workflow `pur_grn`: `post` (422 `over_receipt` beyond the order plus the receipt tolerance, `billed_without_receipt`) and `cancel` (a reason; 422 `receipt_billed`). Workflow `pur_bill`: `submit` → approval `pur.bill.approve`, then `pur.bill.approve_variance` when `mismatch_count` > 0 → posted (422 `over_billed`, `receipt_required`) and `cancel` (a reason; reverses the voucher). Outbox events `purchase.bill.posted` / `purchase.bill.cancelled` carry taxable, VAT, VDS, TDS and payable for BD compliance (P8-03).
 
 ### 4.u2 Inventory (built P6-01, P6-02)
 | Route | Key |

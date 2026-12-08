@@ -2,8 +2,15 @@
 // `pur.ComparativeStatement` and `pur.RequisitionOrdering` cards) and views come from the REAL
 // @nexus/module-purchase manifest merged with its dependencies. A sample requisition for the
 // Banani site (cement and rod), two suppliers' quotations, a draft statement and an approved one.
+// P6-04: an approved order (cement, a soil test) with one posted goods receipt, and a draft
+// supplier bill with one line priced above the order — its match card and journal.
 // erp-api's test/api/purchase.test.ts covers the server (approvals, quantities, refusals).
-import type { ComparisonStatement, RequisitionProgress } from '@nexus/contracts';
+import type {
+  BillMatch,
+  ComparisonStatement,
+  OrderReceiving,
+  RequisitionProgress,
+} from '@nexus/contracts';
 import { type EntityDefinition, mergeMetadata, resolveModules } from '@nexus/core-metadata';
 import { manifest as accounting } from '@nexus/module-accounting';
 import { manifest as coreAdmin } from '@nexus/module-core-admin';
@@ -37,6 +44,12 @@ const QL = {
   bRod: '0190f5a2-0000-7000-8000-00000000f604',
 };
 const PO_IDS = ['0190f5a2-0000-7000-8000-00000000f701', '0190f5a2-0000-7000-8000-00000000f702'];
+export const ORDER_ID = PO_IDS[0]!;
+export const BILL_ID = '0190f5a2-0000-7000-8000-00000000f801';
+const GRN_ID = '0190f5a2-0000-7000-8000-00000000f901';
+const NEW_GRN_ID = '0190f5a2-0000-7000-8000-00000000f902';
+const OL_CEM = '0190f5a2-0000-7000-8000-00000000fa01';
+const OL_SOIL = '0190f5a2-0000-7000-8000-00000000fa02';
 const NOW = '2026-12-08T04:00:00.000Z';
 const TODAY = '2026-12-08';
 
@@ -176,6 +189,9 @@ export class MockPurchase {
   private draftPicks: Record<string, { quotationLineId: string; reason: string | null }> = {};
   private approvedOrders: Order[] = [];
   private directOrders: Order[] = [];
+  /** Bodies of "make draft bill" requests. */
+  bills: unknown[] = [];
+  private newReceipt = false;
 
   claims(path: string) {
     return (
@@ -203,6 +219,90 @@ export class MockPurchase {
           line_count: 2,
           estimated_total: '1244000.00',
           approved_on: TODAY,
+          lines: [],
+          ...base,
+        },
+      ],
+      'purchase.order': [
+        {
+          id: ORDER_ID,
+          version: 5,
+          doc_no: 'PO-00001',
+          order_date: TODAY,
+          supplier_id: SUP_A,
+          warehouse_id: SITE,
+          expected_date: '2026-12-11',
+          comparison_id: APPROVED_CS_ID,
+          supplier_ref: null,
+          payment_terms: '30 days after delivery',
+          terms: null,
+          note: null,
+          status: 'approved',
+          receipt_status: 'partial',
+          bill_status: 'none',
+          line_count: 2,
+          subtotal: '58000.00',
+          discount_total: '2400.00',
+          vat_total: '4920.00',
+          total: '60520.00',
+          approved_on: TODAY,
+          lines: [],
+          ...base,
+        },
+      ],
+      'purchase.grn': [
+        {
+          id: GRN_ID,
+          version: 3,
+          doc_no: 'GRN-00001',
+          grn_date: TODAY,
+          order_id: ORDER_ID,
+          supplier_id: SUP_A,
+          warehouse_id: SITE,
+          challan_no: 'CH-7781',
+          status: 'posted',
+          line_count: 1,
+          total_value: '26448.00',
+          lines: [],
+          ...base,
+        },
+        {
+          id: NEW_GRN_ID,
+          version: 1,
+          doc_no: 'GRN-00002',
+          grn_date: TODAY,
+          order_id: ORDER_ID,
+          supplier_id: SUP_A,
+          warehouse_id: SITE,
+          challan_no: null,
+          status: 'draft',
+          line_count: 2,
+          total_value: '19152.00',
+          lines: [],
+          ...base,
+        },
+      ],
+      'purchase.bill': [
+        {
+          id: BILL_ID,
+          version: 4,
+          doc_no: 'PB-00001',
+          bill_date: TODAY,
+          order_id: ORDER_ID,
+          supplier_id: SUP_A,
+          supplier_invoice_no: 'AK-1001',
+          supplier_invoice_date: TODAY,
+          due_date: null,
+          note: null,
+          status: 'draft',
+          line_count: 2,
+          mismatch_count: 1,
+          taxable_total: '46188.00',
+          vat_total: '3464.10',
+          vds_total: '1500.00',
+          tds_total: '1987.00',
+          total: '49652.10',
+          payable: '46165.10',
           lines: [],
           ...base,
         },
@@ -285,7 +385,212 @@ export class MockPurchase {
     };
   }
 
+  private receiving(): OrderReceiving {
+    return {
+      order: {
+        id: ORDER_ID,
+        docNo: 'PO-00001',
+        status: 'approved',
+        receiptStatus: 'partial',
+        billStatus: 'none',
+        supplier: 'Akij Cement',
+      },
+      lines: [
+        {
+          id: OL_CEM,
+          itemCode: 'CEM-OPC',
+          itemName: 'Cement (OPC)',
+          stocked: true,
+          uom: 'bag',
+          ordered: '100.0000',
+          received: '58.0000',
+          billed: '0.0000',
+          toReceive: '42.0000',
+        },
+        {
+          id: OL_SOIL,
+          itemCode: 'SRV-SOIL',
+          itemName: 'Soil test',
+          stocked: false,
+          uom: 'job',
+          ordered: '1.0000',
+          received: '0.0000',
+          billed: '0.0000',
+          toReceive: '1.0000',
+        },
+      ],
+      receipts: [
+        {
+          id: GRN_ID,
+          docNo: 'GRN-00001',
+          date: TODAY,
+          challanNo: 'CH-7781',
+          status: 'posted',
+          value: '26448.00',
+        },
+        ...(this.newReceipt
+          ? [
+              {
+                id: NEW_GRN_ID,
+                docNo: 'GRN-00002',
+                date: TODAY,
+                challanNo: null,
+                status: 'draft' as const,
+                value: '19152.00',
+              },
+            ]
+          : []),
+      ],
+      bills: [],
+      canReceive: true,
+      canBill: true,
+    };
+  }
+
+  private match(): BillMatch {
+    return {
+      bill: {
+        id: BILL_ID,
+        docNo: 'PB-00001',
+        status: 'draft',
+        supplier: 'Akij Cement',
+        supplierInvoiceNo: 'AK-1001',
+        orderId: ORDER_ID,
+        orderNo: 'PO-00001',
+        tolerancePct: '0.00',
+        mismatchCount: 1,
+      },
+      lines: [
+        {
+          id: '0190f5a2-0000-7000-8000-00000000fb01',
+          itemCode: 'CEM-OPC',
+          itemName: 'Cement (OPC)',
+          uom: 'bag',
+          way: 'three_way',
+          ordered: '100.0000',
+          receipt: { id: GRN_ID, docNo: 'GRN-00001', accepted: '58.0000' },
+          billedOnOrder: '0.0000',
+          qty: '58.0000',
+          rate: '470.0000',
+          poRate: '456.0000',
+          variancePct: '3.07',
+          matchStatus: 'mismatch',
+          taxable: '27260.00',
+          vatPct: '7.50',
+          vat: '2044.50',
+          vdsPct: '0.00',
+          vds: '0.00',
+          tdsPct: '5.00',
+          tds: '1363.00',
+        },
+        {
+          id: '0190f5a2-0000-7000-8000-00000000fb02',
+          itemCode: 'SRV-SOIL',
+          itemName: 'Soil test',
+          uom: 'job',
+          way: 'two_way',
+          ordered: '1.0000',
+          receipt: null,
+          billedOnOrder: '0.0000',
+          qty: '1.0000',
+          rate: '10000.0000',
+          poRate: '10000.0000',
+          variancePct: '0.00',
+          matchStatus: 'matched',
+          taxable: '10000.00',
+          vatPct: '15.00',
+          vat: '1500.00',
+          vdsPct: '15.00',
+          vds: '1500.00',
+          tdsPct: '10.00',
+          tds: '1000.00',
+        },
+      ],
+      totals: {
+        taxable: '37260.00',
+        vat: '3544.50',
+        vds: '1500.00',
+        tds: '2363.00',
+        total: '40804.50',
+        payable: '36941.50',
+      },
+      journal: [
+        {
+          code: '2108',
+          name: 'Goods received not billed (GRN clearing)',
+          nameBn: 'গৃহীত পণ্য, বিল হয়নি (জিআরএন ক্লিয়ারিং)',
+          debit: '26448.00',
+          credit: '0.00',
+        },
+        {
+          code: '5107',
+          name: 'Purchase price difference',
+          nameBn: 'ক্রয়মূল্যের পার্থক্য',
+          debit: '812.00',
+          credit: '0.00',
+        },
+        {
+          code: '5103',
+          name: 'Construction materials consumed',
+          nameBn: 'ব্যবহৃত নির্মাণ সামগ্রী',
+          debit: '10000.00',
+          credit: '0.00',
+        },
+        {
+          code: '1137',
+          name: 'VAT current account',
+          nameBn: 'ভ্যাট চলতি হিসাব',
+          debit: '3544.50',
+          credit: '0.00',
+        },
+        {
+          code: '2123',
+          name: 'VAT deducted at source (VDS) payable',
+          nameBn: 'উৎসে কর্তিত ভ্যাট প্রদেয়',
+          debit: '0.00',
+          credit: '1500.00',
+        },
+        {
+          code: '2122',
+          name: 'Tax deducted at source (TDS) payable',
+          nameBn: 'উৎসে কর্তিত কর প্রদেয়',
+          debit: '0.00',
+          credit: '2363.00',
+        },
+        {
+          code: '2101',
+          name: 'Supplier payables',
+          nameBn: 'সরবরাহকারীর পাওনা',
+          debit: '0.00',
+          credit: '36941.50',
+        },
+      ],
+      journalProblem: null,
+    };
+  }
+
   handle(route: Route, method: string, path: string, body: unknown) {
+    if (path === `/purchase/orders/${ORDER_ID}/receiving`)
+      return json(route, 200, this.receiving());
+    if (path === `/purchase/orders/${ORDER_ID}/receipts` && method === 'POST') {
+      this.newReceipt = true;
+      return json(route, 201, { id: NEW_GRN_ID, docNo: 'GRN-00002' });
+    }
+    if (path === `/purchase/orders/${ORDER_ID}/bills` && method === 'POST') {
+      this.bills.push(body);
+      const no = (body as { supplierInvoiceNo?: string }).supplierInvoiceNo ?? '';
+      if (no.toLowerCase() === 'ak-1001')
+        return error(
+          route,
+          422,
+          'BUSINESS_RULE',
+          'This supplier invoice is already entered on PB-00001',
+          { rule: 'duplicate_invoice' },
+        );
+      return json(route, 201, { id: BILL_ID, docNo: 'PB-00001' });
+    }
+    if (path === `/purchase/bills/${BILL_ID}/match`) return json(route, 200, this.match());
+
     if (path === '/e/core_admin.party/lookup')
       return json(route, 200, {
         data: [
@@ -449,6 +754,9 @@ export class MockPurchase {
   private titles() {
     return {
       warehouse_id: { [SITE]: 'Banani site' },
+      supplier_id: { [SUP_A]: 'Akij Cement' },
+      order_id: { [ORDER_ID]: 'PO-00001' },
+      comparison_id: { [APPROVED_CS_ID]: 'CS-00002' },
       requisition_id: { [REQUISITION_ID]: 'PR-00001' },
     };
   }

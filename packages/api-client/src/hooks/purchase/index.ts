@@ -1,11 +1,17 @@
 // Purchase (P6-03): the requisition's ordering card, the comparative statement (matrix and
-// selection) and making purchase orders. Requisitions, quotations, statements and orders use the
+// selection) and making purchase orders. P6-04: the order's receiving card, a goods receipt or
+// supplier bill made from an order, and a bill's match with the journal it posts. Requisitions, quotations, statements and orders use the
 // generic entity hooks; approvals go through the workflow hooks.
 import {
+  type BillFromOrderInput,
+  BillFromOrderInputSchema,
+  BillMatchSchema,
   type ComparisonSelectionInput,
   ComparisonSelectionInputSchema,
   ComparisonStatementSchema,
+  CreatedDocumentSchema,
   CreatedOrdersResponseSchema,
+  OrderReceivingSchema,
   RequisitionProgressSchema,
 } from '@nexus/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +27,10 @@ export const purchaseKeys = {
   all: ['purchase'] as const,
   progress: (requisitionId: string) => ['purchase', 'progress', requisitionId] as const,
   statement: (comparisonId: string) => ['purchase', 'statement', comparisonId] as const,
+  /** The record's version is part of the key: a saved or moved document refetches its card. */
+  receiving: (orderId: string, version: number) =>
+    ['purchase', 'receiving', orderId, version] as const,
+  match: (billId: string, version: number) => ['purchase', 'match', billId, version] as const,
 };
 
 /** A requisition's lines ordered so far, its quotations, statement and orders. */
@@ -107,6 +117,66 @@ export function useOrderFromRequisition(requisitionId: string) {
       http.post(`/purchase/requisitions/${requisitionId}/orders`, {
         body: { supplierId },
         schema: CreatedOrdersResponseSchema,
+      }),
+    onSuccess: done,
+  });
+}
+
+/** An order's lines received and billed, its goods receipts and supplier bills. */
+export function useOrderReceiving(orderId: string | null, version = 0) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: purchaseKeys.receiving(orderId ?? '', version),
+    queryFn: ({ signal }) =>
+      http.get(`/purchase/orders/${orderId}/receiving`, { schema: OrderReceivingSchema, signal }),
+    enabled: Boolean(orderId),
+  });
+}
+
+/** A supplier bill matched to its order and receipts, and the journal it posts. */
+export function useBillMatch(billId: string | null, version = 0) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: purchaseKeys.match(billId ?? '', version),
+    queryFn: ({ signal }) =>
+      http.get(`/purchase/bills/${billId}/match`, { schema: BillMatchSchema, signal }),
+    enabled: Boolean(billId),
+  });
+}
+
+function useReceivingChanged(entity: 'purchase.grn' | 'purchase.bill') {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: purchaseKeys.all });
+    void qc.invalidateQueries({ queryKey: entityKeys.lists(entity) });
+  };
+}
+
+/** A draft goods receipt of what is still to come on an approved order. */
+export function useReceiveOrder(orderId: string) {
+  const http = useHttp();
+  const done = useReceivingChanged('purchase.grn');
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: () =>
+      http.post(`/purchase/orders/${orderId}/receipts`, {
+        body: {},
+        schema: CreatedDocumentSchema,
+      }),
+    onSuccess: done,
+  });
+}
+
+/** A draft supplier bill of everything billable on the order (a supplier invoice once). */
+export function useBillOrder(orderId: string) {
+  const http = useHttp();
+  const done = useReceivingChanged('purchase.bill');
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: (body: BillFromOrderInput) =>
+      http.post(`/purchase/orders/${orderId}/bills`, {
+        body: BillFromOrderInputSchema.parse(body),
+        schema: CreatedDocumentSchema,
       }),
     onSuccess: done,
   });

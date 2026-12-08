@@ -7,7 +7,9 @@ import { GroupBuilder } from '../group-housing/GroupBuilder';
 import { LandUnits } from '../group-housing/LandUnits';
 import { PortalAccessCard } from '../group-housing/Portal';
 import { ItemStock } from '../inventory/ItemStock';
+import { BillMatch } from '../purchase/BillMatch';
 import { ComparativeStatement } from '../purchase/ComparativeStatement';
+import { OrderReceiving } from '../purchase/OrderReceiving';
 import { RequisitionOrdering } from '../purchase/RequisitionOrdering';
 
 export const COMPONENTS: ComponentRegistry = {
@@ -16,6 +18,8 @@ export const COMPONENTS: ComponentRegistry = {
   'gh.GroupBuilder': GroupBuilder,
   'gh.PortalAccess': PortalAccessCard,
   'inv.ItemStock': ItemStock,
+  'pur.BillMatch': BillMatch,
   'pur.ComparativeStatement': ComparativeStatement,
+  'pur.OrderReceiving': OrderReceiving,
   'pur.RequisitionOrdering': RequisitionOrdering,
 };

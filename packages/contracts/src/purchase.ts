@@ -5,6 +5,8 @@
 // and workflow APIs.
 import { z } from 'zod';
 
+import { BusinessDate } from './dates.js';
+
 /** Decimal as text (quantities 4 dp, rates 4 dp, money 2 dp, percentages 2 dp). */
 const Dec = z.string();
 
@@ -141,3 +143,136 @@ export type RequisitionOrderInput = z.infer<typeof RequisitionOrderInputSchema>;
 
 export const CreatedOrdersResponseSchema = z.object({ orders: z.array(OrderRef) });
 export type CreatedOrdersResponse = z.infer<typeof CreatedOrdersResponseSchema>;
+
+// ------------------------------------------------------------------ receiving and bills (P6-04)
+
+export const RECEIPT_STATUSES = ['draft', 'posted', 'cancelled'] as const;
+export const BILL_STATUSES = ['draft', 'pending_approval', 'posted', 'cancelled'] as const;
+export const RECEIVING_STATUSES = ['none', 'partial', 'received'] as const;
+export const BILLING_STATUSES = ['none', 'partial', 'billed'] as const;
+export const MATCH_STATUSES = ['matched', 'within_tolerance', 'mismatch'] as const;
+
+/** A purchase order's receiving card: per line ordered, received, billed; receipts and bills. */
+export const OrderReceivingSchema = z.object({
+  order: z.object({
+    id: z.uuid(),
+    docNo: z.string().nullable(),
+    status: z.enum(ORDER_STATUSES),
+    receiptStatus: z.enum(RECEIVING_STATUSES),
+    billStatus: z.enum(BILLING_STATUSES),
+    supplier: z.string(),
+  }),
+  lines: z.array(
+    z.object({
+      id: z.uuid(),
+      itemCode: z.string(),
+      itemName: z.string(),
+      /** Kept in stock: billed only against goods receipts (3-way). */
+      stocked: z.boolean(),
+      /** The order line's unit: every quantity here is in it. */
+      uom: z.string(),
+      ordered: Dec,
+      received: Dec,
+      billed: Dec,
+      toReceive: Dec,
+    }),
+  ),
+  receipts: z.array(
+    z.object({
+      id: z.uuid(),
+      docNo: z.string().nullable(),
+      date: z.string(),
+      challanNo: z.string().nullable(),
+      status: z.enum(RECEIPT_STATUSES),
+      value: Dec,
+    }),
+  ),
+  bills: z.array(
+    z.object({
+      id: z.uuid(),
+      docNo: z.string().nullable(),
+      supplierInvoiceNo: z.string(),
+      date: z.string(),
+      status: z.enum(BILL_STATUSES),
+      payable: Dec,
+    }),
+  ),
+  /** Approved, with something still to come. */
+  canReceive: z.boolean(),
+  /** Received and unbilled, or non-stock / service lines still to bill. */
+  canBill: z.boolean(),
+});
+export type OrderReceiving = z.infer<typeof OrderReceivingSchema>;
+
+export const BillFromOrderInputSchema = z.object({
+  supplierInvoiceNo: z.string().trim().min(1).max(80),
+  supplierInvoiceDate: BusinessDate.nullable().optional(),
+  /** The posting date; default today. */
+  billDate: BusinessDate.nullable().optional(),
+});
+export type BillFromOrderInput = z.infer<typeof BillFromOrderInputSchema>;
+
+export const CreatedDocumentSchema = z.object({ id: z.uuid(), docNo: z.string() });
+export type CreatedDocument = z.infer<typeof CreatedDocumentSchema>;
+
+/** A supplier bill matched to its order and receipts, with the journal it posts (or posted). */
+export const BillMatchSchema = z.object({
+  bill: z.object({
+    id: z.uuid(),
+    docNo: z.string().nullable(),
+    status: z.enum(BILL_STATUSES),
+    supplier: z.string(),
+    supplierInvoiceNo: z.string(),
+    orderId: z.uuid(),
+    orderNo: z.string().nullable(),
+    /** Price above the order allowed without the variance approval (%). */
+    tolerancePct: Dec,
+    mismatchCount: z.number().int(),
+  }),
+  lines: z.array(
+    z.object({
+      id: z.uuid(),
+      itemCode: z.string(),
+      itemName: z.string(),
+      uom: z.string(),
+      /** three_way = against a goods receipt; two_way = against the order only. */
+      way: z.enum(['three_way', 'two_way']),
+      ordered: Dec,
+      receipt: z.object({ id: z.uuid(), docNo: z.string().nullable(), accepted: Dec }).nullable(),
+      /** Billed on the order line by posted bills so far. */
+      billedOnOrder: Dec,
+      qty: Dec,
+      rate: Dec,
+      poRate: Dec,
+      variancePct: Dec.nullable(),
+      matchStatus: z.enum(MATCH_STATUSES),
+      taxable: Dec,
+      vatPct: Dec,
+      vat: Dec,
+      vdsPct: Dec,
+      vds: Dec,
+      tdsPct: Dec,
+      tds: Dec,
+    }),
+  ),
+  totals: z.object({
+    taxable: Dec,
+    vat: Dec,
+    vds: Dec,
+    tds: Dec,
+    total: Dec,
+    payable: Dec,
+  }),
+  journal: z.array(
+    z.object({
+      code: z.string(),
+      name: z.string(),
+      nameBn: z.string().nullable(),
+      debit: Dec,
+      credit: Dec,
+    }),
+  ),
+  /** Why the journal can't be shown (e.g. a posting account is not mapped). */
+  journalProblem: z.string().nullable(),
+});
+export type BillMatch = z.infer<typeof BillMatchSchema>;

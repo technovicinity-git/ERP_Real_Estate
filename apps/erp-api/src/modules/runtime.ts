@@ -48,10 +48,12 @@ import {
   StockService,
 } from '@nexus/module-inventory';
 import {
+  BillService,
   ORDER_PRINT,
   purchaseHooks,
   purchaseRoutes,
   PurchaseService,
+  ReceiptService,
 } from '@nexus/module-purchase';
 import {
   AfterSaleService,
@@ -344,14 +346,29 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
 
   if (loaded.has('purchase') && stock) {
     // Requisitions → quotations → comparative statements → purchase orders, each approved
-    // through its workflow (P6-03); items, units and warehouses come from inventory.
+    // through its workflow (P6-03); items, units and warehouses come from inventory. Goods
+    // receipts and supplier bills post to stock and the books (P6-04; purchase depends on
+    // accounting).
     const p = new PurchaseService({
       inventory: stock,
       parties: coreAdminPublic,
       numbering: deps.numbering,
     });
     purchase = p;
-    const hooks = purchaseHooks(p);
+    const receivingDeps = accounting
+      ? {
+          inventory: stock,
+          stock,
+          accounting,
+          parties: coreAdminPublic,
+          numbering: deps.numbering,
+          ...(deps.settings ? { settings: deps.settings } : {}),
+        }
+      : null;
+    const receiving = receivingDeps
+      ? { receipts: new ReceiptService(receivingDeps), bills: new BillService(receivingDeps) }
+      : undefined;
+    const hooks = purchaseHooks(p, receiving);
     for (const [key, hook] of Object.entries(hooks.entityHooks))
       deps.entityHooks.register(key, hook);
     for (const [key, hook] of Object.entries(hooks.workflowHooks))
@@ -359,7 +376,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     deps.printData?.register(ORDER_PRINT, (req, input) =>
       inTransaction(req, deps.db, {}, (repo) => p.orderPrintData(repo, input.id)),
     );
-    router.use(purchaseRoutes(p, routeKit(deps.db)));
+    router.use(purchaseRoutes(p, routeKit(deps.db), receiving));
   }
 
   if (loaded.has('group_housing')) {

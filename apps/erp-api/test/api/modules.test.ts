@@ -62,7 +62,8 @@ describe('deselected HRM', () => {
     });
     expect(applied).not.toContain('hr_payroll');
     expect(await tableExists(pg.ownerUrl, 'hr_employees')).toBe(false);
-  });
+    // Runs every selected module's migrations in the test body: give it the migration (hook) budget.
+  }, 180_000);
 
   it('answers 402 MODULE_NOT_LICENSED on its routes', async () => {
     const app = appFor(WITHOUT_HR);

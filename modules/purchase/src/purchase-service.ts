@@ -30,6 +30,8 @@ export const ENTITIES = {
   quotation: 'purchase.quotation',
   comparison: 'purchase.comparison',
   order: 'purchase.order',
+  receipt: 'purchase.grn',
+  bill: 'purchase.bill',
 } as const;
 
 export const DOC_TYPES = {
@@ -37,6 +39,8 @@ export const DOC_TYPES = {
   quotation: 'pur.quotation',
   comparison: 'pur.comparison',
   order: 'pur.order',
+  receipt: 'pur.grn',
+  bill: 'pur.bill',
 } as const;
 
 /** Party types that may quote and receive orders. */
@@ -51,7 +55,15 @@ export interface InventoryPort {
     repo: RepoContext,
     itemId: string,
     options?: { active?: boolean },
-  ): Promise<{ id: string; code: string; name: string; baseUomId: string; active: boolean }>;
+  ): Promise<{
+    id: string;
+    code: string;
+    name: string;
+    baseUomId: string;
+    active: boolean;
+    /** stock · non_stock · service */
+    itemType: string;
+  }>;
   quantity(
     repo: RepoContext,
     item: { id: string; code: string; baseUomId: string },
@@ -68,7 +80,14 @@ export interface InventoryPort {
     repo: RepoContext,
     id: string,
     options?: { active?: boolean },
-  ): Promise<{ id: string; code: string; name: string; address: string | null; active: boolean }>;
+  ): Promise<{
+    id: string;
+    code: string;
+    name: string;
+    address: string | null;
+    active: boolean;
+    costCenterId: string;
+  }>;
 }
 
 /** core_admin's public party lookup (structural). */
@@ -113,7 +132,7 @@ export const rule = (code: string, message: string, path?: string) =>
     rule: code,
     ...(path ? { details: [{ path, code, message }] } : {}),
   });
-const notFound = (what: string) => new AppError('NOT_FOUND', `${what} not found`);
+export const notFound = (what: string) => new AppError('NOT_FOUND', `${what} not found`);
 
 export function companyOf(repo: RepoContext): string {
   if (!repo.companyId) throw new AppError('BAD_REQUEST', 'Choose a company (X-Company-Id)');
@@ -143,13 +162,13 @@ export async function audit(
   });
 }
 
-const stamp = (repo: RepoContext) => ({
+export const stamp = (repo: RepoContext) => ({
   tenantId: repo.tenantId,
   companyId: companyOf(repo),
   createdBy: repo.userId,
   updatedBy: repo.userId,
 });
-const touched = (repo: RepoContext) => ({ updatedAt: new Date(), updatedBy: repo.userId });
+export const touched = (repo: RepoContext) => ({ updatedAt: new Date(), updatedBy: repo.userId });
 
 const addDays = (date: string, days: number) => {
   const d = new Date(`${date}T00:00:00Z`);

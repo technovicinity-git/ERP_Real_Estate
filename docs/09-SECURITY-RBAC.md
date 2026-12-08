@@ -175,6 +175,7 @@ Fund books are companies of kind `fund`: staff see one only when granted access 
 
 ### 4.9 Purchase (P6-03)
 Keys: `pur.requisition.*` (+ `approve`), `pur.quotation.*`, `pur.comparison.*` (+ `approve`), `pur.order.*` (+ `approve`, `approve_high` — risk high); workflow transitions `wf.pur_requisition.submit|close|cancel`, `wf.pur_comparison.submit|cancel`, `wf.pur_order.submit|close|cancel`; menus `menu.pur.requisitions|quotations|comparisons|orders`. Approval steps reference only these keys (amount thresholds are settings); the requester never approves their own document.
+P6-04: `pur.grn.*` (goods receipts), `pur.bill.*` (+ `approve`, `approve_variance` — risk high: bills priced above the order); transitions `wf.pur_grn.post|cancel`, `wf.pur_bill.submit|cancel`; menus `menu.pur.receipts`, `menu.pur.bills`. The order's receiving card needs `pur.order.read`; making a receipt `pur.grn.create`, a bill `pur.bill.create`; the bill's match `pur.bill.read`. The variance step applies only when a line is priced above the tolerance (a setting) — no role names.
 
 ## 5. Application security checklist
 - Zod validation on all inputs; output serialization through schemas.

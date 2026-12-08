@@ -2,7 +2,7 @@
   "name": "@nexus/module-purchase",
   "version": "0.0.0",
   "private": true,
-  "description": "Module: Purchase (purchase) — requisitions, quotations, comparative statements and purchase orders with approvals (docs/08-MODULES/purchase-inventory.md)",
+  "description": "Module: Purchase (purchase) — requisitions, quotations, comparative statements, purchase orders with approvals, goods receipts and supplier bills (docs/08-MODULES/purchase-inventory.md)",
   "type": "module",
   "exports": {
     ".": {
@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@nexus/contracts": "workspace:*",
+    "@nexus/core-events": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
     "@nexus/db": "workspace:*",
     "@nexus/module-core-admin": "workspace:*",

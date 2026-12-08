@@ -16,26 +16,26 @@ import type {
 import { WORKFLOW_HOOKS } from './hooks.js';
 import { DOC_TYPES, ENTITIES, SUPPLIER_TYPES } from './purchase-service.js';
 
-const t = (en: string, bn: string) => ({ en, bn });
+export const t = (en: string, bn: string) => ({ en, bn });
 type Extra = Partial<Omit<FieldDefinitionInput, 'key' | 'type' | 'label'>>;
-const f = (
+export const f = (
   key: string,
   type: FieldDefinitionInput['type'],
   label: { en: string; bn: string },
   extra: Extra = {},
 ): FieldDefinitionInput => ({ key, type, label, storage: 'column', system: true, ...extra });
-const ro = (
+export const ro = (
   key: string,
   type: FieldDefinitionInput['type'],
   label: { en: string; bn: string },
   extra: Extra = {},
 ) => f(key, type, label, { readOnly: true, ...extra });
-const lookup = (entity: string) => ({ lookup: { entity } });
-const qty = (key: string, label: { en: string; bn: string }, extra: Extra = {}) =>
+export const lookup = (entity: string) => ({ lookup: { entity } });
+export const qty = (key: string, label: { en: string; bn: string }, extra: Extra = {}) =>
   f(key, 'decimal', label, { precision: 4, ...extra });
-const rate = (key: string, label: { en: string; bn: string }, extra: Extra = {}) =>
+export const rate = (key: string, label: { en: string; bn: string }, extra: Extra = {}) =>
   f(key, 'decimal', label, { precision: 4, validation: { min: 0 }, ...extra });
-const pct = (key: string, label: { en: string; bn: string }) =>
+export const pct = (key: string, label: { en: string; bn: string }) =>
   f(key, 'percent', label, { precision: 2, default: '0', validation: { min: 0, max: 100 } });
 
 /** Settings keys (order approval amounts). */
@@ -44,7 +44,7 @@ export const SETTINGS = {
   orderHighValue: 'purchase.order_high_value_limit',
 } as const;
 
-const supplierLookup = {
+export const supplierLookup = {
   lookup: {
     entity: 'core_admin.party',
     filter: { field: 'party_type', op: 'in' as const, value: [...SUPPLIER_TYPES] },
@@ -62,26 +62,31 @@ const warehouseLookup = (label: { en: string; bn: string }, help?: { en: string;
     ...lookup('inventory.warehouse'),
     ...(help ? { help } : {}),
   });
-const unitField = f('uom_id', 'lookup', t('Unit', 'একক'), {
+export const unitField = f('uom_id', 'lookup', t('Unit', 'একক'), {
   ...lookup('inventory.uom'),
   help: t('Empty = the item’s base unit.', 'খালি = পণ্যের মূল একক।'),
 });
 
-const state = (
+export const state = (
   key: string,
   en: string,
   bn: string,
   color: 'neutral' | 'info' | 'warning' | 'success' | 'danger',
 ) => ({ value: key, label: t(en, bn), color });
-const DRAFT = state('draft', 'Draft', 'খসড়া', 'neutral');
-const PENDING = state('pending_approval', 'Waiting for approval', 'অনুমোদনের অপেক্ষায়', 'warning');
+export const DRAFT = state('draft', 'Draft', 'খসড়া', 'neutral');
+export const PENDING = state(
+  'pending_approval',
+  'Waiting for approval',
+  'অনুমোদনের অপেক্ষায়',
+  'warning',
+);
 const APPROVED = state('approved', 'Approved', 'অনুমোদিত', 'info');
 const CLOSED = state('closed', 'Closed', 'বন্ধ', 'neutral');
-const CANCELLED = state('cancelled', 'Cancelled', 'বাতিল', 'danger');
+export const CANCELLED = state('cancelled', 'Cancelled', 'বাতিল', 'danger');
 
-const doc = (help: { en: string; bn: string }) =>
+export const doc = (help: { en: string; bn: string }) =>
   ro('doc_no', 'text', t('Number', 'নম্বর'), { help });
-const GIVEN_ON_SAVE = t('Given when saved.', 'সংরক্ষণের সময় দেওয়া হয়।');
+export const GIVEN_ON_SAVE = t('Given when saved.', 'সংরক্ষণের সময় দেওয়া হয়।');
 
 // ------------------------------------------------------------------ requisitions
 
@@ -315,6 +320,8 @@ export const orderLine = {
     }),
     qty('base_qty', t('In base unit', 'মূল এককে'), { readOnly: true }),
     qty('received_qty', t('Received (base unit)', 'গৃহীত (মূল একক)'), { readOnly: true }),
+    ro('received_value', 'money', t('Received value', 'গৃহীত মূল্য')),
+    qty('billed_qty', t('Billed (base unit)', 'বিল হয়েছে (মূল একক)'), { readOnly: true }),
   ],
 } satisfies EntityDefinitionInput;
 
@@ -358,15 +365,7 @@ export const order = {
     }),
     ro('status', 'select', t('Status', 'অবস্থা'), {
       default: 'draft',
-      options: [
-        DRAFT,
-        PENDING,
-        APPROVED,
-        state('partially_received', 'Partly received', 'আংশিক গৃহীত', 'warning'),
-        state('received', 'Received', 'গৃহীত', 'success'),
-        CLOSED,
-        CANCELLED,
-      ],
+      options: [DRAFT, PENDING, APPROVED, CLOSED, CANCELLED],
     }),
     ro('line_count', 'int', t('Lines', 'লাইন')),
     ro('subtotal', 'money', t('Subtotal', 'উপমোট')),
@@ -374,6 +373,22 @@ export const order = {
     ro('vat_total', 'money', t('VAT', 'ভ্যাট')),
     ro('total', 'money', t('Total', 'মোট')),
     ro('approved_on', 'date', t('Approved on', 'অনুমোদনের তারিখ')),
+    ro('receipt_status', 'select', t('Receiving', 'গ্রহণ'), {
+      default: 'none',
+      options: [
+        state('none', 'Nothing received', 'কিছু আসেনি', 'neutral'),
+        state('partial', 'Partly received', 'আংশিক গৃহীত', 'warning'),
+        state('received', 'All received', 'সব গৃহীত', 'success'),
+      ],
+    }),
+    ro('bill_status', 'select', t('Billing', 'বিল'), {
+      default: 'none',
+      options: [
+        state('none', 'Not billed', 'বিল হয়নি', 'neutral'),
+        state('partial', 'Partly billed', 'আংশিক বিল', 'warning'),
+        state('billed', 'Fully billed', 'সম্পূর্ণ বিল', 'success'),
+      ],
+    }),
     f('lines', 'table', t('Items', 'পণ্য'), {
       table: { entity: 'purchase.order_line', parentField: 'order_id' },
     }),
@@ -565,7 +580,7 @@ export const settings: SettingDefinition[] = [
 
 // ------------------------------------------------------------------ forms and views
 
-const section = (
+export const section = (
   key: string,
   items: (string | { component: string; colSpan: 1 })[],
   columns: 1 | 2 = 2,
@@ -576,7 +591,7 @@ const section = (
   ...(label ? { label } : {}),
   items: items.map((i) => (typeof i === 'string' ? { field: i } : i)),
 });
-const form = (
+export const form = (
   key: string,
   entity: string,
   label: { en: string; bn: string },
@@ -677,7 +692,13 @@ export const forms: FormDefinitionInput[] = [
         ]),
         section('lines', ['lines'], 1),
         section('totals', ['subtotal', 'discount_total', 'vat_total', 'total']),
+        section('progress', ['receipt_status', 'bill_status']),
       ],
+    },
+    {
+      key: 'receiving',
+      label: t('Receipts and bills', 'গ্রহণ ও বিল'),
+      sections: [section('receiving', [{ component: 'pur.OrderReceiving', colSpan: 1 }], 1)],
     },
     {
       key: 'terms',
@@ -750,8 +771,10 @@ export const views: ViewDefinitionInput[] = [
       { field: 'expected_date' },
       { field: 'total' },
       { field: 'status' },
+      { field: 'receipt_status' },
+      { field: 'bill_status' },
     ],
-    quickFilters: ['status', 'supplier_id', 'warehouse_id'],
+    quickFilters: ['status', 'receipt_status', 'bill_status', 'supplier_id', 'warehouse_id'],
     sort: [{ field: 'created_at', dir: 'desc' }],
   },
 ];

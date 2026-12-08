@@ -1,10 +1,13 @@
 // Purchase (P6-03): the comparative statement shows the suppliers' offers side by side with the
 // lowest marked; picking another offer needs a reason before the choice is saved; an approved
 // statement makes one draft order per chosen supplier; the requisition's "Quotations and orders"
-// tab shows what is ordered and left and makes a draft order without quotations. EN + BN. The API
-// is mocked with the module's real metadata (e2e/mock-purchase.ts).
+// tab shows what is ordered and left and makes a draft order without quotations. P6-04: the
+// order's "Receipts and bills" tab receives goods and makes a draft bill for a supplier invoice
+// (entered once); the bill's "Match and posting" tab shows 3-way and 2-way lines, a price above
+// the order and the journal it posts. EN + BN. The API is mocked with the module's real metadata
+// (e2e/mock-purchase.ts).
 import { ALL_MENU_PERMISSIONS, meFixture } from '../test/fixtures/me';
-import { APPROVED_CS_ID, DRAFT_CS_ID, REQUISITION_ID } from './mock-purchase';
+import { APPROVED_CS_ID, BILL_ID, DRAFT_CS_ID, ORDER_ID, REQUISITION_ID } from './mock-purchase';
 import {
   allowConsoleError,
   expect,
@@ -26,6 +29,12 @@ const PERMISSIONS = [
   'pur.comparison.update',
   'pur.order.read',
   'pur.order.create',
+  'menu.pur.receipts',
+  'menu.pur.bills',
+  'pur.grn.read',
+  'pur.grn.create',
+  'pur.bill.read',
+  'pur.bill.create',
 ];
 
 test.describe('purchase', () => {
@@ -112,6 +121,65 @@ test.describe('purchase', () => {
     await expectNoA11yViolations(page);
     await screenshot(page, 'pur-requisition-ordering');
   });
+
+  test('the order’s receipts and bills: a bill needs the supplier’s invoice number, once', async ({
+    page,
+    api,
+  }) => {
+    // The repeated invoice number is refused on purpose.
+    allowConsoleError(page, /422/);
+    await page.goto(`/e/purchase/order/${ORDER_ID}`);
+    await ready(page);
+    await page.getByRole('tab', { name: 'Receipts and bills' }).click();
+    const lines = page.getByRole('region', { name: 'Ordered, received and billed per item' });
+    await expect(lines.getByRole('row', { name: /CEM-OPC/ })).toContainText('42 bag');
+    await expect(lines.getByRole('row', { name: /SRV-SOIL/ })).toContainText('Not kept in stock');
+    await expect(page.getByRole('link', { name: 'GRN-00001 · CH-7781' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Make draft bill' }).click();
+    await expect(page.getByText('Enter the supplier’s invoice number.')).toBeVisible();
+    const invoice = page.getByRole('textbox', { name: 'Supplier’s invoice no.' });
+    await invoice.fill('AK-1001');
+    await page.getByRole('button', { name: 'Make draft bill' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'already entered' })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'pur-order-receiving');
+
+    await invoice.fill('AK-1002');
+    await page.getByRole('button', { name: 'Make draft bill' }).click();
+    await expect(page).toHaveURL(new RegExp(`/e/purchase/bill/${BILL_ID}`));
+    expect(api.purchase.bills.at(-1)).toMatchObject({ supplierInvoiceNo: 'AK-1002' });
+  });
+
+  test('receiving goods opens a draft goods receipt', async ({ page }) => {
+    await page.goto(`/e/purchase/order/${ORDER_ID}`);
+    await ready(page);
+    await page.getByRole('tab', { name: 'Receipts and bills' }).click();
+    await page.getByRole('button', { name: 'Receive goods' }).click();
+    await expect(page).toHaveURL(/\/e\/purchase\/grn\/[0-9a-f-]{36}/);
+    await expect(page.getByText('GRN-00002').first()).toBeVisible();
+  });
+
+  test('the bill’s match: 3-way and 2-way lines, a price above the order, the journal', async ({
+    page,
+  }) => {
+    await page.goto(`/e/purchase/bill/${BILL_ID}`);
+    await ready(page);
+    await page.getByRole('tab', { name: 'Match and posting' }).click();
+    await expect(page.getByText('priced more than 0% above the order')).toBeVisible();
+    const lines = page.getByRole('region', { name: 'Bill lines against the order and receipts' });
+    const cement = lines.getByRole('row', { name: /CEM-OPC/ });
+    await expect(cement).toContainText('Above the order');
+    await expect(cement).toContainText('3.07% difference');
+    await expect(cement).toContainText('3-way');
+    await expect(lines.getByRole('row', { name: /SRV-SOIL/ })).toContainText('2-way');
+    await expect(page.getByRole('heading', { name: 'Journal it will post' })).toBeVisible();
+    const journal = page.getByRole('region', { name: 'Journal lines of the bill' });
+    await expect(journal.getByRole('row', { name: /2108/ })).toContainText('26,448.00');
+    await expect(journal.getByRole('row', { name: /Total/ })).toContainText('40,804.50');
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'pur-bill-match');
+  });
 });
 
 test.describe('purchase in Bangla', () => {
@@ -132,5 +200,26 @@ test.describe('purchase in Bangla', () => {
     await expect(page.getByRole('heading', { name: 'দরপত্র ছাড়া অর্ডার' })).toBeVisible();
     await expectNoA11yViolations(page);
     await screenshot(page, 'pur-requisition-ordering-bn');
+  });
+
+  test('receipts, bills and the bill’s match read in Bangla', async ({ page, api }) => {
+    api.me = meFixture({ permissions: PERMISSIONS });
+    await page.goto(`/e/purchase/order/${ORDER_ID}`);
+    await ready(page);
+    await page.getByRole('tab', { name: 'গ্রহণ ও বিল' }).click();
+    await expect(page.getByRole('button', { name: 'পণ্য গ্রহণ করুন' })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'pur-order-receiving-bn');
+    await page.goto(`/e/purchase/bill/${BILL_ID}`);
+    await ready(page);
+    await page.getByRole('tab', { name: 'মিলানো ও পোস্টিং' }).click();
+    await expect(page.getByRole('heading', { name: 'অর্ডার ও গ্রহণের সাথে মিল' })).toBeVisible();
+    await expect(
+      page
+        .getByRole('region', { name: 'অর্ডার ও গ্রহণের সাথে বিলের লাইন' })
+        .getByText('অর্ডারের চেয়ে বেশি'),
+    ).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'pur-bill-match-bn');
   });
 });
