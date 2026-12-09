@@ -40,6 +40,7 @@ import {
   migrationsFolder as realEstateMigrations,
 } from '@nexus/module-real-estate';
 import { manifest as reports } from '@nexus/module-reports';
+import { manifest as sales, migrationsFolder as salesMigrations } from '@nexus/module-sales';
 
 export interface ShippedModule {
   manifest: ModuleManifest;
@@ -57,6 +58,7 @@ export const SHIPPED_MODULES: readonly ShippedModule[] = [
   { manifest: inventory, migrationsFolder: inventoryMigrations },
   { manifest: purchase, migrationsFolder: purchaseMigrations },
   { manifest: hrPayroll, migrationsFolder: hrPayrollMigrations },
+  { manifest: sales, migrationsFolder: salesMigrations },
 ];
 
 export const MODULE_MANIFESTS: readonly ModuleManifest[] = SHIPPED_MODULES.map((m) => m.manifest);

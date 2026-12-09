@@ -19,6 +19,8 @@ import { OrderReceiving } from '../purchase/OrderReceiving';
 import { RequisitionOrdering } from '../purchase/RequisitionOrdering';
 import { RunningBillMeasure } from '../purchase/RunningBillMeasure';
 import { WorkOrderProgress } from '../purchase/WorkOrderProgress';
+import { InvoiceSettlement } from '../sales/InvoiceSettlement';
+import { CreditAllocation, ReceiptAllocation } from '../sales/SalesAllocation';
 
 export const COMPONENTS: ComponentRegistry = {
   'acc.VoucherLines': VoucherLines,
@@ -38,4 +40,7 @@ export const COMPONENTS: ComponentRegistry = {
   'pur.RequisitionOrdering': RequisitionOrdering,
   'pur.RunningBillMeasure': RunningBillMeasure,
   'pur.WorkOrderProgress': WorkOrderProgress,
+  'sal.CreditAllocation': CreditAllocation,
+  'sal.InvoiceSettlement': InvoiceSettlement,
+  'sal.ReceiptAllocation': ReceiptAllocation,
 };

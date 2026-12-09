@@ -21,7 +21,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | Idempotency | `Idempotency-Key` header on POST actions that post money (collections, payments) |
 | Rate limit | 300 req/min/user default; login 10/min/IP |
 | Request id | Every response has `X-Request-Id` (`req_<32 hex>`), also the `requestId` in error bodies and logs. A safe incoming `X-Request-Id` (`^[A-Za-z0-9_-]{8,64}$`, e.g. from the proxy) is reused. The web client shows it as the error reference for unexpected errors (14 §6); for a non-JSON error (e.g. a proxy 502 page) it takes the header value |
-| Request body | JSON, max 1 MB. Malformed JSON → 400 `BAD_REQUEST` "Malformed JSON body"; too large → 400 `BAD_REQUEST` "Request body too large". Validation paths: body fields plain (`lines[1].amount`), others prefixed (`query.pageSize`, `params.id`) |
+| Request body | JSON, max 1 MB (control-api `POST /releases`, which carries every module manifest: 8 MB). Malformed JSON → 400 `BAD_REQUEST` "Malformed JSON body"; too large → 400 `BAD_REQUEST` "Request body too large". Validation paths: body fields plain (`lines[1].amount`), others prefixed (`query.pageSize`, `params.id`) |
 
 ## 2. Error format
 ```json
@@ -700,6 +700,18 @@ Departments, designations, grades, shifts, employees, lifecycle events, holidays
 | `POST /hr/payroll/tax-slabs/standard {incomeYear}` → `{incomeYear, added}` — the standard slabs per category when missing | `hr.tax_slab.create` |
 
 P7-05: runs move through the workflow API (`POST /e/hr_payroll.payroll_run/:id/transition`): `submit` (only when computed, nothing changed since, no error or negative-net payslip, at least one employee — else 409 `INVALID_STATE`) → approval `hr.payroll_run.approve`, a second step `hr.payroll_run.approve_high` when the net is above `hr_payroll.payroll.approval_limit`; `reopen` (approved → draft, comment), `post` (approved → posted: one journal voucher), `pay` (posted → paid: the payment voucher, payslips e-mailed when asked), `cancel` (draft, comment). Loans and advances (`/e/hr_payroll.loan`, series `LN`) are paid out on approval (`wf.hr_loan.submit`, approval `hr.loan.approve`) and recovered by installments in salary runs; tax slabs and investment declarations use the entity API (`/e/hr_payroll.tax_slab`, `tax_declaration`). Payslips print through the print API (template `hr_payslip`, entity `hr_payroll.payslip`). Reports (category `hr`): `hr.salary_sheet`, `hr.pf_ledger` (feature `hr_payroll.payroll.pf`), `hr.tax_deductions`, `hr.payroll_cost`.
+
+### 4.u5 Sales — general (built P7-06)
+Price lists, quotations, invoices, credit notes and receipts use the generic entity API (`/e/sales.price_list`, `quotation`, `invoice`, `credit_note`, `receipt`) and the workflow API: quotation `send | accept | reject | invoice | cancel` (`invoice` makes a draft invoice), invoice `post | cancel` (post issues stocked lines at the warehouse's average cost and writes the voucher; cancel needs a reason and nothing received or credited — 422 `invoice_settled` / `invoice_has_credit_notes`), credit note `submit` (202, approval `sal.credit_note.approve`, posted when approved) and `cancel`, receipt `post | cancel` (a receipt posted without allocations settles the earliest due invoices first).
+
+| Route | Key |
+|---|---|
+| `GET /sales/invoices/:id/settlement` → `{invoice{id, docNo, status, customerId, customer, invoiceDate, dueDate, daysOverdue, taxable, vat, total, received, credited, outstanding, paymentStatus, cost, margin}, receipts[{id, docNo, date, method, amount, status}], creditNotes[{id, docNo, date, reason, total, applied, status}], journal[], journalProblem}` | `sal.invoice.read` |
+| `GET /sales/receipts/:id/allocations`, `GET /sales/credit-notes/:id/allocations` → `{document{kind, id, docNo, status, posted, customerId, customer, date, amount, allocated, unallocated}, allocations[{invoiceId, docNo, invoiceDate, dueDate, total, outstanding, amount, allocatedOn}], openInvoices[], journal[], journalProblem}` | `sal.receipt.read` / `sal.credit_note.read` |
+| `POST /sales/receipts/:id/allocate`, `POST /sales/credit-notes/:id/allocate {allocations?[{invoiceId, amount}]}` → the card — none = earliest due first; posted documents only (422 `not_posted`, `nothing_left`, `no_open_invoices`, `over_allocated`, `over_outstanding`) | `sal.receipt.allocate` / `sal.credit_note.allocate` |
+| `GET /sales/customers/:id/statement?from&to` → `{customer{id, code, name, nameBn, address, phone}, from, to, opening, rows[{date, kind invoice\|receipt\|credit_note, id, docNo, reference, debit, credit, balance}], closing, onAccount, aging{current, d1_30, d31_60, d61_90, over_90, total}, openInvoices[]}` — 400 when `to` is before `from` | `sal.statement.read` |
+
+Prints `sal_invoice` (A4, VAT per line) and `sal_receipt` (A5 landscape) via `/print`; reports `sal.register`, `sal.receivables_aging`, `sal.vat_output`.
 
 ### 4.u2 Inventory (built P6-01, P6-02, P6-05)
 | Route | Key |

@@ -136,6 +136,7 @@ describe('catalog and subscriptions', () => {
       'inventory',
       'purchase',
       'hr_payroll',
+      'sales',
     ]);
     const hr = body.tree.find((n) => n.key === 'hr_payroll')!;
     expect(

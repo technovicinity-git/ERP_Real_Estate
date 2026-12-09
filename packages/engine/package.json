@@ -42,6 +42,7 @@
     "@nexus/module-purchase": "workspace:*",
     "@nexus/module-real-estate": "workspace:*",
     "@nexus/module-reports": "workspace:*",
+    "@nexus/module-sales": "workspace:*",
     "drizzle-orm": "0.45.4",
     "exceljs": "4.4.0",
     "ioredis": "6.0.0",

@@ -84,7 +84,10 @@ export function LookupInput({
             aria-invalid={invalid || undefined}
             aria-describedby={describedBy}
             disabled={disabled}
-            className={cn('w-full justify-between font-normal', !value && 'text-muted-foreground')}
+            className={cn(
+              'w-full min-w-0 flex-1 justify-between font-normal',
+              !value && 'text-muted-foreground',
+            )}
           >
             <span className="truncate">{value ? (chosen ?? value) : labels.selectPlaceholder}</span>
             <SearchIcon size={16} className="shrink-0 opacity-60" />
@@ -127,6 +130,7 @@ export function LookupInput({
           type="button"
           variant="ghost"
           size="icon"
+          className="shrink-0"
           aria-label={labels.clear}
           onClick={() => onChange(null, null)}
         >

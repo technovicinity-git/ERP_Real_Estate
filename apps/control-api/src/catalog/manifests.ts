@@ -10,6 +10,7 @@ import { manifest as inventory } from '@nexus/module-inventory';
 import { manifest as purchase } from '@nexus/module-purchase';
 import { manifest as realEstate } from '@nexus/module-real-estate';
 import { manifest as reports } from '@nexus/module-reports';
+import { manifest as sales } from '@nexus/module-sales';
 
 export const CATALOG_MANIFESTS: readonly ModuleManifest[] = [
   coreAdmin,
@@ -21,6 +22,7 @@ export const CATALOG_MANIFESTS: readonly ModuleManifest[] = [
   inventory,
   purchase,
   hrPayroll,
+  sales,
 ];
 
 /** The runtime version these manifests ship with (packages require `>=` it). Matches @nexus/engine RUNTIME_VERSION of the same release. */

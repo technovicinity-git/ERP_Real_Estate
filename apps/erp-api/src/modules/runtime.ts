@@ -88,6 +88,14 @@ import {
   SaleService,
   salesPrintTemplates,
 } from '@nexus/module-real-estate';
+import {
+  INVOICE_PRINT,
+  RECEIPT_PRINT,
+  salesHooks,
+  salesRoutes,
+  SalesService,
+  SettlementService,
+} from '@nexus/module-sales';
 import { eq } from 'drizzle-orm';
 import { type RequestHandler, Router } from 'express';
 
@@ -144,6 +152,8 @@ export interface ModuleRuntimes {
   crm: CrmService | null;
   stock: StockService | null;
   purchase: PurchaseService | null;
+  /** Sales — general (P7-06): invoices, credit notes and customer receipts. */
+  invoicing: SalesService | null;
 }
 
 /** Receipts' cheques go through accounting's cheque register (P5-10). */
@@ -213,6 +223,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let groupHousing: GroupHousingService | null = null;
   let stock: StockService | null = null;
   let purchase: PurchaseService | null = null;
+  let invoicing: SalesService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -452,6 +463,35 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     router.use(purchaseRoutes(p, routeKit(deps.db), receiving, work));
   }
 
+  if (loaded.has('sales') && stock && accounting) {
+    // Sales — general (P7-06): price lists, quotations, invoices issuing stock at the average
+    // cost, credit notes and customer receipts allocated to invoices; posted through accounting
+    // (sales depends on it and on inventory).
+    const salesDeps = {
+      inventory: stock,
+      stock,
+      accounting,
+      parties: coreAdminPublic,
+      numbering: deps.numbering,
+      ...(deps.settings ? { settings: deps.settings } : {}),
+    };
+    const s = new SalesService(salesDeps);
+    const settlement = new SettlementService(s, salesDeps);
+    invoicing = s;
+    const hooks = salesHooks(s, settlement);
+    for (const [key, hook] of Object.entries(hooks.entityHooks))
+      deps.entityHooks.register(key, hook);
+    for (const [key, hook] of Object.entries(hooks.workflowHooks))
+      deps.workflowHooks.register(key, hook);
+    deps.printData?.register(INVOICE_PRINT, (req, input) =>
+      inTransaction(req, deps.db, {}, (repo) => settlement.invoicePrintData(repo, input.id)),
+    );
+    deps.printData?.register(RECEIPT_PRINT, (req, input) =>
+      inTransaction(req, deps.db, {}, (repo) => settlement.receiptPrintData(repo, input.id)),
+    );
+    router.use(salesRoutes(settlement, routeKit(deps.db)));
+  }
+
   if (loaded.has('group_housing')) {
     groupHousing = new GroupHousingService({ parties: coreAdminPublic, numbering: deps.numbering });
     const hooks = groupHousingHooks(groupHousing);
@@ -529,5 +569,6 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     crm,
     stock,
     purchase,
+    invoicing,
   };
 }

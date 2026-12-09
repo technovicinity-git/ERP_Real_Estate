@@ -18,6 +18,7 @@ import { MockMeta } from './mock-meta';
 import { MockNumbering } from './mock-numbering';
 import { MockPurchase } from './mock-purchase';
 import { MockRealEstate } from './mock-real-estate';
+import { MockSalesGeneral } from './mock-sales-general';
 
 export const E2E_PASSWORD = 'Right-password-1';
 export const E2E_TEMP_PASSWORD = 'Temp-password-1';
@@ -59,6 +60,8 @@ export class MockApi {
   readonly inventory = new MockInventory();
   readonly hr = new MockHr();
   readonly purchase = new MockPurchase();
+  /** General sales: the customer statement and sales reports (P7-06). */
+  readonly salesGeneral = new MockSalesGeneral();
   /** Group housing lands, members and Groups (P5b-02/03). */
   groupHousing = new MockGroupHousing();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
@@ -341,6 +344,8 @@ export class MockApi {
             request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
           );
         }
+        if (this.salesGeneral.claims(path))
+          return this.salesGeneral.handle(route, request.method(), path, url.searchParams);
         if (this.purchase.claims(path)) {
           return this.purchase.handle(
             route,
