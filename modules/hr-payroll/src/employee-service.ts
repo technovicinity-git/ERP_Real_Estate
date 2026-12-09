@@ -41,6 +41,7 @@ export const HR_DOC_TYPES = {
   leave: 'hr.leave',
   attendanceAdjustment: 'hr.attendance_adjustment',
   salary: 'hr.salary',
+  loan: 'hr.loan',
 } as const;
 export const EVENT_TYPES = [
   'confirmation',

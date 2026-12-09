@@ -348,3 +348,304 @@ export const EmployeeSalaryResponseSchema = z.object({
   ),
 });
 export type EmployeeSalaryResponse = z.infer<typeof EmployeeSalaryResponseSchema>;
+
+// ---------------------------------------------------------------- payroll runs (P7-05)
+
+export const PAYROLL_RUN_TYPES = ['salary', 'bonus'] as const;
+export const PAYROLL_RUN_STATUSES = [
+  'draft',
+  'pending_approval',
+  'approved',
+  'posted',
+  'paid',
+  'cancelled',
+] as const;
+export const PAYROLL_COMPUTE_STATUSES = [
+  'not_started',
+  'queued',
+  'running',
+  'done',
+  'failed',
+] as const;
+export const PAYSLIP_ATTENTION = ['negative_net', 'no_bank', 'prorated', 'not_eligible'] as const;
+const PositiveAmount = z
+  .string()
+  .trim()
+  .regex(/^\d{1,16}(\.\d{1,2})?$/, 'A positive amount')
+  .refine((v) => Number(v) > 0, 'A positive amount');
+const RunType = z.enum(PAYROLL_RUN_TYPES);
+
+export const PayrollPrepareQuerySchema = z.object({
+  period: Month,
+  runType: RunType.default('salary'),
+});
+export const PayrollPrepareResponseSchema = z.object({
+  period: Month,
+  runType: RunType,
+  activeEmployees: z.number().int(),
+  withoutSalary: z.array(z.object({ id: z.uuid(), code: z.string(), name: z.string() })),
+  attendanceEmployees: z.number().int(),
+  attendanceFeature: z.boolean(),
+  existingRunId: z.uuid().nullable(),
+  recurringAdjustments: z.number().int(),
+  postingDate: IsoDate,
+  incomeYear: z.string(),
+  taxSlabsMissing: z.boolean(),
+});
+export type PayrollPrepareResponse = z.infer<typeof PayrollPrepareResponseSchema>;
+
+export const CreatePayrollRunRequestSchema = z.object({
+  period: Month,
+  runType: RunType.default('salary'),
+  bonusName: z.string().trim().min(1).max(120).optional(),
+  postingDate: IsoDate.optional(),
+  /** Null/absent: every active employee. */
+  employeeIds: z.array(z.uuid()).min(1).max(5000).nullable().optional(),
+  note: z.string().trim().max(500).optional(),
+});
+export type CreatePayrollRunRequest = z.input<typeof CreatePayrollRunRequestSchema>;
+
+const RunTotals = z.object({
+  employees: z.number().int(),
+  gross: Money,
+  earnings: Money,
+  deductions: Money,
+  tax: Money,
+  pfEmployee: Money,
+  pfEmployer: Money,
+  net: Money,
+  employerCost: Money,
+  cash: Money,
+  cashCount: z.number().int(),
+});
+
+export const PayrollRunSummarySchema = z.object({
+  id: z.uuid(),
+  period: Month,
+  runType: RunType,
+  bonusName: z.string().nullable(),
+  status: z.enum(PAYROLL_RUN_STATUSES),
+  computeStatus: z.enum(PAYROLL_COMPUTE_STATUSES),
+  needsRecompute: z.boolean(),
+  employeeCount: z.number().int(),
+  totalNet: Money,
+  createdAt: z.string(),
+});
+export type PayrollRunSummary = z.infer<typeof PayrollRunSummarySchema>;
+export const PayrollRunsResponseSchema = z.object({ runs: z.array(PayrollRunSummarySchema) });
+export type PayrollRunsResponse = z.infer<typeof PayrollRunsResponseSchema>;
+
+export const PayslipRowSchema = z.object({
+  employeeId: z.uuid(),
+  code: z.string(),
+  name: z.string(),
+  department: z.string().nullable(),
+  designation: z.string().nullable(),
+  status: z.enum(['ok', 'error']),
+  error: z.string().nullable(),
+  payMethod: z.enum(['bank', 'cash']),
+  gross: Money,
+  earnings: Money,
+  deductions: Money,
+  tax: Money,
+  net: Money,
+  previousNet: Money.nullable(),
+  attention: z.array(z.enum(PAYSLIP_ATTENTION)),
+  adjustments: z.number().int(),
+});
+export type PayslipRow = z.infer<typeof PayslipRowSchema>;
+
+export const PayrollRunResponseSchema = z.object({
+  run: PayrollRunSummarySchema.extend({
+    version: z.number().int(),
+    postingDate: IsoDate.nullable(),
+    computeProgress: z.number().int(),
+    computedAt: z.string().nullable(),
+    computeError: z.string().nullable(),
+    errorCount: z.number().int(),
+    blockedCount: z.number().int(),
+    attentionCount: z.number().int(),
+    approvedOn: IsoDate.nullable(),
+    postedOn: IsoDate.nullable(),
+    voucher: z.object({ id: z.uuid(), docNo: z.string().nullable() }).nullable(),
+    payDate: IsoDate.nullable(),
+    payBankAccountId: z.uuid().nullable(),
+    payCashAccountId: z.uuid().nullable(),
+    emailPayslips: z.boolean(),
+    paymentVoucher: z.object({ id: z.uuid(), docNo: z.string().nullable() }).nullable(),
+    paidOn: IsoDate.nullable(),
+    excluded: z.array(z.object({ id: z.uuid(), code: z.string(), name: z.string() })),
+    note: z.string().nullable(),
+  }),
+  totals: RunTotals,
+  previousTotals: RunTotals.nullable(),
+  payslips: z.array(PayslipRowSchema),
+});
+export type PayrollRunResponse = z.infer<typeof PayrollRunResponseSchema>;
+
+const PayslipLineSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+  nameBn: z.string().nullable(),
+  kind: z.enum(['earning', 'deduction']),
+  role: z.string(),
+  calc: z.string(),
+  value: z.string().nullable(),
+  source: z.enum(['structure', 'adjustment', 'loan', 'tax', 'bonus']),
+  amount: Money,
+  prorated: z.boolean(),
+});
+const AnnualTaxSchema = z.object({
+  income: Money,
+  exempt: Money,
+  taxable: Money,
+  grossTax: Money,
+  investment: Money,
+  rebate: Money,
+  minimumApplied: z.boolean(),
+  tax: Money,
+});
+export const PayAdjustmentSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(['earning', 'deduction']),
+  name: z.string(),
+  amount: Money,
+  reason: z.string(),
+  taxable: z.boolean(),
+  recurring: z.boolean(),
+  copied: z.boolean(),
+});
+export type PayAdjustment = z.infer<typeof PayAdjustmentSchema>;
+
+export const PayslipDetailResponseSchema = z.object({
+  payslip: z
+    .object({
+      id: z.uuid(),
+      status: z.enum(['ok', 'error']),
+      error: z.string().nullable(),
+      payMethod: z.enum(['bank', 'cash']),
+      bankName: z.string().nullable(),
+      daysInMonth: z.number().int(),
+      employedDays: z.number().int(),
+      absentDays: Decimal1,
+      payableDays: Decimal1,
+      otHours: z.string(),
+      gross: Money,
+      earnings: Money,
+      deductions: Money,
+      net: Money,
+      taxable: Money,
+      tax: Money,
+      pfEmployee: Money,
+      pfEmployer: Money,
+      previousNet: Money.nullable(),
+      attention: z.array(z.enum(PAYSLIP_ATTENTION)),
+      lines: z.array(PayslipLineSchema),
+      projection: z
+        .object({
+          incomeYear: z.string(),
+          ytdTaxable: Money,
+          ytdTax: Money,
+          monthsLeft: z.number().int(),
+          projectedIncome: Money,
+          annual: AnnualTaxSchema,
+          tax: Money,
+        })
+        .nullable(),
+    })
+    .nullable(),
+  employee: z.object({ id: z.uuid(), code: z.string(), name: z.string() }),
+  previousLines: z.array(z.object({ code: z.string(), name: z.string(), amount: Money })),
+  adjustments: z.array(PayAdjustmentSchema),
+  stale: z.boolean(),
+});
+export type PayslipDetailResponse = z.infer<typeof PayslipDetailResponseSchema>;
+
+export const PayAdjustmentRequestSchema = z.object({
+  employeeId: z.uuid(),
+  kind: z.enum(['earning', 'deduction']),
+  name: z.string().trim().min(1).max(120),
+  amount: PositiveAmount,
+  reason: z.string().trim().min(3).max(500),
+  taxable: z.boolean().default(true),
+  recurring: z.boolean().default(false),
+});
+export type PayAdjustmentRequest = z.input<typeof PayAdjustmentRequestSchema>;
+
+export const PayrollExcludeRequestSchema = z.object({
+  employeeId: z.uuid(),
+  excluded: z.boolean(),
+});
+export type PayrollExcludeRequest = z.input<typeof PayrollExcludeRequestSchema>;
+
+export const PayrollPaymentRequestSchema = z.object({
+  payDate: IsoDate,
+  bankAccountId: z.uuid().nullable(),
+  cashAccountId: z.uuid().nullable(),
+  emailPayslips: z.boolean().default(true),
+  version: z.number().int(),
+});
+export type PayrollPaymentRequest = z.input<typeof PayrollPaymentRequestSchema>;
+
+export const PayrollPostingPreviewResponseSchema = z.object({
+  postingDate: IsoDate,
+  lines: z.array(
+    z.object({
+      account: z.object({
+        id: z.uuid(),
+        code: z.string(),
+        name: z.string(),
+        nameBn: z.string().nullable(),
+      }),
+      costCenter: z.string().nullable(),
+      party: z.string().nullable(),
+      debit: Money.nullable(),
+      credit: Money.nullable(),
+    }),
+  ),
+  debit: Money,
+  credit: Money,
+  balanced: z.boolean(),
+});
+export type PayrollPostingPreviewResponse = z.infer<typeof PayrollPostingPreviewResponseSchema>;
+
+const AdviceRow = z.object({
+  employeeCode: z.string(),
+  employeeName: z.string(),
+  bankName: z.string().nullable(),
+  bankBranch: z.string().nullable(),
+  bankAccountName: z.string().nullable(),
+  bankAccountNo: z.string().nullable(),
+  bankRoutingNo: z.string().nullable(),
+  net: Money,
+});
+export const PayrollBankAdviceResponseSchema = z.object({
+  period: Month,
+  banks: z.array(
+    z.object({ bank: z.string(), count: z.number().int(), total: Money, rows: z.array(AdviceRow) }),
+  ),
+  cash: z.object({ count: z.number().int(), total: Money, rows: z.array(AdviceRow) }),
+});
+export type PayrollBankAdviceResponse = z.infer<typeof PayrollBankAdviceResponseSchema>;
+
+export const PayrollPayAccountsResponseSchema = z.object({
+  accounts: z.array(
+    z.object({
+      id: z.uuid(),
+      code: z.string(),
+      name: z.string(),
+      nameBn: z.string().nullable(),
+      kind: z.enum(['bank', 'cash']),
+    }),
+  ),
+});
+export type PayrollPayAccountsResponse = z.infer<typeof PayrollPayAccountsResponseSchema>;
+
+export const LoadTaxSlabsRequestSchema = z.object({
+  incomeYear: z.string().regex(/^\d{4}-\d{2}$/),
+});
+export const LoadTaxSlabsResponseSchema = z.object({
+  incomeYear: z.string(),
+  added: z.number().int(),
+});
+export type LoadTaxSlabsResponse = z.infer<typeof LoadTaxSlabsResponseSchema>;

@@ -2,7 +2,7 @@
   "name": "@nexus/module-hr-payroll",
   "version": "0.0.0",
   "private": true,
-  "description": "Module: HR & Payroll (hr_payroll) — org structure, employees with lifecycle events, holidays, leave types, balances and applications (docs/08-MODULES/hr-payroll.md)",
+  "description": "Module: HR & Payroll (hr_payroll) — org structure, employees with lifecycle events, holidays, leave, attendance, salary structures, payroll runs with BD income tax, PF, loans, posting, bank advice and payslips (docs/08-MODULES/hr-payroll.md)",
   "type": "module",
   "exports": {
     ".": {
@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@nexus/contracts": "workspace:*",
+    "@nexus/core-events": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
     "@nexus/db": "workspace:*",
     "drizzle-orm": "0.45.4",

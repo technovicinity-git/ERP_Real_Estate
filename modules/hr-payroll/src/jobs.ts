@@ -10,6 +10,7 @@ import { companies, type Database, withTenant } from '@nexus/db';
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { LEAVE_ACCRUAL_JOB, type LeaveService } from './leave-service.js';
+import type { PayrollService } from './payroll-service.js';
 
 export interface LeaveAccrualJobDeps {
   leave: LeaveService;
@@ -58,5 +59,24 @@ export function leaveAccrualJob(deps: LeaveAccrualJobDeps) {
       }
       return { year, companies: results };
     },
+  };
+}
+
+/**
+ * The worker's handler of `hr_payroll.payroll.compute_requested` (P7-05): computes the run, one
+ * employee per transaction, as the user who asked for it.
+ */
+export function payrollComputeHandler(db: Database, payroll: PayrollService) {
+  return async (
+    payload: { runId: string; companyId: string },
+    envelope: { tenantId: string; actorId: string | null },
+  ) => {
+    await payroll.compute(
+      db,
+      envelope.tenantId,
+      payload.runId,
+      payload.companyId,
+      envelope.actorId,
+    );
   };
 }

@@ -112,6 +112,7 @@ export class SalaryService {
       value: line.value ?? c.value,
       formula: line.calc ? line.formula : c.formula,
       inGross: c.inGross,
+      taxable: c.taxable,
       sortOrder: line.sortOrder ?? c.sortOrder,
     }));
   }

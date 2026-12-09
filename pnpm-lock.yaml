@@ -885,6 +885,9 @@ importers:
       '@nexus/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@nexus/core-events':
+        specifier: workspace:*
+        version: link:../../packages/core-events
       '@nexus/core-metadata':
         specifier: workspace:*
         version: link:../../packages/core-metadata

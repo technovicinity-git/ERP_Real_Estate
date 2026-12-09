@@ -265,6 +265,22 @@ export const employee = {
       help: t('Raised later by an increment.', 'পরে বেতন বৃদ্ধি দিয়ে বাড়ে।'),
     }),
     f('pf_member', 'boolean', t('PF member', 'পিএফ সদস্য'), { fieldGroup: 'pf', default: false }),
+    f('tax_category', 'select', t('Income tax category', 'আয়করের শ্রেণি'), {
+      fieldGroup: 'payroll',
+      options: [
+        { value: 'general', label: t('General', 'সাধারণ') },
+        {
+          value: 'female_senior',
+          label: t('Women and people 65 or older', 'নারী ও ৬৫ বছর বা তদূর্ধ্ব'),
+        },
+        { value: 'disabled', label: t('Person with a disability', 'প্রতিবন্ধী ব্যক্তি') },
+        { value: 'freedom_fighter', label: t('Gazetted freedom fighter', 'গেজেটভুক্ত মুক্তিযোদ্ধা') },
+      ],
+      help: t(
+        'Decides the tax-free band. Empty: women and people 65 or older by gender and date of birth, otherwise general.',
+        'করমুক্ত সীমা ঠিক করে। খালি থাকলে লিঙ্গ ও জন্মতারিখ দেখে নারী/৬৫+ নয়তো সাধারণ।',
+      ),
+    }),
   ],
 } satisfies EntityDefinitionInput;
 
@@ -553,7 +569,7 @@ export const orgForms: FormDefinitionInput[] = [
               'bank_account_no',
               'bank_routing_no',
             ]),
-            section('salary', t('Pay', 'বেতন'), ['gross_salary', 'pf_member']),
+            section('salary', t('Pay', 'বেতন'), ['gross_salary', 'pf_member', 'tax_category']),
             section('salary_breakdown', null, [{ component: 'hr.EmployeeSalary', colSpan: 1 }], 1),
           ],
         },

@@ -5,7 +5,10 @@
 // standard leave types and the year's holidays with the fixed-date template. P7-03: attendance
 // imports from an uploaded sheet (read through erp-api's import reader), an employee's month and
 // the payroll summary; P7-04: the standard salary structure, a structure's preview for a gross
-// and an employee's salary card.
+// and an employee's salary card; P7-05: payroll runs (prepare, create, compute, the run page,
+// a payslip with its adjustments, leaving employees out, the posting preview, payment details,
+// the bank advice) and the standard tax slabs. Approval, posting and paying go through the
+// workflow API (`wf.hr_payroll_run.*`).
 import {
   AppError,
   AttendanceImportPreviewRequestSchema,
@@ -16,6 +19,7 @@ import {
   AttendanceMonthResponseSchema,
   AttendanceSummaryQuerySchema,
   AttendanceSummarySchema,
+  CreatePayrollRunRequestSchema,
   EmployeeHistoryResponseSchema,
   EmployeeSalaryResponseSchema,
   HolidaysResponseSchema,
@@ -28,7 +32,20 @@ import {
   LoadHolidaysResponseSchema,
   LoadLeaveTypesResponseSchema,
   LoadSalaryStandardResponseSchema,
+  LoadTaxSlabsRequestSchema,
+  LoadTaxSlabsResponseSchema,
   MonthSchema,
+  PayAdjustmentRequestSchema,
+  PayrollBankAdviceResponseSchema,
+  PayrollExcludeRequestSchema,
+  PayrollPayAccountsResponseSchema,
+  PayrollPaymentRequestSchema,
+  PayrollPostingPreviewResponseSchema,
+  PayrollPrepareQuerySchema,
+  PayrollPrepareResponseSchema,
+  PayrollRunResponseSchema,
+  PayrollRunsResponseSchema,
+  PayslipDetailResponseSchema,
   SalaryPreviewRequestSchema,
   SalaryPreviewResponseSchema,
   todayIn,
@@ -42,6 +59,7 @@ import { suggestAttendanceMapping } from './attendance-rules.js';
 import { type AttendanceService, MAX_IMPORT_DAYS } from './attendance-service.js';
 import type { EmployeeService } from './employee-service.js';
 import type { LeaveService } from './leave-service.js';
+import type { PayrollService } from './payroll-service.js';
 import type { SalaryService } from './salary-service.js';
 
 /** erp-api's plumbing (structural; the same shape the other modules use). */
@@ -73,6 +91,7 @@ export interface HrRouteServices {
   leave: LeaveService;
   attendance: AttendanceService;
   salaries: SalaryService;
+  payroll?: PayrollService | undefined;
   sheets?: SheetReader | undefined;
 }
 
@@ -91,7 +110,7 @@ const yearOf = (req: Request) => {
 };
 
 export function hrRoutes(services: HrRouteServices, kit: RouteKit): Router {
-  const { employees, leave, attendance, salaries, sheets } = services;
+  const { employees, leave, attendance, salaries, payroll, sheets } = services;
   const r = Router();
 
   r.get(
@@ -195,8 +214,8 @@ export function hrRoutes(services: HrRouteServices, kit: RouteKit): Router {
     kit.validated({ body: AttendanceImportRequestSchema }, async ({ body }, req, res) => {
       if (!sheets) throw new AppError('NOT_FOUND', 'Imports are not available');
       const sheet = await sheets(req, body.fileId);
-      const out = await kit.transaction(req, 'hr.attendance.import', (repo) =>
-        attendance.import(repo, {
+      const out = await kit.transaction(req, 'hr.attendance.import', async (repo) => {
+        const result = await attendance.import(repo, {
           fileId: body.fileId,
           fileName: sheet.name,
           sheet,
@@ -204,8 +223,10 @@ export function hrRoutes(services: HrRouteServices, kit: RouteKit): Router {
           from: body.from,
           to: body.to,
           markAbsent: body.markAbsent,
-        }),
-      );
+        });
+        await payroll?.markStale(repo);
+        return result;
+      });
       res.json(AttendanceImportResponseSchema.parse(out));
     }),
   );
@@ -286,5 +307,176 @@ export function hrRoutes(services: HrRouteServices, kit: RouteKit): Router {
     }),
   );
 
+  // ---------------------------------------------------------------- payroll runs (P7-05)
+
+  if (payroll) payrollRoutes(r, payroll, kit);
   return r;
+}
+
+const RunId = z.object({ id: z.uuid() });
+
+function payrollRoutes(r: Router, payroll: PayrollService, kit: RouteKit) {
+  const READ = 'hr.payroll_run.read';
+  const CREATE = 'hr.payroll_run.create';
+  const UPDATE = 'hr.payroll_run.update';
+  const PAY = 'wf.hr_payroll_run.pay';
+
+  r.get(
+    '/hr/payroll/runs',
+    kit.requirePermission(READ),
+    handle(async (req, res) => {
+      const out = await kit.transaction(req, READ, (repo) => payroll.runs(repo));
+      res.json(PayrollRunsResponseSchema.parse(out));
+    }),
+  );
+
+  r.get(
+    '/hr/payroll/prepare',
+    kit.requirePermission(CREATE),
+    handle(async (req, res) => {
+      const q = PayrollPrepareQuerySchema.safeParse(req.query);
+      if (!q.success) throw invalid('period', 'Choose the month');
+      const out = await kit.transaction(req, CREATE, (repo) =>
+        payroll.prepare(repo, q.data.period, q.data.runType),
+      );
+      res.json(PayrollPrepareResponseSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/hr/payroll/runs',
+    kit.requirePermission(CREATE),
+    kit.validated({ body: CreatePayrollRunRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, CREATE, (repo) => payroll.create(repo, body));
+      res.status(201).json(out);
+    }),
+  );
+
+  r.get(
+    '/hr/payroll/runs/:id',
+    kit.requirePermission(READ),
+    kit.validated({ params: RunId }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, READ, (repo) => payroll.detail(repo, params.id));
+      res.json(PayrollRunResponseSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/hr/payroll/runs/:id/compute',
+    kit.requirePermission(CREATE),
+    kit.validated({ params: RunId }, async ({ params }, req, res) => {
+      await kit.transaction(req, CREATE, (repo) => payroll.requestCompute(repo, params.id));
+      res.status(202).json({ queued: true });
+    }),
+  );
+
+  r.get(
+    '/hr/payroll/runs/:id/payslips/:employeeId',
+    kit.requirePermission(READ),
+    kit.validated(
+      { params: z.object({ id: z.uuid(), employeeId: z.uuid() }) },
+      async ({ params }, req, res) => {
+        const out = await kit.transaction(req, READ, (repo) =>
+          payroll.payslip(repo, params.id, params.employeeId),
+        );
+        res.json(PayslipDetailResponseSchema.parse(out));
+      },
+    ),
+  );
+
+  r.post(
+    '/hr/payroll/runs/:id/adjustments',
+    kit.requirePermission(UPDATE),
+    kit.validated(
+      { params: RunId, body: PayAdjustmentRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, UPDATE, (repo) =>
+          payroll.addAdjustment(repo, params.id, body),
+        );
+        res.status(201).json(out);
+      },
+    ),
+  );
+
+  r.delete(
+    '/hr/payroll/runs/:id/adjustments/:adjustmentId',
+    kit.requirePermission(UPDATE),
+    kit.validated(
+      { params: z.object({ id: z.uuid(), adjustmentId: z.uuid() }) },
+      async ({ params }, req, res) => {
+        const out = await kit.transaction(req, UPDATE, (repo) =>
+          payroll.removeAdjustment(repo, params.id, params.adjustmentId),
+        );
+        res.json(out);
+      },
+    ),
+  );
+
+  r.post(
+    '/hr/payroll/runs/:id/exclude',
+    kit.requirePermission(UPDATE),
+    kit.validated(
+      { params: RunId, body: PayrollExcludeRequestSchema },
+      async ({ params, body }, req, res) => {
+        await kit.transaction(req, UPDATE, (repo) =>
+          payroll.exclude(repo, params.id, body.employeeId, body.excluded),
+        );
+        res.json({ ok: true });
+      },
+    ),
+  );
+
+  r.get(
+    '/hr/payroll/runs/:id/posting-preview',
+    kit.requirePermission(READ),
+    kit.validated({ params: RunId }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, READ, (repo) =>
+        payroll.postingPreview(repo, params.id),
+      );
+      res.json(PayrollPostingPreviewResponseSchema.parse(out));
+    }),
+  );
+
+  r.get(
+    '/hr/payroll/runs/:id/bank-advice',
+    kit.requirePermission(READ),
+    kit.validated({ params: RunId }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, READ, (repo) => payroll.bankAdvice(repo, params.id));
+      res.json(PayrollBankAdviceResponseSchema.parse(out));
+    }),
+  );
+
+  r.get(
+    '/hr/payroll/pay-accounts',
+    kit.requirePermission(PAY),
+    handle(async (req, res) => {
+      const out = await kit.transaction(req, PAY, (repo) => payroll.payAccounts(repo));
+      res.json(PayrollPayAccountsResponseSchema.parse(out));
+    }),
+  );
+
+  r.put(
+    '/hr/payroll/runs/:id/payment',
+    kit.requirePermission(PAY),
+    kit.validated(
+      { params: RunId, body: PayrollPaymentRequestSchema },
+      async ({ params, body }, req, res) => {
+        const out = await kit.transaction(req, PAY, (repo) =>
+          payroll.setPayment(repo, params.id, body),
+        );
+        res.json(out);
+      },
+    ),
+  );
+
+  r.post(
+    '/hr/payroll/tax-slabs/standard',
+    kit.requirePermission('hr.tax_slab.create'),
+    kit.validated({ body: LoadTaxSlabsRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, 'hr.tax_slab.create', (repo) =>
+        payroll.loadTaxSlabs(repo, body.incomeYear),
+      );
+      res.json(LoadTaxSlabsResponseSchema.parse(out));
+    }),
+  );
 }

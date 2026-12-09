@@ -13,6 +13,8 @@ import { manifest as coreAdmin } from '@nexus/module-core-admin';
 import { manifest as hr } from '@nexus/module-hr-payroll';
 import type { Route } from '@playwright/test';
 
+import { MockPayroll } from './mock-payroll';
+
 const md = mergeMetadata(
   resolveModules([coreAdmin, accounting, hr], {
     modules: ['core_admin', 'accounting', 'hr_payroll'],
@@ -68,6 +70,8 @@ interface Balance {
 }
 
 export class MockHr {
+  /** Payroll runs (P7-05). */
+  readonly payroll = new MockPayroll();
   /** Holidays entered per year (the fixed-date ones are added by the action). */
   readonly holidays = new Map<number, Row[]>();
   readonly employees: Row[] = [
@@ -153,6 +157,7 @@ export class MockHr {
 
   claims(path: string) {
     return (
+      this.payroll.claims(path) ||
       path.startsWith('/hr/') ||
       path.startsWith('/e/hr_payroll.') ||
       /^\/meta\/(entities|forms|views)\/hr_payroll\./.test(path)
@@ -349,6 +354,7 @@ export class MockHr {
   }
 
   handle(route: Route, method: string, path: string, body: unknown, query: URLSearchParams) {
+    if (this.payroll.claims(path)) return this.payroll.handle(route, method, path, body);
     const year = Number(query.get('year') ?? '2026');
     if (path === `/hr/employees/${EMPLOYEE_ID}/history` && method === 'GET')
       return json(route, 200, this.history());

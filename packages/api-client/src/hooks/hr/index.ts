@@ -1,7 +1,10 @@
 // HR (P7-01 to P7-04): the employee's service record and leave balances, balance adjustment,
 // the leave accrual run, the standard leave types and the year's holidays with the fixed-date
 // template; attendance imports and an employee's month; the standard salary structure, a
-// structure's preview and an employee's salary card. Employees, departments, lifecycle events, leave types and applications use the
+// structure's preview and an employee's salary card; payroll runs (P7-05): prepare, create,
+// compute (polled while the worker computes), payslips with adjustments, leaving employees out,
+// the posting preview, the bank advice, payment details, workflow steps and the standard tax
+// slabs. Employees, departments, lifecycle events, leave types and applications use the
 // generic entity hooks (`useRecordList`, `useSaveRecord`); approval goes through the workflow
 // hooks.
 import {
@@ -10,6 +13,7 @@ import {
   AttendanceImportResponseSchema,
   AttendanceImportsResponseSchema,
   AttendanceMonthResponseSchema,
+  type CreatePayrollRunRequest,
   EmployeeHistoryResponseSchema,
   EmployeeSalaryResponseSchema,
   HolidaysResponseSchema,
@@ -20,13 +24,26 @@ import {
   LoadHolidaysResponseSchema,
   LoadLeaveTypesResponseSchema,
   LoadSalaryStandardResponseSchema,
+  LoadTaxSlabsResponseSchema,
+  type PayAdjustmentRequest,
+  PayrollBankAdviceResponseSchema,
+  PayrollPayAccountsResponseSchema,
+  type PayrollPaymentRequest,
+  PayrollPostingPreviewResponseSchema,
+  PayrollPrepareResponseSchema,
+  PayrollRunResponseSchema,
+  PayrollRunsResponseSchema,
+  PayslipDetailResponseSchema,
   type SalaryPreviewRequest,
   SalaryPreviewResponseSchema,
+  TransitionResponseSchema,
 } from '@nexus/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 
 import { entityKeys } from '../../keys/entity.keys.js';
 import { useHttp } from '../../provider.js';
+import { workflowKeys } from '../workflow/index.js';
 
 export const hrKeys = {
   all: ['hr'] as const,
@@ -42,7 +59,18 @@ export const hrKeys = {
   salary: (employeeId: string) => ['hr', 'salary', employeeId] as const,
   salaryPreview: (structureId: string, gross: string, pfMember: boolean) =>
     ['hr', 'salary-preview', structureId, gross, pfMember] as const,
+  payroll: ['hr', 'payroll'] as const,
+  payrollRuns: ['hr', 'payroll', 'runs'] as const,
+  payrollRun: (id: string) => ['hr', 'payroll', 'run', id] as const,
+  payrollPrepare: (period: string, runType: string) =>
+    ['hr', 'payroll', 'prepare', period, runType] as const,
+  payslip: (runId: string, employeeId: string) =>
+    ['hr', 'payroll', 'run', runId, 'payslip', employeeId] as const,
+  postingPreview: (runId: string) => ['hr', 'payroll', 'run', runId, 'posting'] as const,
+  bankAdvice: (runId: string) => ['hr', 'payroll', 'run', runId, 'advice'] as const,
+  payAccounts: ['hr', 'payroll', 'pay-accounts'] as const,
 };
+const PAYROLL_RUN = 'hr_payroll.payroll_run';
 
 /** Rule problems (a below-zero adjustment) are shown by the screen. */
 const SCREEN_HANDLES = { silent: true } as const;
@@ -249,5 +277,230 @@ export function useEmployeeSalary(employeeId: string | null) {
         signal,
       }),
     enabled: Boolean(employeeId),
+  });
+}
+
+// ---------------------------------------------------------------- payroll runs (P7-05)
+
+/** The company's payroll runs, newest month first. */
+export function usePayrollRuns() {
+  const http = useHttp();
+  return useQuery({
+    queryKey: hrKeys.payrollRuns,
+    queryFn: ({ signal }) =>
+      http.get('/hr/payroll/runs', { schema: PayrollRunsResponseSchema, signal }),
+  });
+}
+
+/** What the new run dialog checks: employees, missing salaries, attendance, tax slabs. */
+export function usePayrollPrepare(period: string | null, runType: 'salary' | 'bonus') {
+  const http = useHttp();
+  return useQuery({
+    queryKey: hrKeys.payrollPrepare(period ?? '', runType),
+    queryFn: ({ signal }) =>
+      http.get('/hr/payroll/prepare', {
+        query: { period: period!, runType },
+        schema: PayrollPrepareResponseSchema,
+        signal,
+      }),
+    enabled: Boolean(period),
+  });
+}
+
+export function useCreatePayrollRun() {
+  const http = useHttp();
+  const qc = useQueryClient();
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: (body: CreatePayrollRunRequest) =>
+      http.post('/hr/payroll/runs', { body, schema: z.object({ id: z.uuid() }) }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: hrKeys.payrollRuns }),
+  });
+}
+
+const computing = (status: string | undefined) => status === 'queued' || status === 'running';
+
+/** A run with its totals and payslips; polled while the worker computes it. */
+export function usePayrollRun(id: string | null, options: { pollMs?: number } = {}) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: hrKeys.payrollRun(id ?? ''),
+    queryFn: ({ signal }) =>
+      http.get(`/hr/payroll/runs/${id}`, { schema: PayrollRunResponseSchema, signal }),
+    enabled: Boolean(id),
+    refetchInterval: (q) =>
+      computing(q.state.data?.run.computeStatus) ? (options.pollMs ?? 1500) : false,
+  });
+}
+
+/** Everything that hangs off a run (detail, payslips, preview, advice, lists, workflow) — also
+ * for the screen after an approval decision, which the approvals API doesn't know is a run's. */
+export function useRefreshPayrollRun(id: string) {
+  const qc = useQueryClient();
+  return async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: hrKeys.payrollRun(id) }),
+      qc.invalidateQueries({ queryKey: hrKeys.payrollRuns }),
+      qc.invalidateQueries({ queryKey: workflowKeys.all }),
+      qc.invalidateQueries({ queryKey: entityKeys.entity(PAYROLL_RUN) }),
+    ]);
+  };
+}
+
+export function useComputePayrollRun(id: string) {
+  const http = useHttp();
+  const refresh = useRefreshPayrollRun(id);
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: () =>
+      http.post(`/hr/payroll/runs/${id}/compute`, {
+        body: {},
+        schema: z.object({ queued: z.boolean() }),
+      }),
+    onSuccess: refresh,
+  });
+}
+
+/** Submit, reopen, post, pay or cancel (`wf.hr_payroll_run.*`). */
+export function usePayrollRunTransition(id: string) {
+  const http = useHttp();
+  const refresh = useRefreshPayrollRun(id);
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: (input: { transition: string; comment?: string }) =>
+      http.post(`/e/${PAYROLL_RUN}/${id}/transition`, {
+        body: input,
+        schema: TransitionResponseSchema,
+      }),
+    onSuccess: refresh,
+  });
+}
+
+/** One employee's payslip in a run (the drawer). */
+export function usePayslip(runId: string, employeeId: string | null) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: hrKeys.payslip(runId, employeeId ?? ''),
+    queryFn: ({ signal }) =>
+      http.get(`/hr/payroll/runs/${runId}/payslips/${employeeId}`, {
+        schema: PayslipDetailResponseSchema,
+        signal,
+      }),
+    enabled: Boolean(employeeId),
+  });
+}
+
+const AdjustmentsSchema = z.object({ adjustments: z.array(z.unknown()) });
+
+export function useAddPayAdjustment(runId: string) {
+  const http = useHttp();
+  const refresh = useRefreshPayrollRun(runId);
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: (body: PayAdjustmentRequest) =>
+      http.post(`/hr/payroll/runs/${runId}/adjustments`, { body, schema: AdjustmentsSchema }),
+    onSuccess: refresh,
+  });
+}
+
+export function useRemovePayAdjustment(runId: string) {
+  const http = useHttp();
+  const refresh = useRefreshPayrollRun(runId);
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: (adjustmentId: string) =>
+      http.delete(`/hr/payroll/runs/${runId}/adjustments/${adjustmentId}`, {
+        schema: AdjustmentsSchema,
+      }),
+    onSuccess: refresh,
+  });
+}
+
+/** Leaves an employee out of the run (or back in). */
+export function useExcludeFromRun(runId: string) {
+  const http = useHttp();
+  const refresh = useRefreshPayrollRun(runId);
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: (body: { employeeId: string; excluded: boolean }) =>
+      http.post(`/hr/payroll/runs/${runId}/exclude`, {
+        body,
+        schema: z.object({ ok: z.boolean() }),
+      }),
+    onSuccess: refresh,
+  });
+}
+
+/** The journal posting will write (the confirm step). */
+export function usePayrollPostingPreview(runId: string, enabled: boolean) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: hrKeys.postingPreview(runId),
+    queryFn: ({ signal }) =>
+      http.get(`/hr/payroll/runs/${runId}/posting-preview`, {
+        schema: PayrollPostingPreviewResponseSchema,
+        signal,
+      }),
+    enabled,
+    meta: SCREEN_HANDLES,
+    retry: false,
+  });
+}
+
+/** The bank advice per bank and the cash sheet. */
+export function usePayrollBankAdvice(runId: string, enabled: boolean) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: hrKeys.bankAdvice(runId),
+    queryFn: ({ signal }) =>
+      http.get(`/hr/payroll/runs/${runId}/bank-advice`, {
+        schema: PayrollBankAdviceResponseSchema,
+        signal,
+      }),
+    enabled,
+  });
+}
+
+/** Cash and bank accounts salaries are paid from. */
+export function usePayrollPayAccounts(enabled: boolean) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: hrKeys.payAccounts,
+    queryFn: ({ signal }) =>
+      http.get('/hr/payroll/pay-accounts', { schema: PayrollPayAccountsResponseSchema, signal }),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Saves how a posted run is paid (then "Mark paid" runs the `pay` step). */
+export function useSetPayrollPayment(runId: string) {
+  const http = useHttp();
+  const refresh = useRefreshPayrollRun(runId);
+  return useMutation({
+    meta: SCREEN_HANDLES,
+    mutationFn: (body: PayrollPaymentRequest) =>
+      http.put(`/hr/payroll/runs/${runId}/payment`, {
+        body,
+        schema: z.object({ version: z.number() }),
+      }),
+    onSuccess: refresh,
+  });
+}
+
+/** Adds the standard income tax slabs of an income year. */
+export function useLoadTaxSlabs() {
+  const http = useHttp();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (incomeYear: string) =>
+      http.post('/hr/payroll/tax-slabs/standard', {
+        body: { incomeYear },
+        schema: LoadTaxSlabsResponseSchema,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: hrKeys.payroll });
+      void qc.invalidateQueries({ queryKey: entityKeys.lists('hr_payroll.tax_slab') });
+    },
   });
 }

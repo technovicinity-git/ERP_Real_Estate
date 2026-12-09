@@ -9,11 +9,13 @@
 // holidays, weekly off and leave; days entered by hand; corrections with approval; the monthly
 // summary. P7-04 (feature hr_payroll.payroll): salary components with formulas, structures,
 // employees' salaries approved through the inbox and increments that make the next salary.
-// Payroll runs come with P7-05.
+// P7-05 (feature hr_payroll.payroll): payroll runs computed in the background into payslips
+// (BD income tax by projection, PF, loans and advances, adjustments), approved, posted, paid with
+// the bank advice and e-mailed; loans and advances, tax slabs and investment declarations, the
+// payslip print and the payroll reports.
 import {
   CRUD_ACTIONS,
   defineModule,
-  type EntityDefinitionInput,
   entityPermissions,
   menuPermissions,
 } from '@nexus/core-metadata';
@@ -38,60 +40,27 @@ import {
   leaveWorkflow,
 } from './metadata-leave.js';
 import { eventWorkflow, orgEntities, orgForms, orgViews } from './metadata-org.js';
+import {
+  loanWorkflow,
+  payrollEntities,
+  payrollForms,
+  payrollReports,
+  payrollRunWorkflow,
+  payrollSettings,
+  payrollViews,
+  PAYSLIP_LINE_ENTITY,
+  PAYSLIP_PRINT,
+  payslipMessageTemplate,
+  payslipPrintTemplate,
+  payslipPrintTranslations,
+} from './metadata-payroll.js';
 import { salaryEntities, salaryForms, salaryViews, salaryWorkflow } from './metadata-salary.js';
+import { PAYROLL_ENTITIES, PAYSLIP_EMAIL_TEMPLATE } from './payroll-service.js';
 import { SALARY_ENTITIES } from './salary-service.js';
 
 const t = (en: string, bn: string) => ({ en, bn });
 type Label = { en: string; bn: string };
 const hook = (key: string, label: Label, entity: string) => ({ key, label, entity });
-
-const payrollRun = {
-  key: 'hr_payroll.payroll_run',
-  module: 'hr_payroll',
-  table: 'hr_payroll_runs',
-  label: t('Payroll run', 'বেতন প্রস্তুতি'),
-  labelPlural: t('Payroll runs', 'বেতন প্রস্তুতি'),
-  scope: 'company',
-  kind: 'transaction',
-  titleField: 'period',
-  searchFields: ['period'],
-  permissionsKey: 'hr.payroll_run',
-  auditLevel: 'full',
-  fields: [
-    {
-      key: 'period',
-      type: 'text',
-      label: t('Month', 'মাস'),
-      help: t(
-        'Year and month as YYYY-MM, for example 2026-12 for December 2026.',
-        'বছর ও মাস YYYY-MM আকারে, যেমন ডিসেম্বর ২০২৬-এর জন্য 2026-12।',
-      ),
-      storage: 'column',
-      required: true,
-      validation: { pattern: '^\\d{4}-(0[1-9]|1[0-2])$' },
-    },
-    {
-      key: 'status',
-      type: 'select',
-      label: t('Status', 'অবস্থা'),
-      storage: 'column',
-      system: true,
-      default: 'draft',
-      options: [
-        { value: 'draft', label: t('Draft', 'খসড়া') },
-        { value: 'approved', label: t('Approved', 'অনুমোদিত') },
-        { value: 'posted', label: t('Posted', 'পোস্টেড') },
-      ],
-    },
-    {
-      key: 'total_net',
-      type: 'money',
-      label: t('Net pay', 'নিট বেতন'),
-      storage: 'column',
-      readOnly: true,
-    },
-  ],
-} satisfies EntityDefinitionInput;
 
 export const manifest = defineModule({
   key: 'hr_payroll',
@@ -143,31 +112,68 @@ export const manifest = defineModule({
       label: t('Payroll', 'বেতন'),
       owns: {
         entities: [
-          'hr_payroll.payroll_run',
+          PAYROLL_ENTITIES.run,
+          PAYROLL_ENTITIES.payslip,
+          PAYSLIP_LINE_ENTITY,
+          PAYROLL_ENTITIES.loan,
+          PAYROLL_ENTITIES.taxSlab,
+          PAYROLL_ENTITIES.taxDeclaration,
           SALARY_ENTITIES.component,
           SALARY_ENTITIES.structure,
           SALARY_ENTITIES.structureLine,
           SALARY_ENTITIES.salary,
           SALARY_ENTITIES.salaryLine,
         ],
-        documentTypes: [HR_DOC_TYPES.salary],
+        documentTypes: [HR_DOC_TYPES.salary, HR_DOC_TYPES.loan],
         permissions: [
           'hr.salary_component.*',
           'hr.salary_structure.*',
           'hr.salary.*',
+          'hr.payroll_run.*',
+          'hr.payslip.*',
+          'hr.loan.*',
+          'hr.tax_slab.*',
           'menu.hr.salary_components',
           'menu.hr.salary_structures',
           'menu.hr.salaries',
+          'menu.hr.payroll_runs',
+          'menu.hr.loans',
+          'menu.hr.tax_slabs',
+          'menu.hr.tax_declarations',
         ],
-        workflows: ['hr_employee_salary'],
-        forms: ['salary_structure.default', 'employee_salary.default'],
-        views: ['salary_component.list', 'salary_structure.list', 'employee_salary.list'],
+        workflows: ['hr_employee_salary', 'hr_payroll_run', 'hr_loan'],
+        forms: [
+          'salary_structure.default',
+          'employee_salary.default',
+          'loan.default',
+          'payslip.default',
+        ],
+        views: [
+          'salary_component.list',
+          'salary_structure.list',
+          'employee_salary.list',
+          'payroll_run.list',
+          'payslip.list',
+          'loan.list',
+          'tax_slab.list',
+          'tax_declaration.list',
+        ],
         fieldGroups: {
           'hr_payroll.employee': ['payroll'],
           'hr_payroll.employee_event': ['payroll'],
         },
-        menus: ['hr.payroll_runs', 'hr.salary_components', 'hr.salary_structures', 'hr.salaries'],
-        reports: ['hr.salary_sheet'],
+        menus: [
+          'hr.payroll_runs',
+          'hr.loans',
+          'hr.tax_slabs',
+          'hr.tax_declarations',
+          'hr.salary_components',
+          'hr.salary_structures',
+          'hr.salaries',
+        ],
+        reports: ['hr.salary_sheet', 'hr.tax_deductions', 'hr.payroll_cost'],
+        printTemplates: [PAYSLIP_PRINT],
+        messageTemplates: [PAYSLIP_EMAIL_TEMPLATE],
         settings: ['hr_payroll.payroll.*'],
         routes: ['/hr/payroll*'],
       },
@@ -194,6 +200,26 @@ export const manifest = defineModule({
       key: 'hr.salary_payable',
       label: { en: 'Salaries payable', bn: 'প্রদেয় বেতন' },
       accountType: 'liability',
+    },
+    {
+      key: 'hr.tax_payable',
+      label: { en: 'Income tax deducted from salaries', bn: 'বেতন থেকে কর্তিত আয়কর' },
+      accountType: 'liability',
+    },
+    {
+      key: 'hr.pf_expense',
+      label: { en: 'Company’s PF contribution', bn: 'কোম্পানির পিএফ অবদান' },
+      accountType: 'expense',
+    },
+    {
+      key: 'hr.pf_payable',
+      label: { en: 'Provident fund payable', bn: 'প্রদেয় ভবিষ্য তহবিল' },
+      accountType: 'liability',
+    },
+    {
+      key: 'hr.staff_advances',
+      label: { en: 'Staff loans and advances', bn: 'কর্মী ঋণ ও অগ্রিম' },
+      accountType: 'asset',
     },
   ],
   documentTypes: [
@@ -232,7 +258,15 @@ export const manifest = defineModule({
       defaultFormat: '{PREFIX}-{FY}-{#####}',
       defaultReset: 'fiscal_yearly',
     },
+    {
+      key: HR_DOC_TYPES.loan,
+      label: t('Staff loan or advance', 'কর্মী ঋণ বা অগ্রিম'),
+      prefix: 'LN',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
   ],
+  messageTemplates: [payslipMessageTemplate],
   components: [
     {
       key: 'hr.EmployeeHistory',
@@ -303,6 +337,47 @@ export const manifest = defineModule({
       t('Cancel a draft salary', 'খসড়া বেতন বাতিল'),
       SALARY_ENTITIES.salary,
     ),
+    hook(
+      WORKFLOW_HOOKS.payrollApprove,
+      t(
+        'Approve a payroll run (computed, nothing changed since)',
+        'বেতন প্রস্তুতি অনুমোদন (হিসাবের পর কিছু বদলায়নি)',
+      ),
+      PAYROLL_ENTITIES.run,
+    ),
+    hook(
+      WORKFLOW_HOOKS.payrollReopen,
+      t('Reopen an approved run before posting', 'পোস্টের আগে অনুমোদিত বেতন প্রস্তুতি আবার খোলা'),
+      PAYROLL_ENTITIES.run,
+    ),
+    hook(
+      WORKFLOW_HOOKS.payrollPost,
+      t(
+        'Post the payroll journal and recover loan installments',
+        'বেতনের জার্নাল পোস্ট ও ঋণের কিস্তি আদায়',
+      ),
+      PAYROLL_ENTITIES.run,
+    ),
+    hook(
+      WORKFLOW_HOOKS.payrollPay,
+      t('Post the salary payment and e-mail payslips', 'বেতন পরিশোধ পোস্ট ও পে-স্লিপ ই-মেইল'),
+      PAYROLL_ENTITIES.run,
+    ),
+    hook(
+      WORKFLOW_HOOKS.payrollCancel,
+      t('Cancel a draft payroll run', 'খসড়া বেতন প্রস্তুতি বাতিল'),
+      PAYROLL_ENTITIES.run,
+    ),
+    hook(
+      WORKFLOW_HOOKS.loanApprove,
+      t('Pay out an approved loan or advance', 'অনুমোদিত ঋণ বা অগ্রিম প্রদান'),
+      PAYROLL_ENTITIES.loan,
+    ),
+    hook(
+      WORKFLOW_HOOKS.loanCancel,
+      t('Cancel a draft loan or advance', 'খসড়া ঋণ বা অগ্রিম বাতিল'),
+      PAYROLL_ENTITIES.loan,
+    ),
   ],
   permissions: [
     ...entityPermissions('hr.department', t('departments', 'বিভাগ'), CRUD_ACTIONS),
@@ -362,9 +437,30 @@ export const manifest = defineModule({
     ]),
     ...entityPermissions('hr.payroll_run', t('payroll runs', 'বেতন প্রস্তুতি'), [
       ...CRUD_ACTIONS,
-      'approve',
-      'post',
+      { action: 'approve', label: t('Approve payroll runs', 'বেতন প্রস্তুতি অনুমোদন'), risk: 'high' },
+      {
+        action: 'approve_high',
+        label: t(
+          'Approve payroll runs above the management limit',
+          'ব্যবস্থাপনার সীমার বেশি বেতন প্রস্তুতি অনুমোদন',
+        ),
+        risk: 'high',
+      },
     ]),
+    ...entityPermissions('hr.payslip', t('payslips', 'পে-স্লিপ'), ['read']),
+    ...entityPermissions('hr.loan', t('staff loans and advances', 'কর্মী ঋণ ও অগ্রিম'), [
+      ...CRUD_ACTIONS,
+      {
+        action: 'approve',
+        label: t('Approve and pay out staff loans and advances', 'কর্মী ঋণ ও অগ্রিম অনুমোদন ও প্রদান'),
+        risk: 'high',
+      },
+    ]),
+    ...entityPermissions(
+      'hr.tax_slab',
+      t('income tax slabs and declarations', 'আয়করের স্তর ও ঘোষণা'),
+      CRUD_ACTIONS,
+    ),
     ...entityPermissions('hr.pf', t('provident fund', 'প্রভিডেন্ট ফান্ড'), ['read', 'export']),
     ...menuPermissions([
       { key: 'hr.employees', label: t('Employees', 'কর্মীবৃন্দ') },
@@ -383,6 +479,9 @@ export const manifest = defineModule({
       { key: 'hr.salary_structures', label: t('Salary structures', 'বেতন কাঠামো') },
       { key: 'hr.salaries', label: t('Employees’ salaries', 'কর্মীদের বেতন') },
       { key: 'hr.payroll_runs', label: t('Payroll runs', 'বেতন প্রস্তুতি') },
+      { key: 'hr.loans', label: t('Loans and advances', 'ঋণ ও অগ্রিম') },
+      { key: 'hr.tax_slabs', label: t('Income tax slabs', 'আয়করের স্তর') },
+      { key: 'hr.tax_declarations', label: t('Investment declarations', 'বিনিয়োগ ঘোষণা') },
     ]),
   ],
   metadata: {
@@ -391,11 +490,20 @@ export const manifest = defineModule({
       ...leaveEntities,
       ...attendanceEntities,
       ...salaryEntities,
-      payrollRun,
+      ...payrollEntities,
     ],
-    forms: [...orgForms, ...leaveForms, ...attendanceForms, ...salaryForms],
-    views: [...orgViews, ...leaveViews, ...attendanceViews, ...salaryViews],
-    workflows: [eventWorkflow, leaveWorkflow, adjustmentWorkflow, salaryWorkflow],
+    forms: [...orgForms, ...leaveForms, ...attendanceForms, ...salaryForms, ...payrollForms],
+    views: [...orgViews, ...leaveViews, ...attendanceViews, ...salaryViews, ...payrollViews],
+    workflows: [
+      eventWorkflow,
+      leaveWorkflow,
+      adjustmentWorkflow,
+      salaryWorkflow,
+      payrollRunWorkflow,
+      loanWorkflow,
+    ],
+    printTemplates: [payslipPrintTemplate],
+    translations: payslipPrintTranslations,
     reports: [
       {
         key: 'hr.employee_list',
@@ -410,31 +518,7 @@ export const manifest = defineModule({
         orderBy: [{ expr: 'code', dir: 'asc' }],
       },
       ...attendanceReports,
-      {
-        key: 'hr.salary_sheet',
-        label: t('Salary sheet', 'বেতন শিট'),
-        category: 'hr',
-        source: { entity: 'hr_payroll.employee', joins: [] },
-        columns: [
-          { key: 'name', expr: 'full_name', label: t('Name', 'নাম') },
-          {
-            key: 'gross',
-            expr: 'gross_salary',
-            label: t('Gross', 'মোট'),
-            format: 'money',
-          },
-        ],
-      },
-      {
-        key: 'hr.pf_ledger',
-        label: t('PF ledger', 'পিএফ খতিয়ান'),
-        category: 'hr',
-        source: { entity: 'hr_payroll.employee', joins: [] },
-        columns: [
-          { key: 'name', expr: 'full_name', label: t('Name', 'নাম') },
-          { key: 'member', expr: 'pf_member', label: t('Member', 'সদস্য') },
-        ],
-      },
+      ...payrollReports,
     ],
     menus: [
       {
@@ -535,7 +619,25 @@ export const manifest = defineModule({
             key: 'hr.payroll_runs',
             label: t('Payroll runs', 'বেতন প্রস্তুতি'),
             icon: 'payroll',
-            path: '/e/hr_payroll/payroll_run',
+            path: '/hr/payroll/runs',
+          },
+          {
+            key: 'hr.loans',
+            label: t('Loans and advances', 'ঋণ ও অগ্রিম'),
+            icon: 'payroll',
+            path: '/e/hr_payroll/loan',
+          },
+          {
+            key: 'hr.tax_slabs',
+            label: t('Income tax slabs', 'আয়করের স্তর'),
+            icon: 'settings',
+            path: '/e/hr_payroll/tax_slab',
+          },
+          {
+            key: 'hr.tax_declarations',
+            label: t('Investment declarations', 'বিনিয়োগ ঘোষণা'),
+            icon: 'edit',
+            path: '/e/hr_payroll/tax_declaration',
           },
         ],
       },
@@ -570,6 +672,7 @@ export const manifest = defineModule({
         vendorLocked: false,
         group: 'payroll',
       },
+      ...payrollSettings,
     ],
   },
 });

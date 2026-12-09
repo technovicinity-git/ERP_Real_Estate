@@ -47,6 +47,9 @@ import {
   hrHooks,
   hrRoutes,
   LeaveService,
+  PayrollService,
+  PAYSLIP_PRINT,
+  type PayslipMessagePort,
   SalaryService,
   type SheetReader,
 } from '@nexus/module-hr-payroll';
@@ -110,8 +113,8 @@ export interface ModuleRuntimeDeps {
   targets?: AssignmentTargetRegistry;
   /** Plumbing of the sessionless endpoints under /api/v1/public (crm web capture). */
   publicKit?: PublicKit;
-  /** Queues SMS/e-mail through the client's providers (Send reminder, P5-17). */
-  messages?: MessagePort;
+  /** Queues SMS/e-mail through the client's providers (Send reminder P5-17, payslips P7-05). */
+  messages?: MessagePort & PayslipMessagePort;
   /** Data modules add to their print templates (statement, agreement…, P5-17). */
   printData?: PrintDataRegistry;
   /** Portal invitations (P5b-12): the office invites members to the portal. */
@@ -364,20 +367,38 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     // Org structure, employees with a linked party and lifecycle events (P7-01); holidays,
     // leave types, balances and applications (P7-02); attendance imports and corrections, the
     // payroll summary, earned leave from days worked (P7-03); salary components, structures and
-    // employees' salaries, increments making the next salary (P7-04).
+    // employees' salaries, increments making the next salary (P7-04); payroll runs (P7-05).
     const employees = new EmployeeService({ parties: coreAdminPublic, numbering: deps.numbering });
     const settings = deps.settings ? { settings: deps.settings } : {};
     const leave = new LeaveService(settings);
     const attendance = new AttendanceService({ leave, ...settings });
     leave.useServiceDays((repo, emp, year, asOf) => attendance.serviceDays(repo, emp, year, asOf));
     const salaries = new SalaryService({ numbering: deps.numbering, ...settings });
-    const hooks = hrHooks(employees, leave, attendance, salaries);
+    // Payroll runs (P7-05): computed by the worker, posted and paid through accounting (hr
+    // depends on it), payslips e-mailed through the client's providers.
+    const payroll = new PayrollService({
+      attendance,
+      salaries,
+      accounting: accounting ?? undefined,
+      costCenters: coreAdminPublic,
+      numbering: deps.numbering,
+      settings: deps.settings,
+      messages: deps.messages,
+      hasFeature: (key) => deps.modules.hasFeature(key),
+    });
+    const hooks = hrHooks(employees, leave, attendance, salaries, payroll);
     for (const [key, hook] of Object.entries(hooks.entityHooks))
       deps.entityHooks.register(key, hook);
     for (const [key, hook] of Object.entries(hooks.workflowHooks))
       deps.workflowHooks.register(key, hook);
+    deps.printData?.register(PAYSLIP_PRINT, (req, input) =>
+      inTransaction(req, deps.db, {}, (repo) => payroll.payslipPrintData(repo, input.id)),
+    );
     router.use(
-      hrRoutes({ employees, leave, attendance, salaries, sheets: deps.sheets }, routeKit(deps.db)),
+      hrRoutes(
+        { employees, leave, attendance, salaries, payroll, sheets: deps.sheets },
+        routeKit(deps.db),
+      ),
     );
   }
 

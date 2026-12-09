@@ -41,7 +41,13 @@ import {
   reconcileFundingJob,
   type ReconcileJobDeps,
 } from '@nexus/module-group-housing';
-import { leaveAccrualJob, type LeaveAccrualJobDeps } from '@nexus/module-hr-payroll';
+import {
+  leaveAccrualJob,
+  type LeaveAccrualJobDeps,
+  payrollComputeHandler,
+  payrollComputeRequested,
+  type PayrollService,
+} from '@nexus/module-hr-payroll';
 import {
   advanceApplyJob,
   type AdvanceApplyJobDeps,
@@ -68,6 +74,8 @@ export function createRegistry(
   crm?: CrmService,
   /** Domain events modules' default automations react to (P5-17), e.g. a money receipt. */
   automationEvents: readonly EventDefinition[] = [],
+  /** Payroll runs computed in the background (P7-05) when HR is licensed. */
+  payroll?: PayrollService,
 ): EventRegistry {
   const registry = new EventRegistry().subscribe(
     messageQueued,
@@ -95,6 +103,12 @@ export function createRegistry(
   // File imports into any entity (P2-17).
   if (imports) registry.subscribe(importRequested, 'core.import', importJobHandler(imports));
   if (crm) registry.subscribe(bookingConfirmed, 'crm.lead_won', leadWonHandler(db, crm));
+  if (payroll)
+    registry.subscribe(
+      payrollComputeRequested,
+      'hr_payroll.compute',
+      payrollComputeHandler(db, payroll),
+    );
   return registry;
 }
 

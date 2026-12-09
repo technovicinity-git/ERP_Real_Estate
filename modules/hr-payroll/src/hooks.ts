@@ -14,7 +14,11 @@
 //     employees' salaries are broken down on save and take effect on approval (workflow
 //     `hr_employee_salary`); an approved increment event makes the next salary, and once an
 //     employee's pay comes from a salary their gross isn't edited by hand (salary-service.ts,
-//     P7-04).
+//     P7-04);
+//   - payroll runs change only through their screen and workflow; staff loans are checked and
+//     paid out on approval; anything that changes a computed draft run's inputs (an employee,
+//     approved events, salaries, leave, attendance) marks it "recompute needed"
+//     (payroll-service.ts, P7-05).
 import type { RepoContext } from '@nexus/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
@@ -26,6 +30,7 @@ import {
 } from './attendance-service.js';
 import { EMPLOYEE_ENTITY, type EmployeeService, EVENT_ENTITY } from './employee-service.js';
 import { LEAVE_ENTITY, LEAVE_TYPE_ENTITY, type LeaveService } from './leave-service.js';
+import { PAYROLL_ENTITIES, type PayrollService } from './payroll-service.js';
 import { SALARY_ENTITIES, type SalaryService } from './salary-service.js';
 import {
   hrDepartments,
@@ -59,6 +64,8 @@ export const HOOK_KEYS = {
   salaryComponent: SALARY_ENTITIES.component,
   salaryStructure: SALARY_ENTITIES.structure,
   salary: SALARY_ENTITIES.salary,
+  payrollRun: PAYROLL_ENTITIES.run,
+  loan: PAYROLL_ENTITIES.loan,
 } as const;
 
 /** Workflow service hooks. */
@@ -71,6 +78,13 @@ export const WORKFLOW_HOOKS = {
   adjustmentCancel: 'hr.attendance_adjustment.cancel',
   salaryApprove: 'hr.salary.apply',
   salaryCancel: 'hr.salary.cancel',
+  payrollApprove: 'hr.payroll_run.approve_run',
+  payrollReopen: 'hr.payroll_run.reopen',
+  payrollPost: 'hr.payroll_run.post_run',
+  payrollPay: 'hr.payroll_run.pay',
+  payrollCancel: 'hr.payroll_run.cancel',
+  loanApprove: 'hr.loan.pay_out',
+  loanCancel: 'hr.loan.cancel',
 } as const;
 
 async function inUse(repo: RepoContext, table: PgTable, column: PgColumn, id: string) {
@@ -97,10 +111,16 @@ export function hrHooks(
   leave: LeaveService,
   attendance: AttendanceService,
   salaries: SalaryService,
+  payroll?: PayrollService,
 ): {
   entityHooks: Record<string, EntityHookSet>;
   workflowHooks: Record<string, (ctx: TransitionHookContext) => Promise<void>>;
 } {
+  /** A computed draft payroll run whose inputs changed needs recomputing. */
+  const stale = async (repo: RepoContext) => {
+    await payroll?.markStale(repo);
+  };
+
   const department: EntityHookSet = {
     async beforeCreate(ctx) {
       await checkParent(ctx);
@@ -153,7 +173,10 @@ export function hrHooks(
         );
       await employees.beforeUpdateEmployee(ctx);
     },
-    afterUpdate: (ctx) => employees.afterUpdateEmployee(ctx),
+    async afterUpdate(ctx) {
+      await employees.afterUpdateEmployee(ctx);
+      await stale(ctx.repo);
+    },
     beforeDelete: (ctx) => employees.beforeDeleteEmployee(ctx),
   };
 
@@ -226,10 +249,12 @@ export function hrHooks(
     async afterCreate(ctx) {
       const id = str(ctx.record['id']);
       if (id) await attendance.recomputeManual(ctx.repo, id);
+      await stale(ctx.repo);
     },
     async afterUpdate(ctx) {
       const id = idOf(ctx);
       if (id) await attendance.recomputeManual(ctx.repo, id);
+      await stale(ctx.repo);
     },
   };
 
@@ -292,6 +317,23 @@ export function hrHooks(
     },
   };
 
+  const payrollRun: EntityHookSet = {
+    beforeCreate: (ctx) => payroll?.checkRun(ctx),
+    beforeUpdate: (ctx) => payroll?.checkRun(ctx),
+    beforeDelete() {
+      throw rule('run_not_deleted', 'A payroll run is cancelled, not deleted');
+    },
+  };
+  const loan: EntityHookSet = {
+    beforeCreate: (ctx) => payroll?.checkLoan(ctx),
+    beforeUpdate: (ctx) => payroll?.checkLoan(ctx),
+    beforeDelete: (ctx) => payroll?.beforeDeleteLoan(ctx),
+  };
+  const need = () => {
+    if (!payroll) throw rule('no_payroll', 'Payroll is not available');
+    return payroll;
+  };
+
   return {
     entityHooks: {
       [HOOK_KEYS.department]: department,
@@ -307,19 +349,41 @@ export function hrHooks(
       [HOOK_KEYS.salaryComponent]: salaryComponent,
       [HOOK_KEYS.salaryStructure]: salaryStructure,
       [HOOK_KEYS.salary]: salary,
+      [HOOK_KEYS.payrollRun]: payrollRun,
+      [HOOK_KEYS.loan]: loan,
     },
     workflowHooks: {
       async [WORKFLOW_HOOKS.eventApprove](ctx) {
         await employees.onApprove(ctx);
         await salaries.applyIncrement(ctx.repo, ctx.recordId);
+        await stale(ctx.repo);
       },
       [WORKFLOW_HOOKS.eventCancel]: (ctx) => employees.onCancel(ctx),
-      [WORKFLOW_HOOKS.leaveApprove]: (ctx) => leave.onApprove(ctx),
-      [WORKFLOW_HOOKS.leaveCancel]: (ctx) => leave.onCancel(ctx),
-      [WORKFLOW_HOOKS.adjustmentApprove]: (ctx) => attendance.onApproveAdjustment(ctx),
+      async [WORKFLOW_HOOKS.leaveApprove](ctx) {
+        await leave.onApprove(ctx);
+        await stale(ctx.repo);
+      },
+      async [WORKFLOW_HOOKS.leaveCancel](ctx) {
+        await leave.onCancel(ctx);
+        await stale(ctx.repo);
+      },
+      async [WORKFLOW_HOOKS.adjustmentApprove](ctx) {
+        await attendance.onApproveAdjustment(ctx);
+        await stale(ctx.repo);
+      },
       [WORKFLOW_HOOKS.adjustmentCancel]: (ctx) => attendance.onCancelAdjustment(ctx),
-      [WORKFLOW_HOOKS.salaryApprove]: (ctx) => salaries.onApprove(ctx),
+      async [WORKFLOW_HOOKS.salaryApprove](ctx) {
+        await salaries.onApprove(ctx);
+        await stale(ctx.repo);
+      },
       [WORKFLOW_HOOKS.salaryCancel]: (ctx) => salaries.onCancel(ctx),
+      [WORKFLOW_HOOKS.payrollApprove]: (ctx) => need().onApprove(ctx),
+      [WORKFLOW_HOOKS.payrollReopen]: (ctx) => need().onReopen(ctx),
+      [WORKFLOW_HOOKS.payrollPost]: (ctx) => need().onPost(ctx),
+      [WORKFLOW_HOOKS.payrollPay]: (ctx) => need().onPay(ctx),
+      [WORKFLOW_HOOKS.payrollCancel]: (ctx) => need().onCancel(ctx),
+      [WORKFLOW_HOOKS.loanApprove]: (ctx) => need().onApproveLoan(ctx),
+      [WORKFLOW_HOOKS.loanCancel]: (ctx) => need().onCancelLoan(ctx),
     },
   };
 }

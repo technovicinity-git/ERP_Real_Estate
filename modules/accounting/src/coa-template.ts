@@ -157,6 +157,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     G('2130', 'Accrued expenses', 'বকেয়া খরচ', 'liability', '2100'),
     A('2131', 'Salaries payable', 'প্রদেয় বেতন', 'liability', '2130'),
     A('2132', 'Utilities payable', 'প্রদেয় ইউটিলিটি বিল', 'liability', '2130'),
+    A('2133', 'Provident fund payable', 'প্রদেয় ভবিষ্য তহবিল', 'liability', '2130'),
     A('2140', 'Short-term bank loans', 'স্বল্পমেয়াদি ব্যাংক ঋণ', 'liability', '2100', {
       cashFlow: 'financing',
     }),
@@ -226,6 +227,13 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     A('5210', 'Registration and mutation expenses', 'রেজিস্ট্রেশন ও নামজারি খরচ', 'expense', '5200', {
       costCenter: true,
     }),
+    A(
+      '5211',
+      'Company’s provident fund contribution',
+      'কোম্পানির ভবিষ্য তহবিল অবদান',
+      'expense',
+      '5200',
+    ),
     G('5300', 'Selling and marketing expenses', 'বিক্রয় ও বিপণন ব্যয়', 'expense', '5000'),
     A('5301', 'Advertisement', 'বিজ্ঞাপন', 'expense', '5300'),
     A('5302', 'Sales commission', 'বিক্রয় কমিশন', 'expense', '5300', { costCenter: true }),
@@ -290,6 +298,10 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     'gh.project_support': '5106',
     'hr.salary_expense': '5201',
     'hr.salary_payable': '2131',
+    'hr.tax_payable': '2122',
+    'hr.pf_expense': '5211',
+    'hr.pf_payable': '2133',
+    'hr.staff_advances': '1134',
   },
 };
 

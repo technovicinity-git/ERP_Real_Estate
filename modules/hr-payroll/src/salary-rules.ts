@@ -60,6 +60,8 @@ export interface SalaryLineTerms {
   value: string;
   formula: unknown;
   inGross: boolean;
+  /** Counted in taxable income (the component's flag; earnings by default). */
+  taxable?: boolean;
   sortOrder: number;
 }
 

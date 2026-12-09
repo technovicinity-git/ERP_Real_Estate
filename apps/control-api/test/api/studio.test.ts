@@ -297,7 +297,7 @@ describe('designers (P3-09..P3-11)', () => {
     expect(ctx.base.entities.some((e) => e.key === 'hr_payroll.employee')).toBe(true);
     // Accounting declares its coded voucher grid and posting hooks (P4-03); HR its service
     // record, leave balance, attendance and salary cards and the event, leave, attendance
-    // correction and salary approval hooks (P7-01 to P7-04).
+    // correction and salary approval hooks (P7-01 to P7-04); the payroll run's and loan's (P7-05).
     expect(ctx.codeRefs.components.map((c) => (c as { key: string }).key)).toEqual([
       'acc.VoucherLines',
       'hr.EmployeeHistory',
@@ -320,6 +320,13 @@ describe('designers (P3-09..P3-11)', () => {
       'hr.attendance_adjustment.cancel',
       'hr.salary.apply',
       'hr.salary.cancel',
+      'hr.payroll_run.approve_run',
+      'hr.payroll_run.reopen',
+      'hr.payroll_run.post_run',
+      'hr.payroll_run.pay',
+      'hr.payroll_run.cancel',
+      'hr.loan.pay_out',
+      'hr.loan.cancel',
     ]);
     expect(ctx.permissions.map((p) => p.key)).toContain('hr.employee.read');
   });

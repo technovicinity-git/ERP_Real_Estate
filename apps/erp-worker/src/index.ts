@@ -37,7 +37,12 @@ import {
   ProjectFunds,
   ReplacementService,
 } from '@nexus/module-group-housing';
-import { AttendanceService, LeaveService } from '@nexus/module-hr-payroll';
+import {
+  AttendanceService,
+  LeaveService,
+  PayrollService,
+  SalaryService,
+} from '@nexus/module-hr-payroll';
 import {
   AfterSaleService,
   AUTOMATION_EVENTS,
@@ -189,7 +194,8 @@ const banking = accounting ? new BankingService(accounting) : undefined;
 const settingsOf = createSettingsReader(database.db, metadata);
 // Leave balances (P7-02): recomputed daily, so yearly and monthly accrual stay current; earned
 // leave counts the days worked from attendance (P7-03), as in erp-api.
-const leaveAccrual = modules.loaded.some((m) => m.key === 'hr_payroll')
+// Payroll runs (P7-05) are computed here: salaries, attendance and leave as in erp-api.
+const hr = modules.loaded.some((m) => m.key === 'hr_payroll')
   ? (() => {
       const settings = { settings: (tenantId: string) => settingsOf(tenantId) };
       const leave = new LeaveService(settings);
@@ -197,8 +203,18 @@ const leaveAccrual = modules.loaded.some((m) => m.key === 'hr_payroll')
       leave.useServiceDays((repo, emp, year, asOf) =>
         attendance.serviceDays(repo, emp, year, asOf),
       );
-      return { leave, enabled: () => modules.hasFeature('hr_payroll.leave') };
+      const salaries = new SalaryService({ numbering, ...settings });
+      const payroll = new PayrollService({
+        attendance,
+        salaries,
+        ...settings,
+        hasFeature: (key) => modules.hasFeature(key),
+      });
+      return { leave, payroll };
     })()
+  : undefined;
+const leaveAccrual = hr
+  ? { leave: hr.leave, enabled: () => modules.hasFeature('hr_payroll.leave') }
   : undefined;
 const collectionsForJobs =
   realEstate && accounting && banking
@@ -313,6 +329,7 @@ const worker = await startWorker({
     },
     crm,
     automationEvents,
+    hr?.payroll,
   ),
   // Same storage as erp-api (FILES_DIR): the orphan purge deletes their bytes (P1-08).
   catalog: createCatalog(
