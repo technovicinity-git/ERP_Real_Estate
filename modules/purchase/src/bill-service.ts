@@ -37,9 +37,25 @@ import {
 import { billJournal, billLineAmounts, netRate, priceMatch, proportionalValue } from './rules.js';
 import { purBillLines, purBills, purGrnLines, purGrns, purOrderLines } from './schema.js';
 
+/** What a posted bill or running bill withheld (BD compliance keeps the register, P8-03). */
+export interface WithheldDocument {
+  sourceEntity: string;
+  sourceId: string;
+  docNo: string | null;
+  date: string;
+  partyId: string;
+  /** The value VDS and TDS were worked out on (before VAT). */
+  base: string;
+  vds: string;
+  tds: string;
+}
+
 /**
  * VDS and TDS rates for a bill line (% of its taxable value). The default reads the settings
- * (goods = stock and non-stock items, services); BD compliance may register its own.
+ * (goods = stock and non-stock items, services); BD compliance registers its own (rates by the
+ * supplier's profile, stepped by the bill's amount) and keeps the register of what was withheld:
+ * `recorded` when a bill is posted, `withdrawn` before a posted one is cancelled (it may refuse,
+ * e.g. once the deduction was deposited).
  */
 export interface WithholdingProvider {
   rates(
@@ -48,8 +64,14 @@ export interface WithholdingProvider {
       supplier: { id: string; partyType: string; tin: string | null; bin: string | null };
       item: { id: string; code: string; itemType: string };
       settings: Record<string, unknown>;
+      /** The bill's value before VAT (TDS steps by it). */
+      amount?: string | null;
+      /** The bill's date (rates in force). */
+      date?: string | null;
     },
   ): Promise<{ vdsPct: string; tdsPct: string }>;
+  recorded?(repo: RepoContext, doc: WithheldDocument): Promise<void>;
+  withdrawn?(repo: RepoContext, source: { entity: string; id: string }): Promise<void>;
 }
 
 const pct = (value: unknown) => {
@@ -233,18 +255,25 @@ export class BillService extends ReceivingBase {
     repo: RepoContext,
     billId: string,
     supplierId: string,
+    billDate: string,
     open: readonly { orderLineId: string; grnLineId: string | null; qty: string }[],
   ) {
     if (!open.length) return;
     const supplier = await this.deps.parties.party(repo, supplierId);
     const settings = (await this.deps.settings?.(repo.tenantId)) ?? {};
-    const rows = [];
+    const found = [];
+    let amount = new Decimal(0);
     for (const o of open) {
       const [ol] = await repo.tx
         .select()
         .from(purOrderLines)
         .where(eq(purOrderLines.id, o.orderLineId));
       if (!ol) continue;
+      found.push({ o, ol });
+      amount = amount.add(new Decimal(o.qty).mul(netRate(ol.rate, ol.discountPct)));
+    }
+    const rows = [];
+    for (const { o, ol } of found) {
       const item = await this.deps.inventory.item(repo, ol.itemId, { active: false });
       const rates = supplier
         ? await this.withholding.rates(repo, {
@@ -256,6 +285,8 @@ export class BillService extends ReceivingBase {
             },
             item: { id: item.id, code: item.code, itemType: item.itemType },
             settings,
+            amount: amount.toFixed(2),
+            date: billDate,
           })
         : { vdsPct: '0.00', tdsPct: '0.00' };
       rows.push({
@@ -303,7 +334,7 @@ export class BillService extends ReceivingBase {
       supplierInvoiceNo: invoiceNo,
       supplierInvoiceDate: input.supplierInvoiceDate ?? null,
     });
-    await this.insertLines(repo, id, o.supplierId, open);
+    await this.insertLines(repo, id, o.supplierId, billDate, open);
     await this.recompute(repo, id);
     await audit(repo, 'create', BILL_ENTITY, id, { docNo, orderId: o.id, invoiceNo });
     return { id, docNo };
@@ -315,7 +346,13 @@ export class BillService extends ReceivingBase {
     const o = await this.orderRow(repo, b.orderId);
     await repo.tx.update(purBills).set({ supplierId: o.supplierId }).where(eq(purBills.id, b.id));
     if (!(await this.billLines(repo, b.id)).length)
-      await this.insertLines(repo, b.id, o.supplierId, await this.openToBill(repo, o.id));
+      await this.insertLines(
+        repo,
+        b.id,
+        o.supplierId,
+        b.billDate,
+        await this.openToBill(repo, o.id),
+      );
     await this.recompute(repo, b.id);
   }
 
@@ -629,6 +666,16 @@ export class BillService extends ReceivingBase {
       aggregate: BILL_AGGREGATE,
       aggregateId: bill.id,
     });
+    await this.withholding.recorded?.(repo, {
+      sourceEntity: BILL_ENTITY,
+      sourceId: bill.id,
+      docNo: bill.docNo,
+      date: bill.billDate,
+      partyId: bill.supplierId!,
+      base: bill.taxableTotal,
+      vds: bill.vdsTotal,
+      tds: bill.tdsTotal,
+    });
     await audit(repo, 'transition', BILL_ENTITY, bill.id, {
       to: 'posted',
       docNo: bill.docNo,
@@ -662,6 +709,7 @@ export class BillService extends ReceivingBase {
     if (!b.postedOn || b.cancelledOn) return;
     const reason = ctx.comment?.trim();
     if (!reason) throw rule('reason_required', 'Say why the bill is cancelled', 'comment');
+    await this.withholding.withdrawn?.(repo, { entity: BILL_ENTITY, id: b.id });
     if (b.voucherId) await this.deps.accounting.reverse(repo, b.voucherId, reason);
     const lines = await this.billLines(repo, b.id);
     const locked = await this.lockOrderLines(

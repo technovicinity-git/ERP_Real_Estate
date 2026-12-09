@@ -42,6 +42,7 @@ export const PRESET_DEFINITIONS: readonly PresetDefinition[] = [
       'real_estate.agents',
       'crm',
       'accounting.budgets',
+      'bd_compliance',
     ],
   },
   {
@@ -54,6 +55,7 @@ export const PRESET_DEFINITIONS: readonly PresetDefinition[] = [
       'real_estate.land_acquisition',
       'real_estate.agents',
       'crm',
+      'bd_compliance',
     ],
   },
   {

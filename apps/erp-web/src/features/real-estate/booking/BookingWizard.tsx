@@ -16,12 +16,12 @@ import {
 import {
   type BookingDetail,
   Decimal,
-  DUE_TYPES,
-  type DueType,
+  ENTERED_DUE_TYPES,
+  type EnteredDueType,
   type ScheduleRowInput,
   type UpdateBookingRequest,
 } from '@nexus/contracts';
-import { formatDateTime, type MessageKey } from '@nexus/i18n';
+import { formatDateTime, formatNumber, type MessageKey } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
   Button,
@@ -300,6 +300,12 @@ function Summary({ b }: { b: BookingDetail }) {
           ? row(t('re.wizard.discount'), <MoneyText amount={b.discountAmount} locale={locale} />)
           : null}
         {row(t('re.wizard.netPrice'), <MoneyText amount={b.amount} locale={locale} />)}
+        {b.vat
+          ? row(
+              t('re.wizard.vat', { pct: formatNumber(Number(b.vat.pct), { locale }) }),
+              <MoneyText amount={b.vat.amount} locale={locale} />,
+            )
+          : null}
         {row(t('re.wizard.bookingMoney'), <MoneyText amount={b.bookingMoney} locale={locale} />)}
       </dl>
       {b.needsApproval ? (
@@ -633,6 +639,15 @@ function PriceStep({ b, pending, edit, save }: StepProps & { save: SaveFn }) {
         <p className="text-xs text-muted-foreground">
           {locale === 'bn' ? b.amountInWords.bn : b.amountInWords.en}
         </p>
+        {b.vat ? (
+          <>
+            {line(
+              t('re.wizard.vat', { pct: formatNumber(Number(b.vat.pct), { locale }) }),
+              b.vat.amount,
+            )}
+            <p className="text-xs text-muted-foreground">{t('re.wizard.vatNote')}</p>
+          </>
+        ) : null}
       </dl>
     </div>
   );
@@ -666,13 +681,19 @@ function PlanStep({ b, pending, edit, save }: StepProps & { save: SaveFn }) {
   const custom = pending.schedule !== undefined ? pending.schedule !== null : b.scheduleCustom;
   const rows: ScheduleRowInput[] =
     (pending.schedule ?? null) ||
-    b.schedule.map((r) => ({
-      dueType: r.dueType,
-      label: r.label,
-      dueDate: r.dueDate,
-      milestoneKey: r.milestoneKey,
-      amount: r.amount,
-    }));
+    b.schedule.flatMap((r) =>
+      r.dueType === 'vat'
+        ? []
+        : [
+            {
+              dueType: r.dueType,
+              label: r.label,
+              dueDate: r.dueDate,
+              milestoneKey: r.milestoneKey,
+              amount: r.amount,
+            },
+          ],
+    );
   const total = sumOf(
     rows.map((r) => ({ amount: AMOUNT.test(String(r.amount)) ? String(r.amount) : '0' })),
   );
@@ -753,9 +774,9 @@ function PlanStep({ b, pending, edit, save }: StepProps & { save: SaveFn }) {
                       <NativeSelect
                         aria-label={t('re.wizard.rowType', { n: i + 1 })}
                         value={r.dueType}
-                        onChange={(e) => setRow(i, { dueType: e.target.value as DueType })}
+                        onChange={(e) => setRow(i, { dueType: e.target.value as EnteredDueType })}
                       >
-                        {DUE_TYPES.map((d) => (
+                        {ENTERED_DUE_TYPES.map((d) => (
                           <option key={d} value={d}>
                             {t(DUE_TYPE_KEYS[d])}
                           </option>
@@ -914,6 +935,16 @@ function ReviewStep({ b, save, go }: { b: BookingDetail; save: SaveFn; go: (n: n
             <MoneyText amount={b.amount} locale={locale} />
           </dd>
         </div>
+        {b.vat ? (
+          <div>
+            <dt className="text-muted-foreground">
+              {t('re.wizard.vat', { pct: formatNumber(Number(b.vat.pct), { locale }) })}
+            </dt>
+            <dd>
+              <MoneyText amount={b.vat.amount} locale={locale} />
+            </dd>
+          </div>
+        ) : null}
         <div>
           <dt className="text-muted-foreground">{t('re.wizard.documents')}</dt>
           <dd>{b.documentsMissing ? t('re.wizard.documentsLater') : t('re.wizard.documentsOk')}</dd>

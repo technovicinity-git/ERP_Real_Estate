@@ -188,6 +188,9 @@ Keys: `hr.department.*`, `hr.designation.*`, `hr.grade.*`, `hr.shift.*`, `hr.emp
 ### 4.11 Sales — general (P7-06)
 Keys: `sal.price_list.*`, `sal.invoice.*`, `sal.credit_note.*` (+ `approve`, + `allocate`), `sal.receipt.*` (+ `allocate`), `sal.statement.read|print`, menus `menu.sal.invoices`, `menu.sal.receipts`, `menu.sal.credit_notes`, `menu.sal.price_lists`, `menu.sal.statement`, `menu.sal.reports`, reports `report.sal.register`, `report.sal.receivables_aging`, `report.sal.vat_output`; feature `sales.quotations`: `sal.quotation.*`, `menu.sal.quotations`. Transitions `wf.sal_quotation.send|accept|reject|invoice|cancel`, `wf.sal_invoice.post|cancel`, `wf.sal_credit_note.submit|cancel`, `wf.sal_receipt.post|cancel`. Posting goes through the accounting service (no `acc.voucher.post` needed). The requester never approves their own credit note (workflow rule).
 
+### 4.12 BD compliance (P8-01, P8-03)
+Keys: `bd.vat_rate.*` (`read` also opens Tax setup; `create` loads the standard rates), `bd.withholding_rate.*`, `bd.tax_profile.*`, `bd.withholding.read` (the register; no write keys — the system writes it), `bd.tax_deposit.*`, `bd.certificate.*`, menus `menu.bd.setup`, `menu.bd.vat_rates`, `menu.bd.withholding_rates`, `menu.bd.tax_profiles`, `menu.bd.withholdings`, `menu.bd.tax_deposits`, `menu.bd.certificates`, reports `report.bd.withholding_register`, `report.bd.withholding_payable`. Transitions `wf.bd_tax_deposit.post|cancel`, `wf.bd_certificate.issue|cancel`. Posting goes through the accounting service.
+
 ## 5. Application security checklist
 - Zod validation on all inputs; output serialization through schemas.
 - Parameterized SQL only; identifier whitelist for dynamic metadata SQL.

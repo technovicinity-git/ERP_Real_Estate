@@ -797,7 +797,7 @@ export class WorkOrderService {
   }
 
   /** The deductions of a bill, VDS / TDS from the withholding provider (contractor work). */
-  private async rates(repo: RepoContext, w: WorkOrder) {
+  private async rates(repo: RepoContext, w: WorkOrder, on: { amount: string; date: string }) {
     const contractor = await this.deps.parties.party(repo, w.contractorId);
     if (!contractor) return { vdsPct: '0.00', tdsPct: '0.00' };
     return this.withholding.rates(repo, {
@@ -809,6 +809,8 @@ export class WorkOrderService {
       },
       item: { id: w.id, code: w.docNo ?? '', itemType: 'service' },
       settings: await this.settings(repo),
+      amount: on.amount,
+      date: on.date,
     });
   }
 
@@ -843,7 +845,10 @@ export class WorkOrderService {
       gross = gross.add(m.amount);
       measured.push({ line: l, wo, thisQty: m.thisQty, amount: m.amount });
     }
-    const { vdsPct, tdsPct } = await this.rates(repo, w);
+    const { vdsPct, tdsPct } = await this.rates(repo, w, {
+      amount: money(gross),
+      date: b.billDate,
+    });
     const deductions = runningBillDeductions({
       gross,
       retentionPct: w.retentionPct,
@@ -975,6 +980,16 @@ export class WorkOrderService {
       .update(purRunningBills)
       .set({ voucherId: v.voucherId, postedOn: today })
       .where(eq(purRunningBills.id, b.id));
+    await this.withholding.recorded?.(repo, {
+      sourceEntity: WORK_ENTITIES.runningBill,
+      sourceId: b.id,
+      docNo: b.docNo,
+      date: today,
+      partyId: w.contractorId,
+      base: e.gross,
+      vds: d.vds,
+      tds: d.tds,
+    });
     await audit(repo, 'transition', WORK_ENTITIES.runningBill, b.id, {
       to: 'posted',
       docNo: b.docNo,
@@ -1013,6 +1028,7 @@ export class WorkOrderService {
           'not_latest_bill',
           `Running bill ${later.docNo ?? ''} came after this one: cancel it first`,
         );
+      await this.withholding.withdrawn?.(repo, { entity: WORK_ENTITIES.runningBill, id: b.id });
       if (b.voucherId) await this.deps.accounting.reverse(repo, b.voucherId, reason);
       const woLines = await this.lockWoLines(repo, w.id);
       for (const l of await this.billLines(repo, b.id)) {

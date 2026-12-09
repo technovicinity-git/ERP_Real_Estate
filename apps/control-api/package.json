@@ -28,6 +28,7 @@
     "@nexus/db": "workspace:*",
     "@nexus/licensing": "workspace:*",
     "@nexus/module-accounting": "workspace:*",
+    "@nexus/module-bd-compliance": "workspace:*",
     "@nexus/module-core-admin": "workspace:*",
     "@nexus/module-crm": "workspace:*",
     "@nexus/module-group-housing": "workspace:*",

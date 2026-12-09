@@ -20,6 +20,7 @@ export {
   CUSTOM_SCHEDULE_APPROVAL_SETTING,
   DISCOUNT_APPROVAL_SETTING,
   type NumberIssuer,
+  type PropertyVatPort,
   type TransitionHookContext,
 } from './booking-service.js';
 export {
@@ -31,6 +32,7 @@ export {
   CollectionService,
   LATE_FEE_ORDER_SETTING,
   MONEY_RECEIPT_DOC_TYPE,
+  VAT_OUTPUT_MAPPING,
 } from './collection-service.js';
 export { COMMISSION_ENTITY, type CommissionDeps, CommissionService } from './commission-service.js';
 export {
@@ -105,6 +107,7 @@ export {
   holdExpiry,
   holdHours,
   isExtraDue,
+  isVatDue,
   lateFeeForDue,
   type LateFeePolicy,
   latestProgress,
@@ -138,6 +141,9 @@ export {
   type StatementReceipt,
   UNIT_TRANSITIONS,
   unitCode,
+  VAT_BASE_TYPES,
+  vatDuePlan,
+  type VatSyncDue,
 } from './rules.js';
 export { SALE_DOC_TYPE, SALE_ENTITY, type SaleDeps, SaleService } from './sale-service.js';
 export * as realEstateSchema from './schema.js';

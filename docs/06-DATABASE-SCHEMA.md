@@ -216,7 +216,7 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 | Inventory | `inv_uoms`, `inv_item_categories`, `inv_items`, `inv_item_uoms`, `inv_warehouses`, `inv_stock_moves`, `inv_stock_balances`, `inv_stock_openings`, `inv_stock_opening_lines` (built P6-01, P6-02); `inv_stock_issues`, `inv_stock_transfers`, `inv_stock_adjustments`, `inv_stock_counts` with their `_lines` (built P6-05) |
 | Sales (general) | `sal_price_lists`, `sal_price_list_items`, `sal_quotations`, `sal_quotation_lines`, `sal_invoices`, `sal_invoice_lines`, `sal_credit_notes`, `sal_credit_note_lines`, `sal_receipts`, `sal_receipt_allocations`, `sal_credit_allocations` (built P7-06) |
 | HR & Payroll | `hr_departments`, `hr_designations`, `hr_grades`, `hr_shifts`, `hr_employees`, `hr_employee_events`, `hr_holidays`, `hr_leave_types`, `hr_leave_balances`, `hr_leaves` (built P7-01, P7-02); `hr_attendance`, `hr_attendance_imports`, `hr_attendance_adjustments` (built P7-03); `hr_salary_components`, `hr_salary_structures`, `hr_salary_structure_lines`, `hr_employee_salaries`, `hr_employee_salary_lines` (built P7-04); `hr_payroll_runs`, `hr_payslips`, `hr_payslip_lines`, `hr_pay_adjustments`, `hr_loans`, `hr_tax_slabs`, `hr_tax_declarations` (built P7-05) |
-| BD Compliance | `bd_vat_registrations`, `bd_mushak_returns`, `bd_vds_certificates`, `bd_tds_certificates` |
+| BD Compliance | `bd_vat_rates`, `bd_withholding_rates`, `bd_withholding_slabs`, `bd_party_tax_profiles`, `bd_withholdings`, `bd_tax_deposits`, `bd_tax_deposit_lines`, `bd_certificates`, `bd_certificate_lines` (built P8-01, P8-03); Mushak returns come with P8-02. The company's BIN / TIN are on `companies` |
 | Payments | `pay_gateways`, `pay_transactions`, `pay_links` |
 
 `modules/purchase/migrations/0000_purchase_core.sql` (P6-03; company-scoped, standard columns, RLS):
@@ -384,6 +384,18 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 - `sal_receipts` (doc no. `SR`, `receipt_date`, customer, `method cash | bank_transfer | cheque | mobile`, `deposit_account_id` (a cash/bank account), `reference_no`, `amount` received, `vds_amount`, `ait_amount` withheld by the customer, `settled` = amount + VDS + AIT, `allocated`, `unallocated`, `status draft | posted | cancelled`, voucher) + `sal_receipt_allocations` (receipt, invoice, `amount > 0`).
 - `sal_credit_allocations` (credit note, invoice, `amount > 0`). An invoice's `received`/`credited` are the sums of the allocations of posted, not cancelled receipts and credit notes.
 - Report views (`security_invoker`): `rpt_sal_register` (posted invoices, credit notes as negative rows), `rpt_sal_aging` (posted invoices still owing, by days past due as of today: `not_due`, `d1_30`, `d31_60`, `d61_90`, `over_90`), `rpt_sal_vat_output` (VAT per line by rate, with the customer's BIN; credit notes negative).
+
+### 3.10 BD compliance (built P8-01, P8-03)
+`modules/bd-compliance/migrations/0000_bd_compliance.sql` (standard columns, RLS):
+- `bd_vat_rates` (code unique per company, name, `kind standard | reduced | zero | exempt | property`, `rate` %, for property rates `property_kind apartment | plot | commercial | parking`, `area_from` / `area_to` sft (inclusive, empty = open), `districts` (comma separated, empty = anywhere), `valid_from` / `valid_to`, `active`).
+- `bd_withholding_rates` (`kind vds | tds`, code unique per kind — service code or ITA section, name, `applies_to goods | services | both`, `is_default` (one active default per kind and use), `rate`, `rate_no_tin`, `min_amount`, validity, `slab_count`) + `bd_withholding_slabs` (rate, `amount_from`, `amount_to` (empty = no limit), `rate`).
+- `bd_party_tax_profiles` (party unique per company, `vds_rate_id`, `tds_rate_id`, `vds_exempt`, `tds_exempt`).
+- `bd_withholdings` — the register (`kind`, party, `source_entity` `purchase.bill` | `purchase.running_bill`, `source_id`, `source_doc_no`, `source_date`, `base_amount` (before VAT), `rate`, `amount > 0`, `status open | deposited | cancelled`, `deposit_id`, `certificate_id`, `cancelled_on`); one live row per source and kind (unique index); written in the transaction that posts or cancels the bill.
+- `bd_tax_deposits` (doc no. `TCH`, `kind`, `deposit_date`, period, `challan_no` (needed to post), `challan_date`, `bank_name`, `account_id` (cash / bank), `amount`, `line_count`, `status draft | posted | cancelled`, voucher, posted / cancelled on, reason) + `bd_tax_deposit_lines` (deduction, party, document, amount).
+- `bd_certificates` (doc no. `WHC`, `kind`, party, `issue_date`, period, `base_amount`, `amount`, `status draft | issued | cancelled`, issued / cancelled on) + `bd_certificate_lines` (deduction, document, date, base, amount).
+- Views `rpt_bd_withholdings` (the register with supplier TIN / BIN, challan and certificate) and `rpt_bd_withholdings_open` (not yet deposited).
+
+`modules/real-estate/migrations/0006_real_estate_property_vat.sql` (P8-01): `re_schedules.due_type` adds `vat`; `vat_for` (the price due a VAT due belongs to; set exactly on `vat` dues); a VAT due of a milestone may wait without a date; `re_bookings.vat_pct` / `vat_code` (the property VAT fixed when the booking is confirmed).
 
 ## 4. Ledger design (core of financial integrity)
 - `acc_vouchers` (header) + `acc_voucher_lines` (Dr/Cr lines). Posting creates `acc_ledger_entries` (one per line, denormalized with account, party, cost_center, project, date, amounts in transaction & base currency).

@@ -36,6 +36,7 @@ import {
   type AllocationLine,
   checkManualAllocation,
   dueStatus,
+  isVatDue,
   type OpenDue,
   PlanError,
   saleSummary,
@@ -59,6 +60,8 @@ export const BACKDATE_SETTING = 'real_estate.collection_backdate';
 export const ADVANCE_MAPPING = 're.customer_advance';
 export const RECEIVABLE_MAPPING = 're.customer_receivable';
 export const BOUNCE_CHARGE_SETTING = 'real_estate.cheque_bounce_charge';
+/** Output VAT on property sales (P8-01): a VAT due paid moves out of the customer's account. */
+export const VAT_OUTPUT_MAPPING = 're.vat_output';
 
 /** Income account of a penalty due when it is paid (null: not a penalty). */
 export function penaltyIncomeMapping(dueType: string, chargeKey: string | null): string | null {
@@ -472,12 +475,15 @@ export class CollectionService {
         })
         .where(eq(reSchedules.id, l.scheduleId))
         .returning();
-      // A late fee or charge paid is income now: out of the customer's account.
+      // A late fee or charge paid is income now, VAT paid is owed to the government (P8-01):
+      // either way out of the customer's account.
       let voucherId: string | null = null;
-      const income = penaltyIncomeMapping(due!.dueType, due!.chargeKey);
+      const vat = isVatDue(due!);
+      const income = vat ? VAT_OUTPUT_MAPPING : penaltyIncomeMapping(due!.dueType, due!.chargeKey);
       if (income) {
         target ??= await this.postingTarget(repo, c.bookingId);
-        const narration = `${due!.chargeKey ?? due!.dueType} paid${c.docNo ? ` · ${c.docNo}` : ''}`;
+        const what = vat ? 'VAT' : (due!.chargeKey ?? due!.dueType);
+        const narration = `${what} paid${c.docNo ? ` · ${c.docNo}` : ''}`;
         voucherId = (
           await this.deps.accounting.post(repo, {
             voucherType: 'journal',

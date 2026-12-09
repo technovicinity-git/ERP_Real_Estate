@@ -15,6 +15,10 @@ import {
   migrationsFolder as accountingMigrations,
 } from '@nexus/module-accounting';
 import {
+  manifest as bdCompliance,
+  migrationsFolder as bdComplianceMigrations,
+} from '@nexus/module-bd-compliance';
+import {
   manifest as coreAdmin,
   migrationsFolder as coreAdminMigrations,
 } from '@nexus/module-core-admin';
@@ -59,6 +63,7 @@ export const SHIPPED_MODULES: readonly ShippedModule[] = [
   { manifest: purchase, migrationsFolder: purchaseMigrations },
   { manifest: hrPayroll, migrationsFolder: hrPayrollMigrations },
   { manifest: sales, migrationsFolder: salesMigrations },
+  { manifest: bdCompliance, migrationsFolder: bdComplianceMigrations },
 ];
 
 export const MODULE_MANIFESTS: readonly ModuleManifest[] = SHIPPED_MODULES.map((m) => m.manifest);

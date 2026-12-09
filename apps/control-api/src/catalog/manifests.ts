@@ -2,6 +2,7 @@
 // P3-14's release registry will keep one set per runtime version; until then: this build's.
 import type { ModuleManifest } from '@nexus/core-metadata';
 import { manifest as accounting } from '@nexus/module-accounting';
+import { manifest as bdCompliance } from '@nexus/module-bd-compliance';
 import { manifest as coreAdmin } from '@nexus/module-core-admin';
 import { manifest as crm } from '@nexus/module-crm';
 import { manifest as groupHousing } from '@nexus/module-group-housing';
@@ -23,6 +24,7 @@ export const CATALOG_MANIFESTS: readonly ModuleManifest[] = [
   purchase,
   hrPayroll,
   sales,
+  bdCompliance,
 ];
 
 /** The runtime version these manifests ship with (packages require `>=` it). Matches @nexus/engine RUNTIME_VERSION of the same release. */

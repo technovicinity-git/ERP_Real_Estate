@@ -713,6 +713,16 @@ Price lists, quotations, invoices, credit notes and receipts use the generic ent
 
 Prints `sal_invoice` (A4, VAT per line) and `sal_receipt` (A5 landscape) via `/print`; reports `sal.register`, `sal.receivables_aging`, `sal.vat_output`.
 
+### 4.u6 BD compliance (built P8-01, P8-03)
+VAT rates, VDS / TDS rates (with steps), supplier tax profiles, challans and certificates use the generic entity API (`/e/bd_compliance.vat_rate`, `withholding_rate`, `tax_profile`, `tax_deposit`, `certificate`); the register `/e/bd_compliance.withholding` is read-only. Workflows: challan `post` (needs the challan number; Dr VDS / TDS payable per supplier, Cr the cash or bank account; 422 `challan_no_required`, `no_lines`, `already_deposited`) and `cancel` (reason; voucher reversed, deductions open again); certificate `issue` and `cancel`. A new challan or certificate saved without lines takes the open deductions of its kind (and supplier) in its period. Cancelling a supplier bill or running bill whose deduction is deposited or certified is refused (422 `withholding_deposited` / `withholding_certified`).
+
+| Route | Key |
+|---|---|
+| `GET /bd/overview` → `{vatRates, propertyRates, withholdingRates, profiles, propertyVat added\|none, open{vds{count, amount, oldest}, tds{…}}}` | `bd.vat_rate.read` |
+| `POST /bd/rates/load-standard` → `{vat[], withholding[]}` — the standard rates whose codes the company doesn't have (vendor data, to be checked against the law in force) | `bd.vat_rate.create` |
+
+Print `bd_certificate` (A4); reports `bd.withholding_register`, `bd.withholding_payable`. Real estate: `GET /real-estate/bookings/:id` adds `vat {pct, code, amount} | null` (property VAT on top of the price: fixed when confirmed, today's quote while open) and schedules carry `vat` dues; schedule rows entered by users (custom schedule, reschedule) can't be `vat`.
+
 ### 4.u2 Inventory (built P6-01, P6-02, P6-05)
 | Route | Key |
 |---|---|

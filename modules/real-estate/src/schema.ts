@@ -240,6 +240,9 @@ export const reBookings = pgTable('re_bookings', {
   scheduleCustom: boolean('schedule_custom').notNull().default(false),
   scheduleDraft: jsonb('schedule_draft'),
   documentsMissing: boolean('documents_missing').notNull().default(false),
+  /** Property VAT added on top of the price, fixed when confirmed (P8-01); null = none. */
+  vatPct: numeric('vat_pct', { precision: 5, scale: 2 }),
+  vatCode: text('vat_code'),
   step: smallint('step').notNull().default(1),
   ready: boolean('ready').notNull().default(false),
   note: text('note'),
@@ -301,6 +304,8 @@ export const reSchedules = pgTable('re_schedules', {
   /** Late fees (P5-11): charged up to this date, and how much in total (the cap). */
   lateFeeThrough: date('late_fee_through'),
   lateFeeTotal: money('late_fee_total').notNull().default('0'),
+  /** A `vat` due: the price due it carries VAT for (P8-01). */
+  vatFor: uuid('vat_for'),
 });
 
 export const reScheduleRevisions = pgTable('re_schedule_revisions', {

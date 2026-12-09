@@ -54,7 +54,7 @@ const header = `
 
 /** A due's own words (booking money, installment 3/36…). */
 const dueText = (type: string, part: string, label: string) =>
-  `{{#ifEq ${type} "booking_money"}}{{t "booking_money"}}{{/ifEq}}{{#ifEq ${type} "down_payment"}}{{t "down_payment"}}{{/ifEq}}{{#ifEq ${type} "installment"}}{{t "installment"}} {{number ${part}No}}/{{number ${part}Count}}{{/ifEq}}{{#ifEq ${type} "milestone"}}{{t "milestone"}}{{#if ${label}}} — {{${label}}}{{/if}}{{/ifEq}}{{#ifEq ${type} "charge"}}{{t "charge"}}{{#if ${label}}} — {{${label}}}{{/if}}{{/ifEq}}`;
+  `{{#ifEq ${type} "booking_money"}}{{t "booking_money"}}{{/ifEq}}{{#ifEq ${type} "down_payment"}}{{t "down_payment"}}{{/ifEq}}{{#ifEq ${type} "installment"}}{{t "installment"}} {{number ${part}No}}/{{number ${part}Count}}{{/ifEq}}{{#ifEq ${type} "milestone"}}{{t "milestone"}}{{#if ${label}}} — {{${label}}}{{/if}}{{/ifEq}}{{#ifEq ${type} "charge"}}{{t "charge"}}{{#if ${label}}} — {{${label}}}{{/if}}{{/ifEq}}{{#ifEq ${type} "vat"}}{{t "vat"}}{{/ifEq}}`;
 
 const scheduleTable = `
 <table class="lines">
@@ -236,6 +236,7 @@ const COMMON: Record<string, [string, string]> = {
   installment: ['Installment', 'কিস্তি'],
   milestone: ['Milestone', 'মাইলফলক'],
   charge: ['Charge', 'চার্জ'],
+  vat: ['VAT', 'ভ্যাট'],
   floor: ['floor', 'তলা'],
   sft: ['sft', 'বর্গফুট'],
   unit: ['Unit', 'ইউনিট'],

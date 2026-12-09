@@ -43,6 +43,13 @@
       "when": 1797400000000,
       "tag": "0005_real_estate_rental_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798300000000,
+      "tag": "0006_real_estate_property_vat",
+      "breakpoints": true
     }
   ]
 }

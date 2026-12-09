@@ -8,6 +8,7 @@ import { meFixture } from '../test/fixtures/me';
 import { FakeNotifications } from '../test/fixtures/notifications';
 import { MockAccounting } from './mock-accounting';
 import { MockAdmin } from './mock-admin';
+import { MockBd } from './mock-bd';
 import { MockCrm } from './mock-crm';
 import { MockGroupHousing } from './mock-group-housing';
 import { memberMe } from './mock-group-portal';
@@ -62,6 +63,8 @@ export class MockApi {
   readonly purchase = new MockPurchase();
   /** General sales: the customer statement and sales reports (P7-06). */
   readonly salesGeneral = new MockSalesGeneral();
+  /** BD compliance: the tax setup overview and standard rates (P8-01, P8-03). */
+  readonly bd = new MockBd();
   /** Group housing lands, members and Groups (P5b-02/03). */
   groupHousing = new MockGroupHousing();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
@@ -344,6 +347,7 @@ export class MockApi {
             request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
           );
         }
+        if (this.bd.claims(path)) return this.bd.handle(route, request.method(), path);
         if (this.salesGeneral.claims(path))
           return this.salesGeneral.handle(route, request.method(), path, url.searchParams);
         if (this.purchase.claims(path)) {
