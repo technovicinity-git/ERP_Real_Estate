@@ -1,6 +1,6 @@
 // Reading import files (P2-17): CSV (RFC 4180, UTF-8, BOM stripped) and XLSX (first sheet) →
-// header row + rows of text cells. Dates in XLSX come back as YYYY-MM-DD, numbers as their
-// written value; everything is checked per field type afterwards.
+// header row + rows of text cells. Dates in XLSX come back as YYYY-MM-DD (with " HH:MM" when the
+// cell has a time; a time-only cell as HH:MM), numbers as their written value; everything is checked per field type afterwards.
 import ExcelJS from 'exceljs';
 
 export interface ParsedSheet {
@@ -52,8 +52,14 @@ export async function parseXlsx(bytes: Buffer): Promise<ParsedSheet> {
   if (!ws) return { headers: [], rows: [] };
   const text = (v: ExcelJS.CellValue): string => {
     if (v === null || v === undefined) return '';
-    if (v instanceof Date)
-      return `${v.getUTCFullYear()}-${pad(v.getUTCMonth() + 1)}-${pad(v.getUTCDate())}`;
+    if (v instanceof Date) {
+      const date = `${v.getUTCFullYear()}-${pad(v.getUTCMonth() + 1)}-${pad(v.getUTCDate())}`;
+      const secs = v.getUTCHours() * 3600 + v.getUTCMinutes() * 60 + v.getUTCSeconds();
+      if (!secs) return date;
+      const time = `${pad(v.getUTCHours())}:${pad(v.getUTCMinutes())}`;
+      // A time-only cell is a time on Excel's day zero (1899-12-30).
+      return date === '1899-12-30' ? time : `${date} ${time}`;
+    }
     if (typeof v === 'object') {
       if ('result' in v) return text(v.result);
       if ('text' in v) return String(v.text);

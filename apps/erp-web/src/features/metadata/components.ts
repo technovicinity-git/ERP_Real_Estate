@@ -6,8 +6,11 @@ import { VoucherLines } from '../accounting/VoucherLines';
 import { GroupBuilder } from '../group-housing/GroupBuilder';
 import { LandUnits } from '../group-housing/LandUnits';
 import { PortalAccessCard } from '../group-housing/Portal';
+import { AttendanceMonth } from '../hr/AttendanceMonth';
 import { EmployeeHistory } from '../hr/EmployeeHistory';
+import { EmployeeSalary } from '../hr/EmployeeSalary';
 import { LeaveBalances } from '../hr/LeaveBalances';
+import { SalaryPreview } from '../hr/SalaryPreview';
 import { CountLoad } from '../inventory/CountLoad';
 import { ItemStock } from '../inventory/ItemStock';
 import { BillMatch } from '../purchase/BillMatch';
@@ -22,8 +25,11 @@ export const COMPONENTS: ComponentRegistry = {
   'gh.LandUnits': LandUnits,
   'gh.GroupBuilder': GroupBuilder,
   'gh.PortalAccess': PortalAccessCard,
+  'hr.AttendanceMonth': AttendanceMonth,
   'hr.EmployeeHistory': EmployeeHistory,
+  'hr.EmployeeSalary': EmployeeSalary,
   'hr.LeaveBalances': LeaveBalances,
+  'hr.SalaryPreview': SalaryPreview,
   'inv.CountLoad': CountLoad,
   'inv.ItemStock': ItemStock,
   'pur.BillMatch': BillMatch,

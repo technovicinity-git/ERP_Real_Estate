@@ -3,7 +3,17 @@
 // employee record, lifecycle events, holidays, leave types, balances and applications); these
 // must match.
 import { standardColumns } from '@nexus/db';
-import { boolean, date, integer, numeric, pgTable, text, time, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  date,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  time,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 const days = (name: string) => numeric(name, { precision: 6, scale: 1 });
 const money = (name: string) => numeric(name, { precision: 18, scale: 2 });
@@ -155,4 +165,126 @@ export const hrLeaves = pgTable('hr_leaves', {
   approvedOn: date('approved_on'),
   cancelledOn: date('cancelled_on'),
   cancelReason: text('cancel_reason'),
+});
+
+// ------------------------------------------------------------------ attendance (P7-03)
+
+export const hrAttendance = pgTable('hr_attendance', {
+  ...standardColumns({ companyScoped: true }),
+  employeeId: uuid('employee_id').notNull(),
+  workDate: date('work_date').notNull(),
+  status: text('status').notNull(),
+  shiftId: uuid('shift_id'),
+  inTime: time('in_time'),
+  outTime: time('out_time'),
+  workedMinutes: integer('worked_minutes'),
+  lateMinutes: integer('late_minutes').notNull().default(0),
+  earlyMinutes: integer('early_minutes').notNull().default(0),
+  overtimeMinutes: integer('overtime_minutes').notNull().default(0),
+  incomplete: boolean('incomplete').notNull().default(false),
+  source: text('source').notNull().default('manual'),
+  importId: uuid('import_id'),
+  adjusted: boolean('adjusted').notNull().default(false),
+  leaveId: uuid('leave_id'),
+  note: text('note'),
+});
+
+export const hrAttendanceImports = pgTable('hr_attendance_imports', {
+  ...standardColumns({ companyScoped: true }),
+  fileId: uuid('file_id').notNull(),
+  fileName: text('file_name').notNull(),
+  format: text('format').notNull(),
+  fromDate: date('from_date').notNull(),
+  toDate: date('to_date').notNull(),
+  markAbsent: boolean('mark_absent').notNull().default(true),
+  totalRows: integer('total_rows').notNull().default(0),
+  failedRows: integer('failed_rows').notNull().default(0),
+  daysWritten: integer('days_written').notNull().default(0),
+  daysKept: integer('days_kept').notNull().default(0),
+  errors: jsonb('errors').$type<{ row: number; message: string }[]>().notNull().default([]),
+});
+
+export const hrAttendanceAdjustments = pgTable('hr_attendance_adjustments', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no'),
+  employeeId: uuid('employee_id').notNull(),
+  workDate: date('work_date').notNull(),
+  inTime: time('in_time'),
+  outTime: time('out_time'),
+  newStatus: text('new_status'),
+  reason: text('reason').notNull(),
+  status: text('status').notNull().default('draft'),
+  appliedOn: date('applied_on'),
+  cancelledOn: date('cancelled_on'),
+  cancelReason: text('cancel_reason'),
+});
+
+// ------------------------------------------------------------------ salary (P7-04)
+
+export const hrSalaryComponents = pgTable('hr_salary_components', {
+  ...standardColumns({ companyScoped: true }),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  nameBn: text('name_bn'),
+  kind: text('kind').notNull(),
+  role: text('role').notNull().default('other'),
+  calc: text('calc').notNull(),
+  value: numeric('value', { precision: 18, scale: 4 }).notNull().default('0'),
+  formula: jsonb('formula'),
+  inGross: boolean('in_gross').notNull().default(true),
+  taxable: boolean('taxable').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(100),
+  active: boolean('active').notNull().default(true),
+});
+
+export const hrSalaryStructures = pgTable('hr_salary_structures', {
+  ...standardColumns({ companyScoped: true }),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  nameBn: text('name_bn'),
+  description: text('description'),
+  active: boolean('active').notNull().default(true),
+});
+
+export const hrSalaryStructureLines = pgTable('hr_salary_structure_lines', {
+  ...standardColumns({ companyScoped: true }),
+  structureId: uuid('structure_id').notNull(),
+  componentId: uuid('component_id').notNull(),
+  calc: text('calc'),
+  value: numeric('value', { precision: 18, scale: 4 }),
+  formula: jsonb('formula'),
+  sortOrder: integer('sort_order'),
+});
+
+export const hrEmployeeSalaries = pgTable('hr_employee_salaries', {
+  ...standardColumns({ companyScoped: true }),
+  docNo: text('doc_no'),
+  employeeId: uuid('employee_id').notNull(),
+  structureId: uuid('structure_id').notNull(),
+  gross: money('gross').notNull(),
+  effectiveFrom: date('effective_from').notNull(),
+  earnings: money('earnings').notNull().default('0'),
+  deductions: money('deductions').notNull().default('0'),
+  net: money('net').notNull().default('0'),
+  source: text('source').notNull().default('manual'),
+  eventId: uuid('event_id'),
+  note: text('note'),
+  status: text('status').notNull().default('draft'),
+  approvedOn: date('approved_on'),
+  cancelledOn: date('cancelled_on'),
+  cancelReason: text('cancel_reason'),
+});
+
+export const hrEmployeeSalaryLines = pgTable('hr_employee_salary_lines', {
+  ...standardColumns({ companyScoped: true }),
+  salaryId: uuid('salary_id').notNull(),
+  componentId: uuid('component_id').notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  nameBn: text('name_bn'),
+  kind: text('kind').notNull(),
+  role: text('role').notNull(),
+  calc: text('calc').notNull(),
+  amount: money('amount').notNull().default('0'),
+  sortOrder: integer('sort_order').notNull().default(100),
 });

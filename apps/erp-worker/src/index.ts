@@ -37,7 +37,7 @@ import {
   ProjectFunds,
   ReplacementService,
 } from '@nexus/module-group-housing';
-import { LeaveService } from '@nexus/module-hr-payroll';
+import { AttendanceService, LeaveService } from '@nexus/module-hr-payroll';
 import {
   AfterSaleService,
   AUTOMATION_EVENTS,
@@ -187,12 +187,18 @@ const holdExpiry = realEstate ? { service: realEstate } : undefined;
 // Customer advances applied to dues that fell due (P5-10), daily.
 const banking = accounting ? new BankingService(accounting) : undefined;
 const settingsOf = createSettingsReader(database.db, metadata);
-// Leave balances (P7-02): recomputed daily, so yearly and monthly accrual stay current.
+// Leave balances (P7-02): recomputed daily, so yearly and monthly accrual stay current; earned
+// leave counts the days worked from attendance (P7-03), as in erp-api.
 const leaveAccrual = modules.loaded.some((m) => m.key === 'hr_payroll')
-  ? {
-      leave: new LeaveService({ settings: (tenantId) => settingsOf(tenantId) }),
-      enabled: () => modules.hasFeature('hr_payroll.leave'),
-    }
+  ? (() => {
+      const settings = { settings: (tenantId: string) => settingsOf(tenantId) };
+      const leave = new LeaveService(settings);
+      const attendance = new AttendanceService({ leave, ...settings });
+      leave.useServiceDays((repo, emp, year, asOf) =>
+        attendance.serviceDays(repo, emp, year, asOf),
+      );
+      return { leave, enabled: () => modules.hasFeature('hr_payroll.leave') };
+    })()
   : undefined;
 const collectionsForJobs =
   realEstate && accounting && banking

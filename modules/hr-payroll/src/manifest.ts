@@ -5,7 +5,11 @@
 // cost centres), the full employee record with its party, lifecycle events approved through the
 // inbox and the service record. P7-02 (feature hr_payroll.leave): leave types, balances, leave
 // applications with approval and the leave calendar; company holidays (core: attendance uses
-// them too). Attendance and payroll are features; their logic comes with P7-03 to P7-05.
+// them too). P7-03 (feature hr_payroll.attendance): device/sheet imports worked out by shift,
+// holidays, weekly off and leave; days entered by hand; corrections with approval; the monthly
+// summary. P7-04 (feature hr_payroll.payroll): salary components with formulas, structures,
+// employees' salaries approved through the inbox and increments that make the next salary.
+// Payroll runs come with P7-05.
 import {
   CRUD_ACTIONS,
   defineModule,
@@ -14,9 +18,18 @@ import {
   menuPermissions,
 } from '@nexus/core-metadata';
 
+import { ADJUSTMENT_ENTITY } from './attendance-service.js';
 import { EMPLOYEE_ENTITY, EVENT_ENTITY, HR_DOC_TYPES } from './employee-service.js';
 import { WORKFLOW_HOOKS } from './hooks.js';
 import { LEAVE_ACCRUAL_JOB, LEAVE_ENTITY, LEAVE_TYPE_ENTITY } from './leave-service.js';
+import {
+  adjustmentWorkflow,
+  attendanceEntities,
+  attendanceForms,
+  attendanceReports,
+  attendanceSettings,
+  attendanceViews,
+} from './metadata-attendance.js';
 import {
   hrSettings,
   leaveEntities,
@@ -25,54 +38,12 @@ import {
   leaveWorkflow,
 } from './metadata-leave.js';
 import { eventWorkflow, orgEntities, orgForms, orgViews } from './metadata-org.js';
+import { salaryEntities, salaryForms, salaryViews, salaryWorkflow } from './metadata-salary.js';
+import { SALARY_ENTITIES } from './salary-service.js';
 
 const t = (en: string, bn: string) => ({ en, bn });
 type Label = { en: string; bn: string };
 const hook = (key: string, label: Label, entity: string) => ({ key, label, entity });
-
-const attendance = {
-  key: 'hr_payroll.attendance',
-  module: 'hr_payroll',
-  table: 'hr_attendance',
-  label: t('Attendance', 'হাজিরা'),
-  labelPlural: t('Attendance', 'হাজিরা'),
-  scope: 'company',
-  kind: 'transaction',
-  titleField: 'work_date',
-  searchFields: [],
-  permissionsKey: 'hr.attendance',
-  auditLevel: 'changes',
-  fields: [
-    {
-      key: 'employee_id',
-      type: 'lookup',
-      label: t('Employee', 'কর্মী'),
-      storage: 'column',
-      required: true,
-      lookup: { entity: 'hr_payroll.employee', displayField: 'full_name' },
-    },
-    {
-      key: 'work_date',
-      type: 'date',
-      label: t('Date', 'তারিখ'),
-      storage: 'column',
-      required: true,
-    },
-    {
-      key: 'status',
-      type: 'select',
-      label: t('Status', 'অবস্থা'),
-      storage: 'column',
-      required: true,
-      options: [
-        { value: 'present', label: t('Present', 'উপস্থিত') },
-        { value: 'late', label: t('Late', 'দেরি') },
-        { value: 'absent', label: t('Absent', 'অনুপস্থিত') },
-        { value: 'leave', label: t('Leave', 'ছুটি') },
-      ],
-    },
-  ],
-} satisfies EntityDefinitionInput;
 
 const payrollRun = {
   key: 'hr_payroll.payroll_run',
@@ -149,10 +120,21 @@ export const manifest = defineModule({
       key: 'hr_payroll.attendance',
       label: t('Attendance', 'হাজিরা'),
       owns: {
-        entities: ['hr_payroll.attendance'],
-        menus: ['hr.attendance'],
-        views: ['attendance.list'],
+        entities: ['hr_payroll.attendance', ADJUSTMENT_ENTITY],
+        documentTypes: [HR_DOC_TYPES.attendanceAdjustment],
+        permissions: [
+          'hr.attendance.*',
+          'hr.attendance_adjustment.*',
+          'menu.hr.attendance',
+          'menu.hr.attendance_adjustments',
+          'menu.hr.attendance_import',
+        ],
+        workflows: ['hr_attendance_adjustment'],
+        forms: ['attendance.default', 'attendance_adjustment.default'],
+        views: ['attendance.list', 'attendance_adjustment.list'],
+        menus: ['hr.attendance', 'hr.attendance_adjustments', 'hr.attendance_import'],
         reports: ['hr.attendance_summary'],
+        settings: ['hr_payroll.attendance.*'],
         routes: ['/hr/attendance*'],
       },
     },
@@ -160,12 +142,31 @@ export const manifest = defineModule({
       key: 'hr_payroll.payroll',
       label: t('Payroll', 'বেতন'),
       owns: {
-        entities: ['hr_payroll.payroll_run'],
+        entities: [
+          'hr_payroll.payroll_run',
+          SALARY_ENTITIES.component,
+          SALARY_ENTITIES.structure,
+          SALARY_ENTITIES.structureLine,
+          SALARY_ENTITIES.salary,
+          SALARY_ENTITIES.salaryLine,
+        ],
+        documentTypes: [HR_DOC_TYPES.salary],
+        permissions: [
+          'hr.salary_component.*',
+          'hr.salary_structure.*',
+          'hr.salary.*',
+          'menu.hr.salary_components',
+          'menu.hr.salary_structures',
+          'menu.hr.salaries',
+        ],
+        workflows: ['hr_employee_salary'],
+        forms: ['salary_structure.default', 'employee_salary.default'],
+        views: ['salary_component.list', 'salary_structure.list', 'employee_salary.list'],
         fieldGroups: {
           'hr_payroll.employee': ['payroll'],
           'hr_payroll.employee_event': ['payroll'],
         },
-        menus: ['hr.payroll_runs'],
+        menus: ['hr.payroll_runs', 'hr.salary_components', 'hr.salary_structures', 'hr.salaries'],
         reports: ['hr.salary_sheet'],
         settings: ['hr_payroll.payroll.*'],
         routes: ['/hr/payroll*'],
@@ -217,6 +218,20 @@ export const manifest = defineModule({
       defaultFormat: '{PREFIX}-{FY}-{#####}',
       defaultReset: 'fiscal_yearly',
     },
+    {
+      key: HR_DOC_TYPES.attendanceAdjustment,
+      label: t('Attendance correction', 'হাজিরা সংশোধন'),
+      prefix: 'ATA',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: HR_DOC_TYPES.salary,
+      label: t('Salary assignment', 'বেতন নির্ধারণ'),
+      prefix: 'SAL',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
   ],
   components: [
     {
@@ -228,6 +243,21 @@ export const manifest = defineModule({
       key: 'hr.LeaveBalances',
       label: t('Leave balances of the year', 'বছরের ছুটির ব্যালান্স'),
       entity: EMPLOYEE_ENTITY,
+    },
+    {
+      key: 'hr.AttendanceMonth',
+      label: t('Attendance of a month', 'মাসের হাজিরা'),
+      entity: EMPLOYEE_ENTITY,
+    },
+    {
+      key: 'hr.EmployeeSalary',
+      label: t('Current salary and its history', 'বর্তমান বেতন ও এর ইতিহাস'),
+      entity: EMPLOYEE_ENTITY,
+    },
+    {
+      key: 'hr.SalaryPreview',
+      label: t('Try a gross on the structure', 'কাঠামোতে মোট বেতন যাচাই'),
+      entity: SALARY_ENTITIES.structure,
     },
   ],
   hooks: [
@@ -249,6 +279,29 @@ export const manifest = defineModule({
       WORKFLOW_HOOKS.leaveCancel,
       t('Cancel leave: approved days go back', 'ছুটি বাতিল: অনুমোদিত দিন ফেরত'),
       LEAVE_ENTITY,
+    ),
+    hook(
+      WORKFLOW_HOOKS.adjustmentApprove,
+      t('Apply an approved attendance correction to the day', 'অনুমোদিত হাজিরা সংশোধন দিনে প্রয়োগ'),
+      ADJUSTMENT_ENTITY,
+    ),
+    hook(
+      WORKFLOW_HOOKS.adjustmentCancel,
+      t('Cancel a draft attendance correction', 'খসড়া হাজিরা সংশোধন বাতিল'),
+      ADJUSTMENT_ENTITY,
+    ),
+    hook(
+      WORKFLOW_HOOKS.salaryApprove,
+      t(
+        'Approve a salary: it takes effect and sets the employee’s gross',
+        'বেতন অনুমোদন: কার্যকর হয় ও কর্মীর মোট বেতন নির্ধারণ করে',
+      ),
+      SALARY_ENTITIES.salary,
+    ),
+    hook(
+      WORKFLOW_HOOKS.salaryCancel,
+      t('Cancel a draft salary', 'খসড়া বেতন বাতিল'),
+      SALARY_ENTITIES.salary,
     ),
   ],
   permissions: [
@@ -279,7 +332,34 @@ export const manifest = defineModule({
         risk: 'high',
       },
     ]),
-    ...entityPermissions('hr.attendance', t('attendance', 'হাজিরা'), [...CRUD_ACTIONS, 'import']),
+    ...entityPermissions('hr.attendance', t('attendance', 'হাজিরা'), [
+      ...CRUD_ACTIONS,
+      'import',
+      { action: 'approve', label: t('Approve attendance corrections', 'হাজিরা সংশোধন অনুমোদন') },
+    ]),
+    ...entityPermissions(
+      'hr.attendance_adjustment',
+      t('attendance corrections', 'হাজিরা সংশোধন'),
+      CRUD_ACTIONS,
+    ),
+    ...entityPermissions(
+      'hr.salary_component',
+      t('salary components', 'বেতনের উপাদান'),
+      CRUD_ACTIONS,
+    ),
+    ...entityPermissions(
+      'hr.salary_structure',
+      t('salary structures', 'বেতন কাঠামো'),
+      CRUD_ACTIONS,
+    ),
+    ...entityPermissions('hr.salary', t('employees’ salaries', 'কর্মীদের বেতন'), [
+      ...CRUD_ACTIONS,
+      {
+        action: 'approve',
+        label: t('Approve employees’ salaries', 'কর্মীদের বেতন অনুমোদন'),
+        risk: 'high',
+      },
+    ]),
     ...entityPermissions('hr.payroll_run', t('payroll runs', 'বেতন প্রস্তুতি'), [
       ...CRUD_ACTIONS,
       'approve',
@@ -297,25 +377,25 @@ export const manifest = defineModule({
       { key: 'hr.leaves', label: t('Leave', 'ছুটি') },
       { key: 'hr.leave_types', label: t('Leave types', 'ছুটির ধরনসমূহ') },
       { key: 'hr.attendance', label: t('Attendance', 'হাজিরা') },
+      { key: 'hr.attendance_adjustments', label: t('Attendance corrections', 'হাজিরা সংশোধন') },
+      { key: 'hr.attendance_import', label: t('Import attendance', 'হাজিরা ইমপোর্ট') },
+      { key: 'hr.salary_components', label: t('Salary components', 'বেতনের উপাদানসমূহ') },
+      { key: 'hr.salary_structures', label: t('Salary structures', 'বেতন কাঠামো') },
+      { key: 'hr.salaries', label: t('Employees’ salaries', 'কর্মীদের বেতন') },
       { key: 'hr.payroll_runs', label: t('Payroll runs', 'বেতন প্রস্তুতি') },
     ]),
   ],
   metadata: {
-    entities: [...orgEntities, ...leaveEntities, attendance, payrollRun],
-    forms: [...orgForms, ...leaveForms],
-    views: [
-      ...orgViews,
-      ...leaveViews,
-      {
-        key: 'attendance.list',
-        entity: 'hr_payroll.attendance',
-        type: 'table',
-        columns: [{ field: 'work_date' }, { field: 'employee_id' }, { field: 'status' }],
-        quickFilters: ['status'],
-        sort: [{ field: 'work_date', dir: 'desc' }],
-      },
+    entities: [
+      ...orgEntities,
+      ...leaveEntities,
+      ...attendanceEntities,
+      ...salaryEntities,
+      payrollRun,
     ],
-    workflows: [eventWorkflow, leaveWorkflow],
+    forms: [...orgForms, ...leaveForms, ...attendanceForms, ...salaryForms],
+    views: [...orgViews, ...leaveViews, ...attendanceViews, ...salaryViews],
+    workflows: [eventWorkflow, leaveWorkflow, adjustmentWorkflow, salaryWorkflow],
     reports: [
       {
         key: 'hr.employee_list',
@@ -329,17 +409,7 @@ export const manifest = defineModule({
         ],
         orderBy: [{ expr: 'code', dir: 'asc' }],
       },
-      {
-        key: 'hr.attendance_summary',
-        label: t('Attendance summary', 'হাজিরা সারাংশ'),
-        category: 'hr',
-        source: { entity: 'hr_payroll.attendance', joins: [] },
-        columns: [
-          { key: 'status', expr: 'status', label: t('Status', 'অবস্থা') },
-          { key: 'days', expr: 'count(*)', label: t('Days', 'দিন'), format: 'number' },
-        ],
-        groupBy: ['status'],
-      },
+      ...attendanceReports,
       {
         key: 'hr.salary_sheet',
         label: t('Salary sheet', 'বেতন শিট'),
@@ -432,6 +502,36 @@ export const manifest = defineModule({
             path: '/e/hr_payroll/attendance',
           },
           {
+            key: 'hr.attendance_adjustments',
+            label: t('Attendance corrections', 'হাজিরা সংশোধন'),
+            icon: 'edit',
+            path: '/e/hr_payroll/attendance_adjustment',
+          },
+          {
+            key: 'hr.attendance_import',
+            label: t('Import attendance', 'হাজিরা ইমপোর্ট'),
+            icon: 'upload',
+            path: '/hr/attendance/import',
+          },
+          {
+            key: 'hr.salaries',
+            label: t('Employees’ salaries', 'কর্মীদের বেতন'),
+            icon: 'payroll',
+            path: '/e/hr_payroll/employee_salary',
+          },
+          {
+            key: 'hr.salary_structures',
+            label: t('Salary structures', 'বেতন কাঠামো'),
+            icon: 'settings',
+            path: '/e/hr_payroll/salary_structure',
+          },
+          {
+            key: 'hr.salary_components',
+            label: t('Salary components', 'বেতনের উপাদানসমূহ'),
+            icon: 'settings',
+            path: '/e/hr_payroll/salary_component',
+          },
+          {
             key: 'hr.payroll_runs',
             label: t('Payroll runs', 'বেতন প্রস্তুতি'),
             icon: 'payroll',
@@ -449,6 +549,7 @@ export const manifest = defineModule({
     ],
     settings: [
       ...hrSettings,
+      ...attendanceSettings,
       {
         key: 'hr_payroll.probation_months',
         type: 'int',

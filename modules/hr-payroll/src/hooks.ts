@@ -6,14 +6,34 @@
 //   - lifecycle events: draft rules, applied on approval (workflow `hr_employee_event`);
 //   - leave types in use keep their accrual and aren't deleted; holidays are unique per date;
 //   - leave applications: draft rules, the days they take, approval uses the balance and
-//     cancelling gives it back (workflow `hr_leave`, leave-service.ts).
+//     cancelling gives it back (workflow `hr_leave`, leave-service.ts);
+//   - attendance days entered by hand are checked and worked out; days from the device or a
+//     correction change only through an attendance correction (workflow
+//     `hr_attendance_adjustment`, attendance-service.ts, P7-03);
+//   - salary components in use keep their kind and role; structures are checked as a whole;
+//     employees' salaries are broken down on save and take effect on approval (workflow
+//     `hr_employee_salary`); an approved increment event makes the next salary, and once an
+//     employee's pay comes from a salary their gross isn't edited by hand (salary-service.ts,
+//     P7-04).
 import type { RepoContext } from '@nexus/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
+import {
+  ADJUSTMENT_ENTITY,
+  ATTENDANCE_ENTITY,
+  type AttendanceService,
+} from './attendance-service.js';
 import { EMPLOYEE_ENTITY, type EmployeeService, EVENT_ENTITY } from './employee-service.js';
 import { LEAVE_ENTITY, LEAVE_TYPE_ENTITY, type LeaveService } from './leave-service.js';
-import { hrDepartments, hrEmployees, hrLeaveBalances, hrLeaves } from './schema.js';
+import { SALARY_ENTITIES, type SalaryService } from './salary-service.js';
+import {
+  hrDepartments,
+  hrEmployees,
+  hrEmployeeSalaries,
+  hrLeaveBalances,
+  hrLeaves,
+} from './schema.js';
 import {
   type EntityHookContext,
   type EntityHookSet,
@@ -34,6 +54,11 @@ export const HOOK_KEYS = {
   event: EVENT_ENTITY,
   leaveType: LEAVE_TYPE_ENTITY,
   leave: LEAVE_ENTITY,
+  attendance: ATTENDANCE_ENTITY,
+  attendanceAdjustment: ADJUSTMENT_ENTITY,
+  salaryComponent: SALARY_ENTITIES.component,
+  salaryStructure: SALARY_ENTITIES.structure,
+  salary: SALARY_ENTITIES.salary,
 } as const;
 
 /** Workflow service hooks. */
@@ -42,6 +67,10 @@ export const WORKFLOW_HOOKS = {
   eventCancel: 'hr.event.cancel',
   leaveApprove: 'hr.leave.approve_days',
   leaveCancel: 'hr.leave.cancel',
+  adjustmentApprove: 'hr.attendance_adjustment.apply',
+  adjustmentCancel: 'hr.attendance_adjustment.cancel',
+  salaryApprove: 'hr.salary.apply',
+  salaryCancel: 'hr.salary.cancel',
 } as const;
 
 async function inUse(repo: RepoContext, table: PgTable, column: PgColumn, id: string) {
@@ -66,6 +95,8 @@ const usedByEmployees = (column: PgColumn, what: string): EntityHookSet => ({
 export function hrHooks(
   employees: EmployeeService,
   leave: LeaveService,
+  attendance: AttendanceService,
+  salaries: SalaryService,
 ): {
   entityHooks: Record<string, EntityHookSet>;
   workflowHooks: Record<string, (ctx: TransitionHookContext) => Promise<void>>;
@@ -112,7 +143,16 @@ export function hrHooks(
   const employee: EntityHookSet = {
     beforeCreate: (ctx) => employees.beforeCreateEmployee(ctx),
     afterCreate: (ctx) => employees.afterCreateEmployee(ctx),
-    beforeUpdate: (ctx) => employees.beforeUpdateEmployee(ctx),
+    async beforeUpdate(ctx) {
+      const id = idOf(ctx);
+      if (ctx.changed.includes('gross_salary') && id && (await salaries.hasSalary(ctx.repo, id)))
+        throw fieldError(
+          'gross_salary',
+          'salary_by_assignment',
+          'Pay comes from the employee’s salary: assign a new salary or record an increment',
+        );
+      await employees.beforeUpdateEmployee(ctx);
+    },
     afterUpdate: (ctx) => employees.afterUpdateEmployee(ctx),
     beforeDelete: (ctx) => employees.beforeDeleteEmployee(ctx),
   };
@@ -173,6 +213,85 @@ export function hrHooks(
     },
   };
 
+  const attendanceDay: EntityHookSet = {
+    beforeCreate: (ctx) => attendance.checkManual(ctx),
+    beforeUpdate: (ctx) => attendance.checkManual(ctx),
+    beforeDelete(ctx) {
+      if (ctx.previous?.['source'] !== 'manual' || ctx.previous['adjusted'] === true)
+        throw rule(
+          'attendance_locked',
+          'This day came from the device or a correction: raise an attendance correction to change it',
+        );
+    },
+    async afterCreate(ctx) {
+      const id = str(ctx.record['id']);
+      if (id) await attendance.recomputeManual(ctx.repo, id);
+    },
+    async afterUpdate(ctx) {
+      const id = idOf(ctx);
+      if (id) await attendance.recomputeManual(ctx.repo, id);
+    },
+  };
+
+  const adjustment: EntityHookSet = {
+    beforeCreate: (ctx) => attendance.checkAdjustment(ctx),
+    beforeUpdate: (ctx) => attendance.checkAdjustment(ctx),
+    beforeDelete: (ctx) => attendance.beforeDeleteAdjustment(ctx),
+  };
+
+  const salaryComponent: EntityHookSet = {
+    beforeCreate: (ctx) => salaries.checkComponent(ctx),
+    async beforeUpdate(ctx) {
+      const id = idOf(ctx);
+      const locked = ['kind', 'role'].find((k) => ctx.changed.includes(k));
+      if (locked && id && (await salaries.componentInUse(ctx.repo, id)))
+        throw rule(
+          'component_in_use',
+          'Structures or salaries use this component: its kind and role stay as they are',
+          locked,
+        );
+      salaries.checkComponent(ctx);
+    },
+    async beforeDelete(ctx) {
+      const id = idOf(ctx);
+      if (id && (await salaries.componentInUse(ctx.repo, id)))
+        throw rule(
+          'component_in_use',
+          'Structures or salaries use this component: make it inactive instead',
+        );
+    },
+  };
+
+  const salaryStructure: EntityHookSet = {
+    async afterCreate(ctx) {
+      const id = str(ctx.record['id']);
+      if (id) await salaries.checkStructureLines(ctx.repo, id);
+    },
+    async afterUpdate(ctx) {
+      const id = idOf(ctx);
+      if (id) await salaries.checkStructureLines(ctx.repo, id);
+    },
+    async beforeDelete(ctx) {
+      const id = idOf(ctx);
+      if (id && (await inUse(ctx.repo, hrEmployeeSalaries, hrEmployeeSalaries.structureId, id)))
+        throw rule('structure_in_use', 'Salaries use this structure: make it inactive instead');
+    },
+  };
+
+  const salary: EntityHookSet = {
+    beforeCreate: (ctx) => salaries.checkSalary(ctx),
+    beforeUpdate: (ctx) => salaries.checkSalary(ctx),
+    beforeDelete: (ctx) => salaries.beforeDeleteSalary(ctx),
+    async afterCreate(ctx) {
+      const id = str(ctx.record['id']);
+      if (id) await salaries.afterSaveSalary(ctx.repo, id);
+    },
+    async afterUpdate(ctx) {
+      const id = idOf(ctx);
+      if (id) await salaries.afterSaveSalary(ctx.repo, id);
+    },
+  };
+
   return {
     entityHooks: {
       [HOOK_KEYS.department]: department,
@@ -183,12 +302,24 @@ export function hrHooks(
       [HOOK_KEYS.event]: event,
       [HOOK_KEYS.leaveType]: leaveType,
       [HOOK_KEYS.leave]: leaveHooks,
+      [HOOK_KEYS.attendance]: attendanceDay,
+      [HOOK_KEYS.attendanceAdjustment]: adjustment,
+      [HOOK_KEYS.salaryComponent]: salaryComponent,
+      [HOOK_KEYS.salaryStructure]: salaryStructure,
+      [HOOK_KEYS.salary]: salary,
     },
     workflowHooks: {
-      [WORKFLOW_HOOKS.eventApprove]: (ctx) => employees.onApprove(ctx),
+      async [WORKFLOW_HOOKS.eventApprove](ctx) {
+        await employees.onApprove(ctx);
+        await salaries.applyIncrement(ctx.repo, ctx.recordId);
+      },
       [WORKFLOW_HOOKS.eventCancel]: (ctx) => employees.onCancel(ctx),
       [WORKFLOW_HOOKS.leaveApprove]: (ctx) => leave.onApprove(ctx),
       [WORKFLOW_HOOKS.leaveCancel]: (ctx) => leave.onCancel(ctx),
+      [WORKFLOW_HOOKS.adjustmentApprove]: (ctx) => attendance.onApproveAdjustment(ctx),
+      [WORKFLOW_HOOKS.adjustmentCancel]: (ctx) => attendance.onCancelAdjustment(ctx),
+      [WORKFLOW_HOOKS.salaryApprove]: (ctx) => salaries.onApprove(ctx),
+      [WORKFLOW_HOOKS.salaryCancel]: (ctx) => salaries.onCancel(ctx),
     },
   };
 }

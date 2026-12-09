@@ -15,6 +15,13 @@
       "when": 1797800000000,
       "tag": "0001_hr_org_leave",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0002_hr_attendance_salary",
+      "breakpoints": true
     }
   ]
 }

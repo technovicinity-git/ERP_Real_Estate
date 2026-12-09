@@ -554,6 +554,7 @@ export const orgForms: FormDefinitionInput[] = [
               'bank_routing_no',
             ]),
             section('salary', t('Pay', 'বেতন'), ['gross_salary', 'pf_member']),
+            section('salary_breakdown', null, [{ component: 'hr.EmployeeSalary', colSpan: 1 }], 1),
           ],
         },
         {
@@ -567,6 +568,11 @@ export const orgForms: FormDefinitionInput[] = [
           key: 'leave',
           label: t('Leave', 'ছুটি'),
           sections: [section('balances', null, [{ component: 'hr.LeaveBalances', colSpan: 1 }], 1)],
+        },
+        {
+          key: 'attendance',
+          label: t('Attendance', 'হাজিরা'),
+          sections: [section('month', null, [{ component: 'hr.AttendanceMonth', colSpan: 1 }], 1)],
         },
       ],
     },

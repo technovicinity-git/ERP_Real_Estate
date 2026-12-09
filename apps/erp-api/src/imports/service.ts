@@ -7,13 +7,14 @@ import { AppError } from '@nexus/contracts';
 import { fieldAccess, fieldLevel } from '@nexus/core-auth';
 import { publish } from '@nexus/core-events';
 import type { StorageDriver } from '@nexus/core-files';
-import { files } from '@nexus/db';
+import { type Database, files } from '@nexus/db';
 import {
   createJob,
   importableFields,
   type ImportJobInput,
   importRequested,
   MAX_IMPORT_ROWS,
+  type ParsedSheet,
   parseImportFile,
   suggestMapping,
 } from '@nexus/engine';
@@ -70,46 +71,8 @@ export class ImportService {
     return { model, fields };
   }
 
-  /** The uploaded file: the user's own, clean, CSV or XLSX. */
-  private async file(req: Request, fileId: string) {
-    const row = await inTransaction(req, this.entities.db, {}, async (repo) => {
-      const [f] = await repo.tx
-        .select()
-        .from(files)
-        .where(
-          and(eq(files.id, fileId), eq(files.uploadedBy, repo.userId!), isNull(files.deletedAt)),
-        );
-      return f;
-    });
-    if (!row) throw new AppError('NOT_FOUND', 'File not found');
-    if (row.scanStatus === 'infected')
-      throw new AppError('VALIDATION_FAILED', 'This file failed the virus scan');
-    if (!IMPORT_TYPES.has(row.mime)) {
-      throw new AppError('VALIDATION_FAILED', 'Upload a CSV or Excel (.xlsx) file', {
-        details: [
-          {
-            path: 'fileId',
-            code: 'unsupported_type',
-            message: 'Upload a CSV or Excel (.xlsx) file',
-          },
-        ],
-      });
-    }
-    const chunks: Buffer[] = [];
-    for await (const c of await this.storage.get(row.storageKey))
-      chunks.push(Buffer.from(c as Uint8Array));
-    try {
-      const sheet = await parseImportFile(Buffer.concat(chunks), row.mime, row.originalName);
-      if (!sheet.headers.length) throw new Error('The file has no header row');
-      if (sheet.rows.length > MAX_IMPORT_ROWS)
-        throw new Error(`At most ${MAX_IMPORT_ROWS.toLocaleString('en')} rows per file`);
-      return sheet;
-    } catch (e) {
-      const message = e instanceof Error ? e.message : 'The file can’t be read';
-      throw new AppError('VALIDATION_FAILED', message, {
-        details: [{ path: 'fileId', code: 'unreadable', message }],
-      });
-    }
+  private file(req: Request, fileId: string) {
+    return readImportSheet(req, this.entities.db, this.storage, fileId);
   }
 
   async preview(req: Request, entityKey: string, fileId: string) {
@@ -210,5 +173,55 @@ export class ImportService {
         return { jobId };
       },
     );
+  }
+}
+
+/**
+ * An uploaded file read as a sheet: the user's own, clean, CSV or XLSX, with a header row and
+ * at most MAX_IMPORT_ROWS rows. Also the reader of modules' own imports (attendance, P7-03).
+ */
+export async function readImportSheet(
+  req: Request,
+  db: Database,
+  storage: StorageDriver,
+  fileId: string,
+): Promise<ParsedSheet & { name: string }> {
+  const row = await inTransaction(req, db, {}, async (repo) => {
+    const [f] = await repo.tx
+      .select()
+      .from(files)
+      .where(
+        and(eq(files.id, fileId), eq(files.uploadedBy, repo.userId!), isNull(files.deletedAt)),
+      );
+    return f;
+  });
+  if (!row) throw new AppError('NOT_FOUND', 'File not found');
+  if (row.scanStatus === 'infected')
+    throw new AppError('VALIDATION_FAILED', 'This file failed the virus scan');
+  if (!IMPORT_TYPES.has(row.mime)) {
+    throw new AppError('VALIDATION_FAILED', 'Upload a CSV or Excel (.xlsx) file', {
+      details: [
+        {
+          path: 'fileId',
+          code: 'unsupported_type',
+          message: 'Upload a CSV or Excel (.xlsx) file',
+        },
+      ],
+    });
+  }
+  const chunks: Buffer[] = [];
+  for await (const c of await storage.get(row.storageKey))
+    chunks.push(Buffer.from(c as Uint8Array));
+  try {
+    const sheet = await parseImportFile(Buffer.concat(chunks), row.mime, row.originalName);
+    if (!sheet.headers.length) throw new Error('The file has no header row');
+    if (sheet.rows.length > MAX_IMPORT_ROWS)
+      throw new Error(`At most ${MAX_IMPORT_ROWS.toLocaleString('en')} rows per file`);
+    return { ...sheet, name: row.originalName };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'The file can’t be read';
+    throw new AppError('VALIDATION_FAILED', message, {
+      details: [{ path: 'fileId', code: 'unreadable', message }],
+    });
   }
 }

@@ -87,12 +87,19 @@ export interface EmployeeTerms {
  *   - yearly: the whole entitlement on 1 January; a joiner during the year gets the share of the
  *     year left from the joining date;
  *   - monthly: a twelfth for every month that ended while employed this year;
- *   - per_days_worked: one day for every `daysPerLeaveDay` days of service this year (calendar
- *     days until attendance is kept, P7-03), never more than the entitlement when one is set;
+ *   - per_days_worked: one day for every `daysPerLeaveDay` days of service this year — calendar
+ *     days, or `serviceDays` when attendance is kept (P7-03: calendar days until the first
+ *     recorded day, then days present, late or half) — never more than the entitlement if set;
  *   - none: nothing (leave without a balance, e.g. unpaid).
  * Nothing before the minimum service is reached, nor for the other gender.
  */
-export function accrued(type: LeaveTypeTerms, emp: EmployeeTerms, year: number, asOf: string) {
+export function accrued(
+  type: LeaveTypeTerms,
+  emp: EmployeeTerms,
+  year: number,
+  asOf: string,
+  serviceDays: number | null = null,
+) {
   const jan1 = `${year}-01-01`;
   const dec31 = `${year}-12-31`;
   if (type.gender !== 'any' && emp.gender !== type.gender) return new Decimal(0);
@@ -118,7 +125,8 @@ export function accrued(type: LeaveTypeTerms, emp: EmployeeTerms, year: number, 
     }
     case 'per_days_worked': {
       const per = type.daysPerLeaveDay && type.daysPerLeaveDay > 0 ? type.daysPerLeaveDay : 18;
-      const earned = new Decimal(Math.floor((daysBetween(start, end) + 1) / per));
+      const served = serviceDays ?? daysBetween(start, end) + 1;
+      const earned = new Decimal(Math.floor(served / per));
       return entitlement.gt(0) ? Decimal.min(earned, entitlement) : earned;
     }
     default:

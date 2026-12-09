@@ -51,7 +51,7 @@ import { EntityHookRegistry } from '../../src/entities/hooks.js';
 import { EntityService } from '../../src/entities/service.js';
 import type { FilesService } from '../../src/files/files-service.js';
 import { Readiness } from '../../src/health.js';
-import { ImportService } from '../../src/imports/service.js';
+import { ImportService, readImportSheet } from '../../src/imports/service.js';
 import { createLogger } from '../../src/logger.js';
 import { type Mailer, MemoryMailer } from '../../src/mail/mailer.js';
 import { createMessaging } from '../../src/messaging/create.js';
@@ -280,6 +280,11 @@ export async function buildAuthApp(
     messages: messaging.messaging,
     printData,
     invitations: new InvitationService(service),
+    ...(options.storage
+      ? {
+          sheets: (req, fileId) => readImportSheet(req, world.app.db, options.storage!, fileId),
+        }
+      : {}),
     publicKit: {
       inTenant: (fn) => service.inTenant(fn),
       hit: async (key, windowSeconds) => (await counters.hit(key, windowSeconds)).count,

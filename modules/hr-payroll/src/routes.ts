@@ -2,9 +2,22 @@
 // shifts, events, holidays, leave types and leave applications go through the generic
 // `/e/:entity` API (approval through the workflow API); these are the employee's service record
 // and leave balances, balance adjustment, the accrual run ("Run now" of the daily job), the
-// standard leave types and the year's holidays with the fixed-date template.
+// standard leave types and the year's holidays with the fixed-date template. P7-03: attendance
+// imports from an uploaded sheet (read through erp-api's import reader), an employee's month and
+// the payroll summary; P7-04: the standard salary structure, a structure's preview for a gross
+// and an employee's salary card.
 import {
+  AppError,
+  AttendanceImportPreviewRequestSchema,
+  AttendanceImportPreviewResponseSchema,
+  AttendanceImportRequestSchema,
+  AttendanceImportResponseSchema,
+  AttendanceImportsResponseSchema,
+  AttendanceMonthResponseSchema,
+  AttendanceSummaryQuerySchema,
+  AttendanceSummarySchema,
   EmployeeHistoryResponseSchema,
+  EmployeeSalaryResponseSchema,
   HolidaysResponseSchema,
   LeaveAccrueRequestSchema,
   LeaveAccrueResponseSchema,
@@ -14,6 +27,10 @@ import {
   LoadHolidaysRequestSchema,
   LoadHolidaysResponseSchema,
   LoadLeaveTypesResponseSchema,
+  LoadSalaryStandardResponseSchema,
+  MonthSchema,
+  SalaryPreviewRequestSchema,
+  SalaryPreviewResponseSchema,
   todayIn,
   YearSchema,
 } from '@nexus/contracts';
@@ -21,8 +38,11 @@ import type { RepoContext } from '@nexus/db';
 import { type Request, type RequestHandler, type Response, Router } from 'express';
 import { z } from 'zod';
 
+import { suggestAttendanceMapping } from './attendance-rules.js';
+import { type AttendanceService, MAX_IMPORT_DAYS } from './attendance-service.js';
 import type { EmployeeService } from './employee-service.js';
 import type { LeaveService } from './leave-service.js';
+import type { SalaryService } from './salary-service.js';
 
 /** erp-api's plumbing (structural; the same shape the other modules use). */
 export interface RouteKit {
@@ -42,13 +62,36 @@ export interface RouteKit {
   ): Promise<T>;
 }
 
+/** erp-api's reader of an uploaded CSV/XLSX (the user's own file, scanned, with a header row). */
+export type SheetReader = (
+  req: Request,
+  fileId: string,
+) => Promise<{ name: string; headers: string[]; rows: string[][] }>;
+
+export interface HrRouteServices {
+  employees: EmployeeService;
+  leave: LeaveService;
+  attendance: AttendanceService;
+  salaries: SalaryService;
+  sheets?: SheetReader | undefined;
+}
+
 const Id = z.object({ id: z.uuid() });
+/** GET handlers: errors go to the error middleware. */
+const handle =
+  (fn: (req: Request, res: Response) => Promise<void>): RequestHandler =>
+  (req, res, next) => {
+    fn(req, res).catch(next);
+  };
+const invalid = (path: string, message: string) =>
+  new AppError('VALIDATION_FAILED', message, { details: [{ path, code: 'invalid', message }] });
 const yearOf = (req: Request) => {
   const q = YearSchema.safeParse(req.query['year']);
   return q.success ? q.data : Number(todayIn().slice(0, 4));
 };
 
-export function hrRoutes(employees: EmployeeService, leave: LeaveService, kit: RouteKit): Router {
+export function hrRoutes(services: HrRouteServices, kit: RouteKit): Router {
+  const { employees, leave, attendance, salaries, sheets } = services;
   const r = Router();
 
   r.get(
@@ -123,6 +166,123 @@ export function hrRoutes(employees: EmployeeService, leave: LeaveService, kit: R
         leave.loadFixedHolidays(repo, body.year),
       );
       res.json(LoadHolidaysResponseSchema.parse(out));
+    }),
+  );
+
+  // ---------------------------------------------------------------- attendance (P7-03)
+
+  r.post(
+    '/hr/attendance/import/preview',
+    kit.requirePermission('hr.attendance.import'),
+    kit.validated({ body: AttendanceImportPreviewRequestSchema }, async ({ body }, req, res) => {
+      if (!sheets) throw new AppError('NOT_FOUND', 'Imports are not available');
+      const sheet = await sheets(req, body.fileId);
+      res.json(
+        AttendanceImportPreviewResponseSchema.parse({
+          fileName: sheet.name,
+          headers: sheet.headers,
+          sample: sheet.rows.slice(0, 5),
+          rowCount: sheet.rows.length,
+          suggested: suggestAttendanceMapping(sheet.headers),
+        }),
+      );
+    }),
+  );
+
+  r.post(
+    '/hr/attendance/import',
+    kit.requirePermission('hr.attendance.import'),
+    kit.validated({ body: AttendanceImportRequestSchema }, async ({ body }, req, res) => {
+      if (!sheets) throw new AppError('NOT_FOUND', 'Imports are not available');
+      const sheet = await sheets(req, body.fileId);
+      const out = await kit.transaction(req, 'hr.attendance.import', (repo) =>
+        attendance.import(repo, {
+          fileId: body.fileId,
+          fileName: sheet.name,
+          sheet,
+          mapping: body.mapping,
+          from: body.from,
+          to: body.to,
+          markAbsent: body.markAbsent,
+        }),
+      );
+      res.json(AttendanceImportResponseSchema.parse(out));
+    }),
+  );
+
+  r.get(
+    '/hr/attendance/imports',
+    kit.requirePermission('hr.attendance.import'),
+    handle(async (req, res) => {
+      const out = await kit.transaction(req, 'hr.attendance.import', (repo) =>
+        attendance.imports(repo),
+      );
+      res.json(AttendanceImportsResponseSchema.parse(out));
+    }),
+  );
+
+  r.get(
+    '/hr/attendance/employees/:id/month',
+    kit.requirePermission('hr.attendance.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const q = MonthSchema.safeParse(req.query['month']);
+      const month = q.success ? q.data : todayIn().slice(0, 7);
+      const out = await kit.transaction(req, 'hr.attendance.read', (repo) =>
+        attendance.month(repo, params.id, month),
+      );
+      res.json(AttendanceMonthResponseSchema.parse(out));
+    }),
+  );
+
+  r.get(
+    '/hr/attendance/summary',
+    kit.requirePermission('hr.attendance.read'),
+    handle(async (req, res) => {
+      const q = AttendanceSummaryQuerySchema.safeParse(req.query);
+      if (!q.success) throw invalid('from', 'Give the employee and the period');
+      const { employeeId, from, to } = q.data;
+      if (to < from) throw invalid('to', 'The period ends on or after it starts');
+      if (Date.parse(to) - Date.parse(from) > (MAX_IMPORT_DAYS - 1) * 86_400_000)
+        throw invalid('to', `At most ${MAX_IMPORT_DAYS} days`);
+      const out = await kit.transaction(req, 'hr.attendance.read', (repo) =>
+        attendance.summary(repo, employeeId, from, to),
+      );
+      res.json(AttendanceSummarySchema.parse(out));
+    }),
+  );
+
+  // ---------------------------------------------------------------- salary (P7-04)
+
+  r.post(
+    '/hr/payroll/salary/standard',
+    kit.requirePermission('hr.salary_structure.create'),
+    kit.validated({}, async (_input, req, res) => {
+      const out = await kit.transaction(req, 'hr.salary_structure.create', (repo) =>
+        salaries.loadStandard(repo),
+      );
+      res.json(LoadSalaryStandardResponseSchema.parse(out));
+    }),
+  );
+
+  r.post(
+    '/hr/payroll/salary/preview',
+    kit.requirePermission('hr.salary_structure.read'),
+    kit.validated({ body: SalaryPreviewRequestSchema }, async ({ body }, req, res) => {
+      const out = await kit.transaction(req, 'hr.salary_structure.read', (repo) =>
+        salaries.preview(repo, body),
+      );
+      res.json(SalaryPreviewResponseSchema.parse(out));
+    }),
+  );
+
+  r.get(
+    '/hr/payroll/employees/:id/salary',
+    kit.requirePermission('hr.salary.read'),
+    kit.validated({ params: Id }, async ({ params }, req, res) => {
+      const out = await kit.transaction(req, 'hr.salary.read', (repo) =>
+        salaries.employeeSalaries(repo, params.id),
+      );
+      res.json(EmployeeSalaryResponseSchema.parse(out));
     }),
   );
 

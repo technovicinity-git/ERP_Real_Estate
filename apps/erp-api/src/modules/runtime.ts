@@ -41,7 +41,15 @@ import {
   ReplacementService,
   UnitSaleService,
 } from '@nexus/module-group-housing';
-import { EmployeeService, hrHooks, hrRoutes, LeaveService } from '@nexus/module-hr-payroll';
+import {
+  AttendanceService,
+  EmployeeService,
+  hrHooks,
+  hrRoutes,
+  LeaveService,
+  SalaryService,
+  type SheetReader,
+} from '@nexus/module-hr-payroll';
 import {
   inventoryHooks,
   inventoryRoutes,
@@ -108,6 +116,8 @@ export interface ModuleRuntimeDeps {
   printData?: PrintDataRegistry;
   /** Portal invitations (P5b-12): the office invites members to the portal. */
   invitations?: InvitationService;
+  /** Reads an uploaded CSV/XLSX for modules' own imports (attendance, P7-03). */
+  sheets?: SheetReader;
 }
 
 export interface ModuleRuntimes {
@@ -352,15 +362,23 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
 
   if (loaded.has('hr_payroll')) {
     // Org structure, employees with a linked party and lifecycle events (P7-01); holidays,
-    // leave types, balances and applications (P7-02).
+    // leave types, balances and applications (P7-02); attendance imports and corrections, the
+    // payroll summary, earned leave from days worked (P7-03); salary components, structures and
+    // employees' salaries, increments making the next salary (P7-04).
     const employees = new EmployeeService({ parties: coreAdminPublic, numbering: deps.numbering });
-    const leave = new LeaveService(deps.settings ? { settings: deps.settings } : {});
-    const hooks = hrHooks(employees, leave);
+    const settings = deps.settings ? { settings: deps.settings } : {};
+    const leave = new LeaveService(settings);
+    const attendance = new AttendanceService({ leave, ...settings });
+    leave.useServiceDays((repo, emp, year, asOf) => attendance.serviceDays(repo, emp, year, asOf));
+    const salaries = new SalaryService({ numbering: deps.numbering, ...settings });
+    const hooks = hrHooks(employees, leave, attendance, salaries);
     for (const [key, hook] of Object.entries(hooks.entityHooks))
       deps.entityHooks.register(key, hook);
     for (const [key, hook] of Object.entries(hooks.workflowHooks))
       deps.workflowHooks.register(key, hook);
-    router.use(hrRoutes(employees, leave, routeKit(deps.db)));
+    router.use(
+      hrRoutes({ employees, leave, attendance, salaries, sheets: deps.sheets }, routeKit(deps.db)),
+    );
   }
 
   if (loaded.has('purchase') && stock) {

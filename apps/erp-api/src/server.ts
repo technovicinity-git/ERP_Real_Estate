@@ -42,7 +42,7 @@ import { EntityService } from './entities/service.js';
 import { FilesService } from './files/files-service.js';
 import { createRecordAccess } from './files/record-access.js';
 import { Readiness } from './health.js';
-import { ImportService } from './imports/service.js';
+import { ImportService, readImportSheet } from './imports/service.js';
 import { createLogger } from './logger.js';
 import { SmtpMailer } from './mail/mailer.js';
 import { createMessaging } from './messaging/create.js';
@@ -184,6 +184,7 @@ const runtimes = installModuleRuntimes({
   messages: messaging.messaging,
   printData,
   invitations: new InvitationService(auth),
+  sheets: (req, fileId) => readImportSheet(req, database.db, fileStorage, fileId),
   publicKit: {
     inTenant: (fn) => auth.inTenant(fn),
     hit: async (key, windowSeconds) => (await counters.hit(key, windowSeconds)).count,

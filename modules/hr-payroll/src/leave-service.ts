@@ -86,12 +86,27 @@ export interface BalanceLine {
   available: string;
 }
 
+/** Days of service worked in a year by a date (attendance, P7-03); null = not kept. */
+export type ServiceDaysSource = (
+  repo: RepoContext,
+  emp: typeof hrEmployees.$inferSelect,
+  year: number,
+  asOf: string,
+) => Promise<number | null>;
+
 export class LeaveService {
+  private serviceDaysOf: ServiceDaysSource | null = null;
+
   constructor(
     private readonly deps: {
       settings?: (tenantId: string) => Promise<Record<string, unknown>>;
     } = {},
   ) {}
+
+  /** Earned leave counts days worked from attendance once it is kept (feature attendance). */
+  useServiceDays(source: ServiceDaysSource) {
+    this.serviceDaysOf = source;
+  }
 
   private async setting(repo: RepoContext, key: string): Promise<unknown> {
     const values = (await this.deps.settings?.(repo.tenantId)) ?? {};
@@ -190,13 +205,19 @@ export class LeaveService {
   /** Carried and earned as they stand now (not written). */
   private async fresh(repo: RepoContext, emp: Employee, type: LeaveType, year: number) {
     const prev = await this.balanceRow(repo, emp.id, type.id, year - 1, false);
+    const asOf = this.asOfFor(year);
+    const served =
+      type.accrual === 'per_days_worked' && this.serviceDaysOf
+        ? await this.serviceDaysOf(repo, emp, year, asOf)
+        : null;
     return {
       carried: carryForward(prev ?? null, type.carryForwardMax),
       accrued: accrued(
         this.terms(type),
         { joiningDate: emp.joiningDate, lastWorkingDay: emp.lastWorkingDay, gender: emp.gender },
         year,
-        this.asOfFor(year),
+        asOf,
+        served,
       ),
     };
   }
