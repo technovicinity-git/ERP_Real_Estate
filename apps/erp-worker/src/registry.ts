@@ -41,6 +41,7 @@ import {
   reconcileFundingJob,
   type ReconcileJobDeps,
 } from '@nexus/module-group-housing';
+import { leaveAccrualJob, type LeaveAccrualJobDeps } from '@nexus/module-hr-payroll';
 import {
   advanceApplyJob,
   type AdvanceApplyJobDeps,
@@ -138,6 +139,8 @@ export function createCatalog(
   reconcileFunding?: ReconcileJobDeps,
   /** Daily defaulter flags of group projects (group_housing.replacement, P5b-10). */
   flagDefaulters?: FlagDefaultersJobDeps,
+  /** Daily leave balance accrual (hr_payroll.leave, P7-02). */
+  leaveAccrual?: LeaveAccrualJobDeps,
 ): JobCatalog {
   return createJobCatalog([
     ...SYSTEM_JOBS,
@@ -152,5 +155,6 @@ export function createCatalog(
     ...(rentInvoices ? [defineScheduledJob(rentInvoiceJob(rentInvoices))] : []),
     ...(reconcileFunding ? [defineScheduledJob(reconcileFundingJob(reconcileFunding))] : []),
     ...(flagDefaulters ? [defineScheduledJob(flagDefaultersJob(flagDefaulters))] : []),
+    ...(leaveAccrual ? [defineScheduledJob(leaveAccrualJob(leaveAccrual))] : []),
   ]);
 }

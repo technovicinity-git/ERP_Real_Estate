@@ -1,8 +1,11 @@
 // hr_payroll manifest (docs/08-MODULES/hr-payroll.md, 04 §3.3, 09 §2.1). The feature tree lets
 // the consultant deliver HR without payroll, payroll without PF, or no HR module at all; every
 // table, route, menu, permission and report below disappears with its feature (P2-03).
-// The HR core (departments, designations, employees) is the module's own; attendance and
-// payroll are features. Full HR/payroll logic comes with the module's build phase.
+// P7-01: the organisation (departments as a tree, designations, grades, shifts; postings are
+// cost centres), the full employee record with its party, lifecycle events approved through the
+// inbox and the service record. P7-02 (feature hr_payroll.leave): leave types, balances, leave
+// applications with approval and the leave calendar; company holidays (core: attendance uses
+// them too). Attendance and payroll are features; their logic comes with P7-03 to P7-05.
 import {
   CRUD_ACTIONS,
   defineModule,
@@ -11,175 +14,21 @@ import {
   menuPermissions,
 } from '@nexus/core-metadata';
 
+import { EMPLOYEE_ENTITY, EVENT_ENTITY, HR_DOC_TYPES } from './employee-service.js';
+import { WORKFLOW_HOOKS } from './hooks.js';
+import { LEAVE_ACCRUAL_JOB, LEAVE_ENTITY, LEAVE_TYPE_ENTITY } from './leave-service.js';
+import {
+  hrSettings,
+  leaveEntities,
+  leaveForms,
+  leaveViews,
+  leaveWorkflow,
+} from './metadata-leave.js';
+import { eventWorkflow, orgEntities, orgForms, orgViews } from './metadata-org.js';
+
 const t = (en: string, bn: string) => ({ en, bn });
-
-const department = {
-  key: 'hr_payroll.department',
-  module: 'hr_payroll',
-  table: 'hr_departments',
-  label: t('Department', 'বিভাগ'),
-  labelPlural: t('Departments', 'বিভাগসমূহ'),
-  scope: 'company',
-  kind: 'master',
-  titleField: 'name',
-  searchFields: ['code', 'name'],
-  permissionsKey: 'hr.department',
-  auditLevel: 'changes',
-  fields: [
-    {
-      key: 'code',
-      type: 'text',
-      label: t('Code', 'কোড'),
-      storage: 'column',
-      system: true,
-      required: true,
-      unique: true,
-      validation: { maxLength: 20, pattern: '^[A-Z0-9-]+$' },
-    },
-    {
-      key: 'name',
-      type: 'text',
-      label: t('Name', 'নাম'),
-      storage: 'column',
-      system: true,
-      required: true,
-      validation: { maxLength: 120 },
-    },
-  ],
-} satisfies EntityDefinitionInput;
-
-const designation = {
-  ...department,
-  key: 'hr_payroll.designation',
-  table: 'hr_designations',
-  label: t('Designation', 'পদবি'),
-  labelPlural: t('Designations', 'পদবিসমূহ'),
-  permissionsKey: 'hr.designation',
-} satisfies EntityDefinitionInput;
-
-const employee = {
-  key: 'hr_payroll.employee',
-  module: 'hr_payroll',
-  table: 'hr_employees',
-  label: t('Employee', 'কর্মী'),
-  labelPlural: t('Employees', 'কর্মীবৃন্দ'),
-  scope: 'company',
-  kind: 'master',
-  titleField: 'full_name',
-  searchFields: ['code', 'full_name', 'phone'],
-  permissionsKey: 'hr.employee',
-  auditLevel: 'full',
-  system: true,
-  fields: [
-    {
-      key: 'code',
-      type: 'text',
-      label: t('Employee ID', 'কর্মী আইডি'),
-      storage: 'column',
-      system: true,
-      required: true,
-      unique: true,
-      validation: { maxLength: 20, pattern: '^[A-Z0-9-]+$' },
-    },
-    {
-      key: 'full_name',
-      type: 'text',
-      label: t('Name', 'নাম'),
-      storage: 'column',
-      system: true,
-      required: true,
-      validation: { maxLength: 120 },
-    },
-    {
-      key: 'full_name_bn',
-      type: 'text',
-      label: t('Name (Bangla)', 'নাম (বাংলা)'),
-      storage: 'column',
-      validation: { maxLength: 120 },
-    },
-    {
-      key: 'department_id',
-      type: 'lookup',
-      label: t('Department', 'বিভাগ'),
-      storage: 'column',
-      lookup: { entity: 'hr_payroll.department', displayField: 'name' },
-    },
-    {
-      key: 'designation_id',
-      type: 'lookup',
-      label: t('Designation', 'পদবি'),
-      storage: 'column',
-      lookup: { entity: 'hr_payroll.designation', displayField: 'name' },
-    },
-    {
-      key: 'employment_type',
-      type: 'select',
-      label: t('Employment type', 'চাকরির ধরন'),
-      storage: 'column',
-      required: true,
-      default: 'permanent',
-      options: [
-        { value: 'permanent', label: t('Permanent', 'স্থায়ী') },
-        { value: 'probation', label: t('Probation', 'শিক্ষানবিশ') },
-        { value: 'contract', label: t('Contract', 'চুক্তিভিত্তিক') },
-        { value: 'daily', label: t('Daily', 'দৈনিক') },
-      ],
-    },
-    {
-      key: 'joining_date',
-      type: 'date',
-      label: t('Joining date', 'যোগদানের তারিখ'),
-      storage: 'column',
-      required: true,
-    },
-    {
-      key: 'phone',
-      type: 'phone',
-      label: t('Phone', 'ফোন'),
-      storage: 'column',
-      sensitive: true,
-    },
-    {
-      key: 'nid',
-      type: 'nid',
-      label: t('NID', 'এনআইডি'),
-      storage: 'column',
-      sensitive: true,
-      defaultAccess: 'hidden',
-    },
-    {
-      key: 'status',
-      type: 'select',
-      label: t('Status', 'অবস্থা'),
-      storage: 'column',
-      system: true,
-      default: 'active',
-      options: [
-        { value: 'active', label: t('Active', 'সক্রিয়'), color: 'success' },
-        { value: 'resigned', label: t('Resigned', 'পদত্যাগী'), color: 'neutral' },
-        { value: 'terminated', label: t('Terminated', 'বরখাস্ত'), color: 'danger' },
-      ],
-    },
-    {
-      key: 'gross_salary',
-      type: 'money',
-      label: t('Gross salary', 'মোট বেতন'),
-      storage: 'column',
-      fieldGroup: 'payroll',
-      sensitive: true,
-      defaultAccess: 'hidden',
-      validation: { min: 0 },
-    },
-    {
-      key: 'pf_member',
-      type: 'boolean',
-      label: t('PF member', 'পিএফ সদস্য'),
-      storage: 'column',
-      fieldGroup: 'pf',
-      default: false,
-    },
-  ],
-} satisfies EntityDefinitionInput;
+type Label = { en: string; bn: string };
+const hook = (key: string, label: Label, entity: string) => ({ key, label, entity });
 
 const attendance = {
   key: 'hr_payroll.attendance',
@@ -282,6 +131,21 @@ export const manifest = defineModule({
   routePrefix: '/hr',
   features: [
     {
+      key: 'hr_payroll.leave',
+      label: t('Leave', 'ছুটি'),
+      owns: {
+        entities: [LEAVE_TYPE_ENTITY, LEAVE_ENTITY],
+        documentTypes: [HR_DOC_TYPES.leave],
+        permissions: ['hr.leave.*', 'hr.leave_type.*', 'menu.hr.leaves', 'menu.hr.leave_types'],
+        workflows: ['hr_leave'],
+        forms: ['leave.default'],
+        views: ['leave.list', 'leave_type.list'],
+        menus: ['hr.leaves', 'hr.leave_types'],
+        jobs: [LEAVE_ACCRUAL_JOB],
+        routes: ['/hr/leave*'],
+      },
+    },
+    {
       key: 'hr_payroll.attendance',
       label: t('Attendance', 'হাজিরা'),
       owns: {
@@ -297,7 +161,10 @@ export const manifest = defineModule({
       label: t('Payroll', 'বেতন'),
       owns: {
         entities: ['hr_payroll.payroll_run'],
-        fieldGroups: { 'hr_payroll.employee': ['payroll'] },
+        fieldGroups: {
+          'hr_payroll.employee': ['payroll'],
+          'hr_payroll.employee_event': ['payroll'],
+        },
         menus: ['hr.payroll_runs'],
         reports: ['hr.salary_sheet'],
         settings: ['hr_payroll.payroll.*'],
@@ -328,10 +195,90 @@ export const manifest = defineModule({
       accountType: 'liability',
     },
   ],
+  documentTypes: [
+    {
+      key: HR_DOC_TYPES.employee,
+      label: t('Employee ID', 'কর্মী আইডি'),
+      prefix: 'EMP',
+      defaultFormat: '{PREFIX}-{#####}',
+      defaultReset: 'never',
+    },
+    {
+      key: HR_DOC_TYPES.event,
+      label: t('Employee event', 'কর্মীর ঘটনা'),
+      prefix: 'HRE',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+    {
+      key: HR_DOC_TYPES.leave,
+      label: t('Leave application', 'ছুটির আবেদন'),
+      prefix: 'LV',
+      defaultFormat: '{PREFIX}-{FY}-{#####}',
+      defaultReset: 'fiscal_yearly',
+    },
+  ],
+  components: [
+    {
+      key: 'hr.EmployeeHistory',
+      label: t('Service record (lifecycle events)', 'চাকরির ইতিহাস (জীবনচক্রের ঘটনা)'),
+      entity: EMPLOYEE_ENTITY,
+    },
+    {
+      key: 'hr.LeaveBalances',
+      label: t('Leave balances of the year', 'বছরের ছুটির ব্যালান্স'),
+      entity: EMPLOYEE_ENTITY,
+    },
+  ],
+  hooks: [
+    hook(
+      WORKFLOW_HOOKS.eventApprove,
+      t(
+        'Apply an approved event to the employee (designation, department, posting, pay, status)',
+        'অনুমোদিত ঘটনা কর্মীর তথ্যে প্রয়োগ (পদবি, বিভাগ, কর্মস্থল, বেতন, অবস্থা)',
+      ),
+      EVENT_ENTITY,
+    ),
+    hook(WORKFLOW_HOOKS.eventCancel, t('Cancel a draft event', 'খসড়া ঘটনা বাতিল'), EVENT_ENTITY),
+    hook(
+      WORKFLOW_HOOKS.leaveApprove,
+      t('Approve leave: the days come off the balance', 'ছুটি অনুমোদন: দিন ব্যালান্স থেকে কমে'),
+      LEAVE_ENTITY,
+    ),
+    hook(
+      WORKFLOW_HOOKS.leaveCancel,
+      t('Cancel leave: approved days go back', 'ছুটি বাতিল: অনুমোদিত দিন ফেরত'),
+      LEAVE_ENTITY,
+    ),
+  ],
   permissions: [
     ...entityPermissions('hr.department', t('departments', 'বিভাগ'), CRUD_ACTIONS),
     ...entityPermissions('hr.designation', t('designations', 'পদবি'), CRUD_ACTIONS),
+    ...entityPermissions('hr.grade', t('grades', 'গ্রেড'), CRUD_ACTIONS),
+    ...entityPermissions('hr.shift', t('shifts', 'শিফট'), CRUD_ACTIONS),
     ...entityPermissions('hr.employee', t('employees', 'কর্মী'), [...CRUD_ACTIONS, 'import']),
+    ...entityPermissions('hr.event', t('employee events', 'কর্মীর ঘটনা'), [
+      ...CRUD_ACTIONS,
+      {
+        action: 'approve',
+        label: t(
+          'Approve promotions, transfers, increments and separations',
+          'পদোন্নতি, বদলি, বেতন বৃদ্ধি ও চাকরি ছাড়া অনুমোদন',
+        ),
+        risk: 'high',
+      },
+    ]),
+    ...entityPermissions('hr.holiday', t('holidays', 'ছুটির দিন'), CRUD_ACTIONS),
+    ...entityPermissions('hr.leave_type', t('leave types', 'ছুটির ধরন'), CRUD_ACTIONS),
+    ...entityPermissions('hr.leave', t('leave applications', 'ছুটির আবেদন'), [
+      ...CRUD_ACTIONS,
+      { action: 'approve', label: t('Approve leave', 'ছুটি অনুমোদন') },
+      {
+        action: 'adjust',
+        label: t('Adjust leave balances', 'ছুটির ব্যালান্স সমন্বয়'),
+        risk: 'high',
+      },
+    ]),
     ...entityPermissions('hr.attendance', t('attendance', 'হাজিরা'), [...CRUD_ACTIONS, 'import']),
     ...entityPermissions('hr.payroll_run', t('payroll runs', 'বেতন প্রস্তুতি'), [
       ...CRUD_ACTIONS,
@@ -341,80 +288,24 @@ export const manifest = defineModule({
     ...entityPermissions('hr.pf', t('provident fund', 'প্রভিডেন্ট ফান্ড'), ['read', 'export']),
     ...menuPermissions([
       { key: 'hr.employees', label: t('Employees', 'কর্মীবৃন্দ') },
+      { key: 'hr.events', label: t('Promotions & transfers', 'পদোন্নতি ও বদলি') },
       { key: 'hr.departments', label: t('Departments', 'বিভাগসমূহ') },
+      { key: 'hr.designations', label: t('Designations', 'পদবিসমূহ') },
+      { key: 'hr.grades', label: t('Grades', 'গ্রেডসমূহ') },
+      { key: 'hr.shifts', label: t('Shifts', 'শিফটসমূহ') },
+      { key: 'hr.holidays', label: t('Holidays', 'ছুটির দিনসমূহ') },
+      { key: 'hr.leaves', label: t('Leave', 'ছুটি') },
+      { key: 'hr.leave_types', label: t('Leave types', 'ছুটির ধরনসমূহ') },
       { key: 'hr.attendance', label: t('Attendance', 'হাজিরা') },
       { key: 'hr.payroll_runs', label: t('Payroll runs', 'বেতন প্রস্তুতি') },
     ]),
   ],
   metadata: {
-    entities: [department, designation, employee, attendance, payrollRun],
-    forms: [
-      {
-        key: 'employee.default',
-        entity: 'hr_payroll.employee',
-        mode: ['create', 'edit', 'view'],
-        layout: {
-          tabs: [
-            {
-              key: 'main',
-              label: t('Employee', 'কর্মী'),
-              sections: [
-                {
-                  key: 'basic',
-                  columns: 2,
-                  items: [
-                    { field: 'code' },
-                    { field: 'full_name' },
-                    { field: 'full_name_bn' },
-                    { field: 'phone' },
-                    { field: 'nid' },
-                    { field: 'status' },
-                  ],
-                },
-                {
-                  key: 'job',
-                  label: t('Job', 'চাকরি'),
-                  columns: 2,
-                  items: [
-                    { field: 'department_id' },
-                    { field: 'designation_id' },
-                    { field: 'employment_type' },
-                    { field: 'joining_date' },
-                  ],
-                },
-              ],
-            },
-            {
-              key: 'pay',
-              label: t('Pay', 'বেতন'),
-              sections: [
-                {
-                  key: 'salary',
-                  columns: 2,
-                  items: [{ field: 'gross_salary' }, { field: 'pf_member' }],
-                },
-              ],
-            },
-          ],
-        },
-      },
-    ],
+    entities: [...orgEntities, ...leaveEntities, attendance, payrollRun],
+    forms: [...orgForms, ...leaveForms],
     views: [
-      {
-        key: 'employee.list',
-        entity: 'hr_payroll.employee',
-        type: 'table',
-        columns: [
-          { field: 'code', width: 120 },
-          { field: 'full_name' },
-          { field: 'department_id' },
-          { field: 'designation_id' },
-          { field: 'status' },
-          { field: 'gross_salary', aggregate: 'sum' },
-        ],
-        quickFilters: ['department_id', 'status'],
-        sort: [{ field: 'code', dir: 'asc' }],
-      },
+      ...orgViews,
+      ...leaveViews,
       {
         key: 'attendance.list',
         entity: 'hr_payroll.attendance',
@@ -424,6 +315,7 @@ export const manifest = defineModule({
         sort: [{ field: 'work_date', dir: 'desc' }],
       },
     ],
+    workflows: [eventWorkflow, leaveWorkflow],
     reports: [
       {
         key: 'hr.employee_list',
@@ -486,10 +378,52 @@ export const manifest = defineModule({
             path: '/e/hr_payroll/employee',
           },
           {
+            key: 'hr.events',
+            label: t('Promotions & transfers', 'পদোন্নতি ও বদলি'),
+            icon: 'history',
+            path: '/e/hr_payroll/employee_event',
+          },
+          {
+            key: 'hr.leaves',
+            label: t('Leave', 'ছুটি'),
+            icon: 'check',
+            path: '/e/hr_payroll/leave',
+          },
+          {
+            key: 'hr.holidays',
+            label: t('Holidays', 'ছুটির দিনসমূহ'),
+            icon: 'star',
+            path: '/hr/holidays',
+          },
+          {
             key: 'hr.departments',
             label: t('Departments', 'বিভাগসমূহ'),
             icon: 'building',
             path: '/e/hr_payroll/department',
+          },
+          {
+            key: 'hr.designations',
+            label: t('Designations', 'পদবিসমূহ'),
+            icon: 'employee',
+            path: '/e/hr_payroll/designation',
+          },
+          {
+            key: 'hr.grades',
+            label: t('Grades', 'গ্রেডসমূহ'),
+            icon: 'filter',
+            path: '/e/hr_payroll/grade',
+          },
+          {
+            key: 'hr.shifts',
+            label: t('Shifts', 'শিফটসমূহ'),
+            icon: 'history',
+            path: '/e/hr_payroll/shift',
+          },
+          {
+            key: 'hr.leave_types',
+            label: t('Leave types', 'ছুটির ধরনসমূহ'),
+            icon: 'settings',
+            path: '/e/hr_payroll/leave_type',
           },
           {
             key: 'hr.attendance',
@@ -514,6 +448,7 @@ export const manifest = defineModule({
       },
     ],
     settings: [
+      ...hrSettings,
       {
         key: 'hr_payroll.probation_months',
         type: 'int',
@@ -521,6 +456,7 @@ export const manifest = defineModule({
         default: 6,
         min: 0,
         max: 12,
+        vendorLocked: false,
         group: 'employment',
       },
       {
@@ -530,6 +466,7 @@ export const manifest = defineModule({
         default: 60,
         min: 50,
         max: 60,
+        vendorLocked: false,
         group: 'payroll',
       },
     ],

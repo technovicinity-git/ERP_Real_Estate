@@ -11,6 +11,7 @@ import { MockAdmin } from './mock-admin';
 import { MockCrm } from './mock-crm';
 import { MockGroupHousing } from './mock-group-housing';
 import { memberMe } from './mock-group-portal';
+import { MockHr } from './mock-hr';
 import { MockInventory } from './mock-inventory';
 import { MockMessaging } from './mock-messaging';
 import { MockMeta } from './mock-meta';
@@ -56,6 +57,7 @@ export class MockApi {
   readonly crm = new MockCrm();
   /** Inventory items and the item stock card (P6-01, P6-02). */
   readonly inventory = new MockInventory();
+  readonly hr = new MockHr();
   readonly purchase = new MockPurchase();
   /** Group housing lands, members and Groups (P5b-02/03). */
   groupHousing = new MockGroupHousing();
@@ -345,6 +347,15 @@ export class MockApi {
             request.method(),
             path,
             request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
+          );
+        }
+        if (this.hr.claims(path)) {
+          return this.hr.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
+            url.searchParams,
           );
         }
         if (this.inventory.claims(path)) {

@@ -151,7 +151,7 @@ const parties = pgTable('parties', {
 export interface PartyInput {
   name: string;
   nameBn?: string | null;
-  partyType?: 'customer' | 'landowner' | 'agent' | 'member' | 'other';
+  partyType?: 'customer' | 'landowner' | 'agent' | 'member' | 'employee' | 'other';
   phone?: string | null;
   email?: string | null;
   nid?: string | null;

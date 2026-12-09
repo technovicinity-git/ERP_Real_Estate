@@ -182,6 +182,9 @@ P6-05: `inv.issue.*`, `inv.transfer.*`, `inv.adjustment.*` (+ `approve`, risk hi
 
 P6-07: reports are `report.<key>` — `report.inv.project_consumption`, `report.inv.reorder`, `report.inv.valuation`, `report.pur.requisition_status`, `report.pur.order_register`, `report.pur.pending_deliveries`, `report.pur.price_history`, `report.pur.price_summary`, `report.pur.contractor_bills` (feature `purchase.work_orders`), `report.pur.site_receipts`; their rows are limited by the scope of `inv.stock.read`, `pur.requisition.read`, `pur.order.read`, `pur.work_order.read` or `pur.grn.read`; menu `menu.pur.reports`.
 
+### 4.10 HR (P7-01, P7-02)
+Keys: `hr.department.*`, `hr.designation.*`, `hr.grade.*`, `hr.shift.*`, `hr.employee.*` (+ `import`), `hr.event.*` (+ `approve`, risk high), `hr.holiday.*`; feature `hr_payroll.leave`: `hr.leave_type.*`, `hr.leave.*` (+ `approve`, + `adjust` risk high), menus `menu.hr.leaves`, `menu.hr.leave_types`. Transitions `wf.hr_employee_event.submit|cancel`, `wf.hr_leave.submit|cancel`. The requester never approves their own event or leave (workflow rule). Sensitive employee fields (DOB, NID, TIN, bank account, gross salary) use field access, keyed by the permission entity `hr.employee` — e.g. `PUT /admin/roles/:id/field-access {rules:[{entity:'hr.employee', field:'nid', access:'hidden'}]}`; no extra permission key.
+
 ## 5. Application security checklist
 - Zod validation on all inputs; output serialization through schemas.
 - Parameterized SQL only; identifier whitelist for dynamic metadata SQL.

@@ -295,9 +295,12 @@ describe('designers (P3-09..P3-11)', () => {
   it('the context carries the whole base metadata, code registry and permission keys', async () => {
     const ctx = await EMPLOYEE_FIELDS();
     expect(ctx.base.entities.some((e) => e.key === 'hr_payroll.employee')).toBe(true);
-    // Accounting declares its coded voucher grid and posting hooks (P4-03).
+    // Accounting declares its coded voucher grid and posting hooks (P4-03); HR its service
+    // record and leave balance cards and event / leave approval hooks (P7-01, P7-02).
     expect(ctx.codeRefs.components.map((c) => (c as { key: string }).key)).toEqual([
       'acc.VoucherLines',
+      'hr.EmployeeHistory',
+      'hr.LeaveBalances',
     ]);
     expect(ctx.codeRefs.hooks.map((h) => (h as { key: string }).key)).toEqual([
       'accounting.voucher.submit',
@@ -305,6 +308,10 @@ describe('designers (P3-09..P3-11)', () => {
       'accounting.voucher.reverse',
       'accounting.budget.approve',
       'accounting.budget.reopen',
+      'hr.event.apply',
+      'hr.event.cancel',
+      'hr.leave.approve_days',
+      'hr.leave.cancel',
     ]);
     expect(ctx.permissions.map((p) => p.key)).toContain('hr.employee.read');
   });
@@ -327,7 +334,7 @@ describe('designers (P3-09..P3-11)', () => {
     });
     const body = missing.body as { ok: boolean; errors: { path: string; message: string }[] };
     expect(body.ok).toBe(false);
-    expect(body.errors.some((e) => /Required field "code"/.test(e.message))).toBe(true);
+    expect(body.errors.some((e) => /Required field "joining_date"/.test(e.message))).toBe(true);
     const component = await owner.post(`/studio/${instanceId}/validate`, {
       operations: [form([{ component: 'hr.SalaryWidget' }])],
     });

@@ -187,12 +187,14 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 ## Phase 7 — HR & Payroll, Sales (general)
 | ID | Task | Size | AC |
 |---|---|---|---|
-| P7-01 | Employees, org structure, lifecycle events | M | |
-| P7-02 | Leave & holidays with approvals and balances | M | |
+| P7-01 | Employees, org structure, lifecycle events | M | Built |
+| P7-02 | Leave & holidays with approvals and balances | M | Built |
 | P7-03 | Attendance import + rules | M | |
 | P7-04 | Salary structures, components with formulas | M | |
 | P7-05 | Payroll run, tax (slabs, projection), PF, loans, bonus, posting, bank advice, payslips | L | Known-value payroll test cases; Starts only after wireframe `docs/wireframes/hr-payroll-run.md` is Approved |
 | P7-06 | Sales (general) invoices, receipts, credit notes | M | |
+
+**Decisions (P7-01, P7-02, 2026-12-09):** Departments, designations, grades, shifts, employees, events and holidays are module core; leave types, balances and applications are the feature `hr_payroll.leave` (the accrual job and `/hr/leave*` routes with it). Job fields (department, designation, grade, posting, status) are locked after creation and change only through approved events, which keep the "from" values — the service record is the event list plus joining; gross salary stays editable for payroll set-up but an increment sets it. The employee's ID comes from the `EMP` series when left empty. Each employee gets a party of type `employee` through core-admin's public service, so salary payable and advances (P7-05) post against it. Sensitive fields use the existing role field access (keyed by `hr.employee`), not new permission keys; photo and documents use record attachments since the generic form has no file widget. Approval uses the workflow engine (`pendingState`), so self-approval is refused generically. Leave days are counted from holidays and the weekly-off setting (default Friday) unless the type counts calendar days (maternity); an application stays within one year; pending applications are reserved against the balance; balances are recomputed idempotently from the type (yearly pro-rated, monthly, per days worked — calendar days until attendance in P7-03) plus last year's carry-forward, so one daily job covers yearly and monthly accrual. Lunar holidays move every year and are entered by hand; the fixed-date list is a client-editable setting. The leave calendar is the leave list view (no calendar renderer yet). Employees run server rules on save (series, party, locked job fields), so the generic file import refuses them (`import_not_supported`, as for every entity with hooks); bulk employee import waits for a hook-aware import. Existing companies: add the `hr.employee` (EMP), `hr.event` (HRE) and `hr.leave` (LV) number series and grant the new keys.
 
 ## Phase 8 — BD Compliance & Payments
 | ID | Task | Size | AC |

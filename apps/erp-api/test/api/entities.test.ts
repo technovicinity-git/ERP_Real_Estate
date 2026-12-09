@@ -43,8 +43,8 @@ beforeAll(async () => {
     expect.arrayContaining([
       'create_table x.site_visit',
       'create_table x.site_visit_line',
-      'add_index hr_payroll.employee.cf.blood_group',
-      'add_index hr_payroll.employee.cf.tin',
+      'add_index hr_payroll.employee.cf.blood_type',
+      'add_index hr_payroll.employee.cf.tax_ref',
     ]),
   );
   built = await buildAuthApp(world);
@@ -168,8 +168,8 @@ describe('generic CRUD on a base entity with custom fields', () => {
       joining_date: '2026-01-15',
       department_id: departmentId,
       gross_salary: '45000.5',
-      blood_group: 'O+',
-      tin: '123456789012',
+      blood_type: 'O+',
+      tax_ref: '123456789012',
     });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const data = (res.body as { data: Record<string, unknown> }).data;
@@ -178,8 +178,8 @@ describe('generic CRUD on a base entity with custom fields', () => {
       employment_type: 'permanent', // default
       status: 'active',
       gross_salary: '45000.50', // exact money string
-      blood_group: 'O+',
-      tin: '123456789012',
+      blood_type: 'O+',
+      tax_ref: '123456789012',
       version: 1,
     });
     id = data['id'] as string;
@@ -191,16 +191,17 @@ describe('generic CRUD on a base entity with custom fields', () => {
       code: 'E-002',
       full_name: 'Salma Begum',
       joining_date: '2026-02-01',
-      blood_group: 'A+',
+      blood_type: 'A+',
     });
     const one = await admin.get(`/e/${EMPLOYEE}/${id}`);
     expect(one.status).toBe(200);
-    expect((one.body as { titles: unknown }).titles).toEqual({
-      department_id: { [departmentId]: 'Sales' },
-    });
+    // The linked party (P7-01) is a lookup too.
+    const titles = (one.body as { titles: Record<string, unknown> }).titles;
+    expect(Object.keys(titles).sort()).toEqual(['department_id', 'party_id']);
+    expect(titles['department_id']).toEqual({ [departmentId]: 'Sales' });
 
     const filter = encodeURIComponent(
-      JSON.stringify({ field: 'cf.blood_group', op: 'eq', value: 'A+' }),
+      JSON.stringify({ field: 'cf.blood_type', op: 'eq', value: 'A+' }),
     );
     const list = await admin.get(`/e/${EMPLOYEE}?filter=${filter}`);
     expect(list.status, JSON.stringify(list.body)).toBe(200);
@@ -227,7 +228,7 @@ describe('generic CRUD on a base entity with custom fields', () => {
   it('updates with the lock version; stale → 409; no-op keeps the version', async () => {
     const res = await admin.patch(`/e/${EMPLOYEE}/${id}`, {
       version,
-      blood_group: 'B+',
+      blood_type: 'B+',
       full_name: 'Karim A.',
     });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
@@ -251,7 +252,7 @@ describe('generic CRUD on a base entity with custom fields', () => {
         code: 'bad code',
         joining_date: '2026-02-30',
         gross_salary: '1.234',
-        blood_group: 'Z',
+        blood_type: 'Z',
         employment_type: 'intern',
         department_id: '00000000-0000-4000-8000-000000000000',
         nope: 1,
@@ -266,7 +267,7 @@ describe('generic CRUD on a base entity with custom fields', () => {
         'code:invalid_format',
         'joining_date:invalid_format',
         'gross_salary:too_precise',
-        'blood_group:invalid_option',
+        'blood_type:invalid_option',
         'employment_type:invalid_option',
         'nope:unknown_field',
         'id:read_only',
@@ -280,7 +281,7 @@ describe('generic CRUD on a base entity with custom fields', () => {
         code: 'E-003',
         full_name: 'Dup',
         joining_date: '2026-01-01',
-        tin: '123456789012',
+        tax_ref: '123456789012',
       }),
       409,
       'DUPLICATE',
@@ -405,7 +406,7 @@ describe('permissions and field access', () => {
           rules: [
             { entity: 'hr.employee', field: '*', access: 'read' },
             { entity: 'hr.employee', field: 'gross_salary', access: 'hidden' },
-            { entity: 'hr.employee', field: 'cf.tin', access: 'mask' },
+            { entity: 'hr.employee', field: 'cf.tax_ref', access: 'mask' },
           ],
         })
       ).status,
@@ -418,7 +419,7 @@ describe('permissions and field access', () => {
     expect(list.status, JSON.stringify(list.body)).toBe(200);
     const first = (list.body as { data: Record<string, unknown>[] }).data[0]!;
     expect(first).not.toHaveProperty('gross_salary');
-    expect(first['tin']).toBe('********9012');
+    expect(first['tax_ref']).toBe('********9012');
     // A hidden field can't be filtered on either (it would leak values).
     const filter = encodeURIComponent(
       JSON.stringify({ field: 'gross_salary', op: 'gt', value: '1' }),
@@ -495,7 +496,7 @@ describe('cf indexes are used (P2-05 EXPLAIN)', () => {
       insert into hr_employees (id, tenant_id, company_id, code, full_name, joining_date, cf)
       select gen_random_uuid(), ${world.tenantId}::uuid, ${world.companyId}::uuid,
              'B-' || g, 'Bulk ' || g, '2026-01-01',
-             jsonb_build_object('blood_group', (array['A+','A-','B+','B-','O+','O-','AB+','AB-'])[1 + g % 8],
+             jsonb_build_object('blood_type', (array['A+','A-','B+','B-','O+','O-','AB+','AB-'])[1 + g % 8],
                                 'bonus', (g % 997)::text || '.50')
       from generate_series(1, 20000) g`);
     await world.owner.db.execute(sql`analyze hr_employees`);
@@ -503,7 +504,7 @@ describe('cf indexes are used (P2-05 EXPLAIN)', () => {
     const models = new EntityModels(loaded.metadata, loaded.hash, loadModules());
     const model = models.get(EMPLOYEE);
     const where = compileFilter(
-      { field: 'cf.blood_group', op: 'eq', value: 'AB-' },
+      { field: 'cf.blood_type', op: 'eq', value: 'AB-' },
       (p) => model.resolve(p),
       {
         today: '2026-12-04',
@@ -516,7 +517,7 @@ describe('cf indexes are used (P2-05 EXPLAIN)', () => {
           .join('\n'),
       );
     const filterPlan = await plan(sql`explain select * from hr_employees "t" where ${where}`);
-    expect(filterPlan).toMatch(/Index.*cfx_hr_employees_blood_group/);
+    expect(filterPlan).toMatch(/Index.*cfx_hr_employees_blood_type/);
     const sortPlan = await plan(
       sql`explain select * from hr_employees "t" order by ${model.resolve('cf.bonus').expr} desc limit 20`,
     );

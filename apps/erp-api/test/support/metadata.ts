@@ -113,11 +113,11 @@ export function testPackage(
         op: 'addField',
         entity: EMPLOYEE,
         field: {
-          key: 'blood_group',
+          key: 'blood_type',
           type: 'select',
           storage: 'cf',
           indexed: true,
-          label: t('Blood group'),
+          label: t('Blood type'),
           options: ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map((v) => ({
             value: v,
             label: t(v),
@@ -127,7 +127,13 @@ export function testPackage(
       {
         op: 'addField',
         entity: EMPLOYEE,
-        field: { key: 'tin', type: 'text', storage: 'cf', unique: true, label: t('TIN') },
+        field: {
+          key: 'tax_ref',
+          type: 'text',
+          storage: 'cf',
+          unique: true,
+          label: t('Tax reference'),
+        },
       },
       {
         op: 'addField',

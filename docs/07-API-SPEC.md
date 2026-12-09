@@ -666,6 +666,19 @@ Work orders, advances and running bills use the generic entity API (`/e/purchase
 
 P6-07 reports, through the report API (`GET /reports`, `POST /reports/:key/run`, P2-15), category `purchase`: `pur.requisition_status`, `pur.order_register`, `pur.pending_deliveries`, `pur.price_history`, `pur.price_summary` (lowest / average / highest / times / last date per item and supplier), `pur.contractor_bills` (feature `purchase.work_orders`); `pur.site_receipts` is filed under category `inventory`. Access `report.<key>`; rows limited by `pur.requisition.read`, `pur.order.read`, `pur.work_order.read` or `pur.grn.read`. The supplier ledger is accounting's `party_ledger` (§4.z). Web: Purchase ▸ Purchase reports (`/purchase/reports`, `menu.pur.reports`).
 
+### 4.u4 HR (built P7-01, P7-02)
+Departments, designations, grades, shifts, employees, lifecycle events, holidays, leave types and leave applications use the generic entity API (`/e/hr_payroll.department`, `designation`, `grade`, `shift`, `employee`, `employee_event`, `holiday`, `leave_type`, `leave`). Employees: `code` from the `hr.employee` series when left empty (400 `required` without a series); job fields (department, designation, grade, posting, status, last working day) and `party_id` are `read_only` after creation; 400 `manager_loop`/`self` on the reporting manager; 422 `employee_in_use` on delete. Events: 400 `read_only` for system fields, 422 `event_not_draft`, `employee_separated`, `before_joining`, `already_confirmed`, `not_an_increase`, 400 `required`/`no_change`. Workflow `hr_employee_event`: `submit` → approval `hr.event.approve` (never by the requester) → applied; `cancel` drafts only, with a comment. Leave: 400 `before_from`, `crosses_year`, `not_allowed` (half day), `not_eligible`, `no_working_days`, `read_only` (`days`); 422 `leave_not_draft`, `employee_separated`, `overlapping_leave`, `insufficient_balance`. Workflow `hr_leave`: `submit` (days > 0) → approval `hr.leave.approve` → days used; `cancel` from draft or approved with a comment (approved days given back).
+
+| Route | Key |
+|---|---|
+| `GET /hr/employees/:id/history` → `{employee, entries[{id, docNo, type, status, effectiveDate, reason, changes[{field, from, to}]}]}` — joining and every live event, newest first | `hr.event.read` |
+| `GET /hr/leave/balances/:employeeId?year=` → `{employee, year, items[{leaveTypeId, code, name, nameBn, paid, allowNegative, carried, accrued, adjusted, used, pending, available}]}` | `hr.leave.read` |
+| `POST /hr/leave/balances/adjust {employeeId, leaveTypeId, year, days, reason}` → `{balanceId, adjusted, available}` — whole or half days, audited (422 `below_zero`) | `hr.leave.adjust` |
+| `POST /hr/leave/accrue {year?}` → `{year, employees, balances}` — recompute the year's balances (the daily job `hr.leave_accrual`) | `hr.leave.adjust` |
+| `POST /hr/leave/types/load-standard` → `{added[], skipped}` — BD Labour Act types not there yet | `hr.leave_type.create` |
+| `GET /hr/holidays?year=` → `{year, items[{id, date, name, nameBn, kind, note}]}` | `hr.holiday.read` |
+| `POST /hr/holidays/load-fixed {year}` → `{year, added, skipped}` — the `hr_payroll.fixed_holidays` setting's dates | `hr.holiday.create` |
+
 ### 4.u2 Inventory (built P6-01, P6-02, P6-05)
 | Route | Key |
 |---|---|

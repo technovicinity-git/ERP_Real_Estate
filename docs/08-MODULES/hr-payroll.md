@@ -8,6 +8,13 @@
 - Holidays: yearly list per company (BD template).
 - Attendance: daily records; **import** from biometric device export (CSV/XLSX) in V1; device API integration later (ZKTeco adapter as plugin). Late/early/absent rules; manual adjustment with approval.
 
+### Built so far (P7-01, P7-02)
+- Org: departments (tree), designations, grades, shifts (start, end, grace minutes); postings are cost centres; the reporting manager is another employee (no loops).
+- Employee master with every field above; ID from the `EMP` series when left empty; a linked party of type `employee` (core-admin public service), phone and e-mail kept in step; photo and documents on the record's Attachments tab. DOB, NID, TIN, bank account and gross salary are sensitive (hidden by default in Studio) and hidden per role through field access (entity key `hr.employee`).
+- Lifecycle events (`HRE`): confirmation, promotion, transfer, increment, separation; submit → approval `hr.event.approve` (never the requester) → the change is applied on approval with the "from" values kept; cancel only before approval; separation ends employment and blocks further events and leave. Job fields change only through events. Service record card on the employee.
+- Holidays per company with "Add fixed-date holidays" (setting `hr_payroll.fixed_holidays`, Bangladesh national days by default; lunar holidays entered yearly). Weekly off setting `hr_payroll.weekly_off` (default Friday).
+- Feature `hr_payroll.leave`: leave types with "Add standard leave types" (CL 10, SL 14, EL 1 per 18 days after a year with carry-forward 60, ML 112 calendar days for women after 6 months, UL unpaid); balances per employee, type and year recomputed by a daily job (yearly pro-rated for joiners, monthly, per days worked) and adjusted by hand with a reason (`hr.leave.adjust`, audited); applications (`LV`) skip holidays and weekly offs, allow half days, refuse overlaps and going over the balance (pending applications reserved) unless the type allows it; approval `hr.leave.approve` uses the days, cancel gives them back. Leave calendar = the leave list; balance card on the employee.
+
 ## Payroll
 - Salary structure templates: components (basic, house rent, medical, conveyance, other allowances, overtime, deductions: PF, loan installment, advance, tax, absent deduction), each as fixed / % of basic / % of gross / formula (JSONLogic).
 - BD standard default: Basic = 50–60% of gross configurable; house rent, medical, conveyance exemptions per income tax rules (settings, updatable yearly).

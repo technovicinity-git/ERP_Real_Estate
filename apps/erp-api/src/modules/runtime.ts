@@ -41,6 +41,7 @@ import {
   ReplacementService,
   UnitSaleService,
 } from '@nexus/module-group-housing';
+import { EmployeeService, hrHooks, hrRoutes, LeaveService } from '@nexus/module-hr-payroll';
 import {
   inventoryHooks,
   inventoryRoutes,
@@ -347,6 +348,19 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     for (const [key, hook] of Object.entries(hooks.workflowHooks))
       deps.workflowHooks.register(key, hook);
     router.use(inventoryRoutes(stock, routeKit(deps.db), movements));
+  }
+
+  if (loaded.has('hr_payroll')) {
+    // Org structure, employees with a linked party and lifecycle events (P7-01); holidays,
+    // leave types, balances and applications (P7-02).
+    const employees = new EmployeeService({ parties: coreAdminPublic, numbering: deps.numbering });
+    const leave = new LeaveService(deps.settings ? { settings: deps.settings } : {});
+    const hooks = hrHooks(employees, leave);
+    for (const [key, hook] of Object.entries(hooks.entityHooks))
+      deps.entityHooks.register(key, hook);
+    for (const [key, hook] of Object.entries(hooks.workflowHooks))
+      deps.workflowHooks.register(key, hook);
+    router.use(hrRoutes(employees, leave, routeKit(deps.db)));
   }
 
   if (loaded.has('purchase') && stock) {

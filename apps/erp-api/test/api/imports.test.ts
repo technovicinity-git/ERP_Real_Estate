@@ -290,30 +290,36 @@ describe('10k-row CSV with invalid rows', () => {
 
 describe('XLSX, duplicates, permissions', () => {
   it('imports an Excel file; a duplicate fails only its own row', async () => {
+    // Employees run server rules on save (P7-01), so they aren't imported from a file; cost
+    // parties (a unique code) carry the duplicate check and a site visit the Excel date cell.
+    expect(
+      (
+        await admin.post('/e/core_admin.party', {
+          code: 'C-001',
+          name: 'Mirpur Traders',
+          party_type: 'customer',
+        })
+      ).status,
+    ).toBe(201);
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Staff');
-    ws.addRow(['Employee code', 'Full name', 'Joining date']);
-    ws.addRow(['E-101', 'Rahima Begum', new Date(Date.UTC(2026, 2, 1))]);
-    ws.addRow(['E-001', 'Karim again', new Date(Date.UTC(2026, 2, 1))]); // the code exists already
-    ws.addRow(['E-102', 'Jamal Uddin', '2026-04-15']);
+    const ws = wb.addWorksheet('Parties');
+    ws.addRow(['Code', 'Name', 'Type']);
+    ws.addRow(['C-101', 'Uttara Traders', 'customer']);
+    ws.addRow(['C-001', 'Mirpur again', 'customer']); // the code exists already
+    ws.addRow(['S-102', 'Chattogram Steel', 'supplier']);
     const fileId = await stored(
       world.adminId,
-      'staff.xlsx',
+      'parties.xlsx',
       XLSX,
       Buffer.from(await wb.xlsx.writeBuffer()),
     );
-    const preview = await admin.post(`/e/${EMPLOYEE}/import/preview`, { fileId });
+    const preview = await admin.post('/e/core_admin.party/import/preview', { fileId });
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
     const suggested = (preview.body as { suggested: Record<string, string | null> }).suggested;
-    expect(suggested['Full name']).toBe('full_name');
-    expect(suggested['Joining date']).toBe('joining_date');
-    const res = await admin.post(`/e/${EMPLOYEE}/import`, {
+    expect(suggested['Name']).toBe('name');
+    const res = await admin.post('/e/core_admin.party/import', {
       fileId,
-      mapping: {
-        'Employee code': 'code',
-        'Full name': 'full_name',
-        'Joining date': 'joining_date',
-      },
+      mapping: { Code: 'code', Name: 'name', Type: 'party_type' },
     });
     expect(res.status, JSON.stringify(res.body)).toBe(202);
     const job = await runJob((res.body as { jobId: string }).jobId);
@@ -321,15 +327,38 @@ describe('XLSX, duplicates, permissions', () => {
     expect(job.result, JSON.stringify(rows)).toEqual({ total: 3, imported: 2, failed: 1 });
     expect(rows[1]).toEqual([
       '3',
-      'E-001',
-      'Karim again',
-      '2026-03-01',
+      'C-001',
+      'Mirpur again',
+      'customer',
       'Another record already has this value',
     ]);
-    const rahima = await world.owner.db.execute<{ joining_date: string; employment_type: string }>(
-      sql`select joining_date::text, employment_type from hr_employees where code = 'E-101'`,
+    const supplier = await world.owner.db.execute<{ party_type: string }>(
+      sql`select party_type from parties where code = 'S-102'`,
     );
-    expect(rahima.rows[0]).toEqual({ joining_date: '2026-03-01', employment_type: 'permanent' });
+    expect(supplier.rows[0]).toEqual({ party_type: 'supplier' });
+
+    // An Excel date cell becomes the business date.
+    const wb2 = new ExcelJS.Workbook();
+    const ws2 = wb2.addWorksheet('Visits');
+    ws2.addRow(['Visitor', 'Visited on']);
+    ws2.addRow(['Excel Visitor', new Date(Date.UTC(2026, 2, 1))]);
+    const file2 = await stored(
+      world.adminId,
+      'visits.xlsx',
+      XLSX,
+      Buffer.from(await wb2.xlsx.writeBuffer()),
+    );
+    const res2 = await admin.post(`/e/${SITE_VISIT}/import`, {
+      fileId: file2,
+      mapping: { Visitor: 'visitor', 'Visited on': 'visited_on' },
+    });
+    expect(res2.status, JSON.stringify(res2.body)).toBe(202);
+    const job2 = await runJob((res2.body as { jobId: string }).jobId);
+    expect(job2.result).toEqual({ total: 1, imported: 1, failed: 0 });
+    const visit = await world.owner.db.execute<{ visited_on: string }>(
+      sql`select visited_on::text from x_site_visit where visitor = 'Excel Visitor'`,
+    );
+    expect(visit.rows[0]).toEqual({ visited_on: '2026-03-01' });
   });
 
   it('needs import and create permissions, and the user’s own upload', async () => {

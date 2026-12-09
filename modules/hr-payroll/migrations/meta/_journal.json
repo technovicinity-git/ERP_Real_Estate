@@ -8,6 +8,13 @@
       "when": 1796400000000,
       "tag": "0000_hr_core",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0001_hr_org_leave",
+      "breakpoints": true
     }
   ]
 }
