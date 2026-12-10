@@ -129,6 +129,7 @@ describe('catalog from the module manifests', () => {
       'hr_payroll',
       'sales',
       'bd_compliance',
+      'payments_sslcommerz',
     ]);
     for (const key of [
       'core.role.assign',

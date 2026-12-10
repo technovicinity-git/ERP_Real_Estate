@@ -217,7 +217,7 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 | Sales (general) | `sal_price_lists`, `sal_price_list_items`, `sal_quotations`, `sal_quotation_lines`, `sal_invoices`, `sal_invoice_lines`, `sal_credit_notes`, `sal_credit_note_lines`, `sal_receipts`, `sal_receipt_allocations`, `sal_credit_allocations` (built P7-06) |
 | HR & Payroll | `hr_departments`, `hr_designations`, `hr_grades`, `hr_shifts`, `hr_employees`, `hr_employee_events`, `hr_holidays`, `hr_leave_types`, `hr_leave_balances`, `hr_leaves` (built P7-01, P7-02); `hr_attendance`, `hr_attendance_imports`, `hr_attendance_adjustments` (built P7-03); `hr_salary_components`, `hr_salary_structures`, `hr_salary_structure_lines`, `hr_employee_salaries`, `hr_employee_salary_lines` (built P7-04); `hr_payroll_runs`, `hr_payslips`, `hr_payslip_lines`, `hr_pay_adjustments`, `hr_loans`, `hr_tax_slabs`, `hr_tax_declarations` (built P7-05) |
 | BD Compliance | `bd_vat_rates`, `bd_withholding_rates`, `bd_withholding_slabs`, `bd_party_tax_profiles`, `bd_withholdings`, `bd_tax_deposits`, `bd_tax_deposit_lines`, `bd_certificates`, `bd_certificate_lines` (built P8-01, P8-03); Mushak returns come with P8-02. The company's BIN / TIN are on `companies` |
-| Payments | `pay_gateways`, `pay_transactions`, `pay_links` |
+| Payments | `pay_gateways`, `pay_links`, `pay_transactions`, `pay_settlements`, `pay_settlement_lines` (built P8-04, P8-05) |
 
 `modules/purchase/migrations/0000_purchase_core.sql` (P6-03; company-scoped, standard columns, RLS):
 - `pur_requisitions` (series `pur.requisition` `PR`, `requisition_date`, warehouse/site, `required_by` ≥ date, `priority normal | urgent`, `purpose`, `status draft | pending_approval | approved | closed | cancelled`, `order_status none | partial | ordered`, `line_count`, `estimated_total`, `approved_on`) with `pur_requisition_lines` (item, unit, `qty` > 0, `base_qty`, `est_rate`, `est_amount`, `ordered_qty` ≤ `base_qty`, kept by the service).
@@ -396,6 +396,13 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 - Views `rpt_bd_withholdings` (the register with supplier TIN / BIN, challan and certificate) and `rpt_bd_withholdings_open` (not yet deposited).
 
 `modules/real-estate/migrations/0006_real_estate_property_vat.sql` (P8-01): `re_schedules.due_type` adds `vat`; `vat_for` (the price due a VAT due belongs to; set exactly on `vat` dues); a VAT due of a milestone may wait without a date; `re_bookings.vat_pct` / `vat_code` (the property VAT fixed when the booking is confirmed).
+
+### 3.11 Online payments (built P8-04, P8-05)
+`modules/payments-sslcommerz/migrations/0000_payments_sslcommerz.sql` (standard columns, RLS):
+- `pay_gateways` (one per company and gateway `sslcommerz`; `mode sandbox | live`, `store_id`, `secrets_enc` — the store password sealed with the integration secret box (AES-256-GCM, tenant and row bound; never returned), `public_url` (this ERP's address for links and callbacks), `clearing_account_id` (a cash / bank-type account), `charges_account_id`, `link_valid_days` 1–90, `active`, `tested_at`, `test_result`).
+- `pay_links` (booking, sale, party, `doc_no`, `unit_code`, `amount_kind due_now | fixed`, `amount` (fixed only), `token_hash` (SHA-256 of a 32-byte random token; unique — the token itself is shown once), `expires_at`, `status active | cancelled`, `sent_to` / `sent_at`, `paid_amount`, `paid_at` (paid = a payment went through), `cancel_reason`).
+- `pay_transactions` (link, gateway, booking, party, `tran_id` unique (24 characters), `mode`, `amount`, `currency` BDT, `status initiated | valid | failed | cancelled | expired | review`, `session_key`, the gateway's `val_id`, `bank_tran_id`, `card_type`, `card_brand`, `store_amount`, `risk_level` / `risk_title`, `tran_date`, `validated_at`, `ipn_count`, `collection_id` / `collection_no` (the money receipt), `settlement_id`, `fee`, `error`, `raw` — the validation answer).
+- `pay_settlements` (doc no. `GS`, `settlement_date`, `bank_account_id`, `file_name`, `reference`, `gross`, `fee`, `net`, `line_count`, `status posted | cancelled`, voucher, cancelled on / reason) + `pay_settlement_lines` (transaction, `tran_id`, `gross`, `fee`, `net`; fee + net = gross).
 
 ## 4. Ledger design (core of financial integrity)
 - `acc_vouchers` (header) + `acc_voucher_lines` (Dr/Cr lines). Posting creates `acc_ledger_entries` (one per line, denormalized with account, party, cost_center, project, date, amounts in transaction & base currency).

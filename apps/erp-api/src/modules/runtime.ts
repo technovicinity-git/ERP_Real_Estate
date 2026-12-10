@@ -3,6 +3,7 @@
 // routes under /api/v1, and its public service is returned for the other modules. Only modules
 // whose code loads (licensed, active or read-only) are installed.
 import { AppError } from '@nexus/contracts';
+import { IntegrationSecretBox } from '@nexus/core-messaging';
 import type { ModuleSet } from '@nexus/core-metadata';
 import { amountInWords } from '@nexus/core-print';
 import { companies, type Database, withTenant } from '@nexus/db';
@@ -61,6 +62,13 @@ import {
   OpeningService,
   StockService,
 } from '@nexus/module-inventory';
+import {
+  type FetchLike,
+  paymentHooks,
+  paymentPublicRoutes,
+  paymentRoutes,
+  PaymentService,
+} from '@nexus/module-payments-sslcommerz';
 import {
   BillService,
   ORDER_PRINT,
@@ -132,6 +140,10 @@ export interface ModuleRuntimeDeps {
   invitations?: InvitationService;
   /** Reads an uploaded CSV/XLSX for modules' own imports (attendance, P7-03). */
   sheets?: SheetReader;
+  /** AUTH_SECRET_KEY: payment gateway secrets are sealed under a key derived from it (P8-04). */
+  secretKey?: Buffer;
+  /** Test seam: the payment gateway's HTTP calls (SSLCommerz). */
+  paymentFetch?: FetchLike;
 }
 
 export interface ModuleRuntimes {
@@ -159,6 +171,8 @@ export interface ModuleRuntimes {
   invoicing: SalesService | null;
   /** BD compliance (P8-01, P8-03): VAT and withholding rates, challans, certificates. */
   compliance: BdService | null;
+  /** Online payments (P8-04, P8-05): links, the gateway, settlements. */
+  payments: PaymentService | null;
 }
 
 /** Receipts' cheques go through accounting's cheque register (P5-10). */
@@ -230,6 +244,7 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let purchase: PurchaseService | null = null;
   let invoicing: SalesService | null = null;
   let compliance: BdService | null = null;
+  let payments: PaymentService | null = null;
   // Purchase's bills and running bills take their VDS / TDS from BD compliance when loaded.
   let bills: BillService | null = null;
   let workOrders: WorkOrderService | null = null;
@@ -535,6 +550,28 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     workOrders?.useWithholding(provider);
   }
 
+  if (loaded.has('payments_sslcommerz') && accounting && collections && deps.secretKey) {
+    // Online payments by SSLCommerz (P8-04, P8-05): payment links for a sale's dues, the public
+    // pay page, the IPN confirmed with the gateway before the money receipt is made, and
+    // settlements imported from the gateway's report.
+    const p = new PaymentService({
+      collections,
+      accounting,
+      numbering: deps.numbering,
+      secrets: new IntegrationSecretBox(deps.secretKey),
+      ...(deps.messages ? { messages: deps.messages } : {}),
+      ...(deps.paymentFetch ? { fetch: deps.paymentFetch } : {}),
+    });
+    payments = p;
+    const hooks = paymentHooks(p);
+    for (const [key, hook] of Object.entries(hooks.entityHooks))
+      deps.entityHooks.register(key, hook);
+    for (const [key, hook] of Object.entries(hooks.workflowHooks))
+      deps.workflowHooks.register(key, hook);
+    router.use(paymentRoutes(p, routeKit(deps.db), deps.sheets));
+    if (deps.publicKit) publicRouter.use(paymentPublicRoutes(p, deps.publicKit));
+  }
+
   if (loaded.has('group_housing')) {
     groupHousing = new GroupHousingService({ parties: coreAdminPublic, numbering: deps.numbering });
     const hooks = groupHousingHooks(groupHousing);
@@ -614,5 +651,6 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     purchase,
     invoicing,
     compliance,
+    payments,
   };
 }

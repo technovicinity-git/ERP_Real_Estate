@@ -40,6 +40,7 @@
     "@nexus/module-group-housing": "workspace:*",
     "@nexus/module-hr-payroll": "workspace:*",
     "@nexus/module-inventory": "workspace:*",
+    "@nexus/module-payments-sslcommerz": "workspace:*",
     "@nexus/module-purchase": "workspace:*",
     "@nexus/module-real-estate": "workspace:*",
     "@nexus/module-reports": "workspace:*",

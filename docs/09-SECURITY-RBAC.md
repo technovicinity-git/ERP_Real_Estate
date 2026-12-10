@@ -191,6 +191,9 @@ Keys: `sal.price_list.*`, `sal.invoice.*`, `sal.credit_note.*` (+ `approve`, + `
 ### 4.12 BD compliance (P8-01, P8-03)
 Keys: `bd.vat_rate.*` (`read` also opens Tax setup; `create` loads the standard rates), `bd.withholding_rate.*`, `bd.tax_profile.*`, `bd.withholding.read` (the register; no write keys — the system writes it), `bd.tax_deposit.*`, `bd.certificate.*`, menus `menu.bd.setup`, `menu.bd.vat_rates`, `menu.bd.withholding_rates`, `menu.bd.tax_profiles`, `menu.bd.withholdings`, `menu.bd.tax_deposits`, `menu.bd.certificates`, reports `report.bd.withholding_register`, `report.bd.withholding_payable`. Transitions `wf.bd_tax_deposit.post|cancel`, `wf.bd_certificate.issue|cancel`. Posting goes through the accounting service.
 
+### 4.13 Online payments (P8-04, P8-05)
+Keys: `pay.gateway.read|update` (the store password is write-only), `pay.link.read|update|send` (`send` makes links, risk medium), `pay.transaction.read|check`, `pay.settlement.read|update|import` (`import` posts settlements, risk high), menus `menu.pay.new_link`, `menu.pay.links`, `menu.pay.transactions`, `menu.pay.settlements`, `menu.pay.settlement_import`, `menu.pay.gateway`. Transitions `wf.pay_link.cancel`, `wf.pay_settlement.cancel`. The public pay endpoints need no sign-in: a link is reached only by its 256-bit token (hash stored), the result by the 24-character tran_id; rate limited per IP; money is received only after the gateway's validation API confirms the payment.
+
 ## 5. Application security checklist
 - Zod validation on all inputs; output serialization through schemas.
 - Parameterized SQL only; identifier whitelist for dynamic metadata SQL.

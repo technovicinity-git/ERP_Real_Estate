@@ -672,6 +672,8 @@ export const coreParties = pgTable('parties', {
   code: text('code').notNull(),
   name: text('name').notNull(),
   phone: text('phone'),
+  email: text('email'),
+  address: text('address'),
   nid: text('nid'),
   deletedAt: tz('deleted_at'),
 });

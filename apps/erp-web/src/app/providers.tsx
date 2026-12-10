@@ -109,7 +109,7 @@ function ApiProviders({ children }: { children: ReactNode }) {
       // navigation, so nothing of the previous session stays in memory.
       onSessionExpired: (error) => {
         const { pathname, search } = window.location;
-        if (SIGN_IN_PATHS.has(pathname)) return;
+        if (SIGN_IN_PATHS.has(pathname) || pathname.startsWith('/pay/')) return;
         const here = `${pathname}${search}`;
         // Password accepted, code still due (P1-03): back to the code step, not sign-in.
         if (isApiError(error) && error.code === 'MFA_REQUIRED') {

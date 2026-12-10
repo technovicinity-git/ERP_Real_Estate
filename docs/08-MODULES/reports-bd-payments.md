@@ -45,6 +45,14 @@ interface PaymentGatewayAdapter {
 4. On VALID: create `re_collections` (mode `online`, status `received`, deposit account = gateway clearing account), allocate to dues, send SMS + email receipt.
 5. Settlement: gateway settlement report import → Dr Bank, Cr Gateway Clearing, Dr Gateway Charges.
 
+### Built (P8-04, P8-05)
+- **Set-up** (Online payments ▸ Gateway set-up): sandbox or live store id and password (sealed, write-only), this ERP's address, the gateway clearing account (new chart account 1113, bank-type, mapping `pay.gateway_clearing`) and charges account (5401, `pay.gateway_charges`), link validity (default 7 days), on / off, *Test connection*, and the IPN address to register in the SSLCommerz merchant panel.
+- **Payment links** (Online payments ▸ New payment link, or *Payment link* on Sale 360°): for a confirmed booking or active sale, asking for what is due when the customer pays or a fixed amount (not above what is owed); sent by SMS (message template `pay.link`, editable). The link is shown once — only its hash is kept; a lost link is cancelled and made again. A link is paid once.
+- **Pay page** (`/pay/<token>`, no sign-in, EN / BN): the customer, unit, dues now owed and the amount; one online payment is 10 to 500,000 taka (SSLCommerz limits) — dues above that are paid up to the limit and the rest in another payment. *Pay online* opens the SSLCommerz page.
+- **IPN + validation, auto-collection**: whatever arrives (IPN, the browser's return, or staff *Check with the gateway* on an online payment), the payment is confirmed with SSLCommerz's validation API for exactly the amount in BDT before a money receipt is made (mode online, into the clearing account, allocated to the dues like any receipt; the usual receipt SMS follows). A repeated IPN makes nothing twice. A different amount, another currency or a high-risk payment waits for review (no receipt).
+- **Settlements** (Online payments ▸ Import settlement): the gateway's settlement report (CSV / Excel; columns guessed from SSLCommerz headers, else chosen) is matched to received payments — not received, already settled and duplicate rows are skipped — and posted on the bank date: Dr bank (net), Dr gateway charges (fee) / Cr gateway clearing (gross); cancelled with the voucher reversed.
+- Not yet: refunds through the gateway, who-bears-charges (the company bears them), other gateways (bKash, Nagad: the adapter interface is ready), and online payment in the group-housing member portal (it still shows "pay at the office"). The sandbox E2E with a real SSLCommerz sandbox store waits for its store id and password; automated tests use a stand-in gateway.
+
 ### Settings
 Store ID, store password (encrypted at rest), sandbox/live mode, clearing account mapping, who bears charges.
 

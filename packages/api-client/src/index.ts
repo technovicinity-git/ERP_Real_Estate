@@ -38,6 +38,7 @@ export * from './hooks/messaging/index.js';
 export * from './hooks/meta/index.js';
 export * from './hooks/notifications/index.js';
 export * from './hooks/numbering/index.js';
+export * from './hooks/payments/index.js';
 export * from './hooks/print/index.js';
 export * from './hooks/purchase/index.js';
 export * from './hooks/real-estate/index.js';

@@ -36,6 +36,10 @@ import {
   migrationsFolder as inventoryMigrations,
 } from '@nexus/module-inventory';
 import {
+  manifest as payments,
+  migrationsFolder as paymentsMigrations,
+} from '@nexus/module-payments-sslcommerz';
+import {
   manifest as purchase,
   migrationsFolder as purchaseMigrations,
 } from '@nexus/module-purchase';
@@ -64,6 +68,7 @@ export const SHIPPED_MODULES: readonly ShippedModule[] = [
   { manifest: hrPayroll, migrationsFolder: hrPayrollMigrations },
   { manifest: sales, migrationsFolder: salesMigrations },
   { manifest: bdCompliance, migrationsFolder: bdComplianceMigrations },
+  { manifest: payments, migrationsFolder: paymentsMigrations },
 ];
 
 export const MODULE_MANIFESTS: readonly ModuleManifest[] = SHIPPED_MODULES.map((m) => m.manifest);

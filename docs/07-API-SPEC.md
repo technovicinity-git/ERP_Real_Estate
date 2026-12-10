@@ -723,6 +723,31 @@ VAT rates, VDS / TDS rates (with steps), supplier tax profiles, challans and cer
 
 Print `bd_certificate` (A4); reports `bd.withholding_register`, `bd.withholding_payable`. Real estate: `GET /real-estate/bookings/:id` adds `vat {pct, code, amount} | null` (property VAT on top of the price: fixed when confirmed, today's quote while open) and schedules carry `vat` dues; schedule rows entered by users (custom schedule, reschedule) can't be `vat`.
 
+### 4.u7 Online payments (built P8-04, P8-05)
+Links, transactions and settlements are read through the generic entity API (`/e/payments_sslcommerz.link`, `transaction`, `settlement`; made only by the routes below); a link is cancelled and a settlement reversed through the workflow API (`cancel`, a reason).
+
+| Route | Key |
+|---|---|
+| `GET /payments/gateway` → `{configured, mode, storeId, hasPassword, publicUrl, clearingAccountId, chargesAccountId, linkValidDays, active, testedAt, testResult, ipnUrl, cashBankAccounts[]}` — the password is never returned; a new set-up suggests the mapped clearing / charges accounts | `pay.gateway.read` |
+| `PUT /payments/gateway {mode, storeId, storePassword?, publicUrl, clearingAccountId, chargesAccountId, linkValidDays, active}` — `storePassword` absent keeps, null clears; the clearing account must be cash / bank type (400 `not_cash_bank`) | `pay.gateway.update` |
+| `POST /payments/gateway/test` → `{ok, message}` — asks SSLCommerz's transaction query with the saved credentials | `pay.gateway.update` |
+| `POST /payments/links {bookingId, amountKind due_now\|fixed, amount?, validDays?, send, locale?, note?}` → 201 `{id, url, expiresAt, amountNow, sentTo}` — the URL is shown once; 422 `gateway_not_ready`, `not_receiving`; 400 `over_outstanding`, `below_min` / `above_max` (10–500,000 per payment) | `pay.link.send` |
+| `POST /payments/transactions/:id/check` → `{status, collectionNo, message}` — asks the gateway about the tran_id; a payment it confirms makes the receipt | `pay.transaction.check` |
+| `POST /payments/settlements/preview {fileId, mapping?}` → `{fileName, headers, suggested, rows[{row, tranId, transactionId, gross, fee, net, problem}], matched, gross, fee, net, bankAccounts[]}` | `pay.settlement.import` |
+| `POST /payments/settlements {fileId, mapping{tranId, gross?, fee?, net?}, settlementDate, bankAccountId, reference?}` → 201 `{id, docNo, lines, gross, fee, net, skipped}` — 422 `nothing_matched` | `pay.settlement.import` |
+
+Public, no sign-in (`/api/v1/public/payments/*`, limited per client IP: page 60, start 10, gateway 300 a minute):
+
+| Route | |
+|---|---|
+| `GET /payments/links/:token` → `{state active\|paid\|cancelled\|expired, company, customer, project, unitCode, docNo, dues[], dueNow, amount, capped, reason, gatewayReady, sandbox, expiresAt, paidAt}` (404 unknown) | the pay page |
+| `POST /payments/links/:token/start` → `{redirectUrl}` (the SSLCommerz page) — 422 `link_paid` / `link_expired` / `link_cancelled`, `gateway_not_ready` | start a payment |
+| `POST /payments/sslcommerz/ipn` (form) → 200 `OK` | SSLCommerz IPN (register the address in the merchant panel) |
+| `POST\|GET /payments/sslcommerz/return/success\|fail\|cancel` (form) → 303 to `<publicUrl>/pay/result?t=<tran_id>` | the browser's return |
+| `GET /payments/result/:tranId` → `{status, amount, receiptNo, company, tranId}` | the result page |
+
+The IPN and the return are never trusted on their own: a VALID claim is confirmed with SSLCommerz's Order Validation API (`validator/api/validationserverAPI.php`) for the same tran_id, amount and BDT before the money receipt is made (idempotency key `pay:<tran_id>`), so a repeated IPN or return makes no second receipt.
+
 ### 4.u2 Inventory (built P6-01, P6-02, P6-05)
 | Route | Key |
 |---|---|

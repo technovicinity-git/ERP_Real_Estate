@@ -17,6 +17,7 @@ import { MockInventory } from './mock-inventory';
 import { MockMessaging } from './mock-messaging';
 import { MockMeta } from './mock-meta';
 import { MockNumbering } from './mock-numbering';
+import { MockPayments } from './mock-payments';
 import { MockPurchase } from './mock-purchase';
 import { MockRealEstate } from './mock-real-estate';
 import { MockSalesGeneral } from './mock-sales-general';
@@ -65,6 +66,8 @@ export class MockApi {
   readonly salesGeneral = new MockSalesGeneral();
   /** BD compliance: the tax setup overview and standard rates (P8-01, P8-03). */
   readonly bd = new MockBd();
+  /** Online payments: gateway set-up, links, the public pay page, settlements (P8-04, P8-05). */
+  readonly payments = new MockPayments();
   /** Group housing lands, members and Groups (P5b-02/03). */
   groupHousing = new MockGroupHousing();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
@@ -348,6 +351,13 @@ export class MockApi {
           );
         }
         if (this.bd.claims(path)) return this.bd.handle(route, request.method(), path);
+        if (this.payments.claims(path))
+          return this.payments.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
+          );
         if (this.salesGeneral.claims(path))
           return this.salesGeneral.handle(route, request.method(), path, url.searchParams);
         if (this.purchase.claims(path)) {

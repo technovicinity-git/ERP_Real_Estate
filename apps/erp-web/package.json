@@ -22,6 +22,7 @@
     "@nexus/i18n": "workspace:*",
     "@nexus/icons": "workspace:*",
     "@nexus/module-bd-compliance": "workspace:*",
+    "@nexus/module-payments-sslcommerz": "workspace:*",
     "@nexus/module-sales": "workspace:*",
     "@nexus/stores": "workspace:*",
     "@nexus/ui": "workspace:*",

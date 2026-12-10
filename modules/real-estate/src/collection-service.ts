@@ -242,6 +242,72 @@ export class CollectionService {
     return saleSummary(dues, this.today(), pending.get(bookingId) ?? '0');
   }
 
+  /**
+   * What a customer is asked to pay online (payment links, P8-04): who they are, the unit, the
+   * dues already due (oldest first, with what is left on each), their total, the next due and
+   * everything still owed; `reason` when the booking or sale can't receive money now.
+   */
+  async payable(repo: RepoContext, bookingId: string) {
+    const { booking, sale, reason } = await this.target(repo, bookingId);
+    const project = await this.re.project(repo, booking.projectId);
+    const [unit] = await repo.tx
+      .select({ code: reUnits.code })
+      .from(reUnits)
+      .where(eq(reUnits.id, booking.unitId));
+    const partyId = sale?.partyId ?? booking.partyId;
+    const [party] = partyId
+      ? await repo.tx
+          .select({
+            id: coreParties.id,
+            name: coreParties.name,
+            phone: coreParties.phone,
+            email: coreParties.email,
+            address: coreParties.address,
+          })
+          .from(coreParties)
+          .where(eq(coreParties.id, partyId))
+      : [];
+    const today = this.today();
+    const rows = await repo.tx
+      .select()
+      .from(reSchedules)
+      .where(
+        and(
+          eq(reSchedules.bookingId, bookingId),
+          eq(reSchedules.status, 'open'),
+          isNull(reSchedules.deletedAt),
+        ),
+      )
+      .orderBy(asc(reSchedules.dueDate), asc(reSchedules.seq));
+    const left = (r: (typeof rows)[number]) =>
+      new Decimal(r.amount).minus(r.paidAmount).minus(r.waivedAmount);
+    const open = rows.filter((r) => left(r).gt(0));
+    const now = open.filter((r) => r.dueDate !== null && r.dueDate <= today);
+    const next = open.find((r) => r.dueDate !== null && r.dueDate > today) ?? null;
+    const sum = (list: typeof rows) => m2(list.reduce((s, r) => s.plus(left(r)), new Decimal(0)));
+    return {
+      bookingId: booking.id,
+      saleId: sale?.id ?? null,
+      docNo: sale?.docNo ?? booking.docNo,
+      reason,
+      customer: party ?? null,
+      unitCode: unit?.code ?? '',
+      project: { id: project.id, name: project.name, nameBn: project.nameBn },
+      dues: now.map((r) => ({
+        dueType: r.dueType,
+        chargeKey: r.chargeKey,
+        label: r.label,
+        partNo: r.partNo,
+        partCount: r.partCount,
+        dueDate: r.dueDate!,
+        left: m2(left(r)),
+      })),
+      dueNow: sum(now),
+      nextDue: next ? { date: next.dueDate!, amount: m2(left(next)) } : null,
+      outstanding: sum(open),
+    };
+  }
+
   /** What can receive money: a confirmed booking or the active sale made from it. */
   private async target(repo: RepoContext, bookingId: string, lock = false) {
     const b = await this.bookings.booking(repo, bookingId, lock);

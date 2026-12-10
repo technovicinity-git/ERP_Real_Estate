@@ -13,6 +13,7 @@ import { LeaveBalances } from '../hr/LeaveBalances';
 import { SalaryPreview } from '../hr/SalaryPreview';
 import { CountLoad } from '../inventory/CountLoad';
 import { ItemStock } from '../inventory/ItemStock';
+import { TransactionCheck } from '../payments/TransactionCheck';
 import { BillMatch } from '../purchase/BillMatch';
 import { ComparativeStatement } from '../purchase/ComparativeStatement';
 import { OrderReceiving } from '../purchase/OrderReceiving';
@@ -34,6 +35,7 @@ export const COMPONENTS: ComponentRegistry = {
   'hr.SalaryPreview': SalaryPreview,
   'inv.CountLoad': CountLoad,
   'inv.ItemStock': ItemStock,
+  'pay.TransactionCheck': TransactionCheck,
   'pur.BillMatch': BillMatch,
   'pur.ComparativeStatement': ComparativeStatement,
   'pur.OrderReceiving': OrderReceiving,

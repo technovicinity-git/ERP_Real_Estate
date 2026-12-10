@@ -57,6 +57,10 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     A('1112', 'Bank — collection account', 'ব্যাংক — আদায় হিসাব', 'asset', '1110', {
       cashBank: 'bank',
     }),
+    // Online payments wait here until the gateway settles them into the bank (P8-04).
+    A('1113', 'Payment gateway clearing', 'পেমেন্ট গেটওয়ে ক্লিয়ারিং', 'asset', '1110', {
+      cashBank: 'bank',
+    }),
     G('1120', 'Receivables', 'প্রাপ্য', 'asset', '1100'),
     A('1121', 'Customer receivables', 'গ্রাহকের কাছে প্রাপ্য', 'asset', '1120', {
       control: 'receivable',
@@ -282,6 +286,8 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     're.service_charge_income': '4208',
     're.security_deposit_held': '2107',
     're.vat_output': '2121',
+    'pay.gateway_clearing': '1113',
+    'pay.gateway_charges': '5401',
     'inv.stock': '1141',
     'inv.project_wip': '1142',
     'inv.stock_adjustment': '5108',

@@ -185,6 +185,7 @@ const runtimes = installModuleRuntimes({
   printData,
   invitations: new InvitationService(auth),
   sheets: (req, fileId) => readImportSheet(req, database.db, fileStorage, fileId),
+  secretKey: config.auth.secretKey,
   publicKit: {
     inTenant: (fn) => auth.inTenant(fn),
     hit: async (key, windowSeconds) => (await counters.hit(key, windowSeconds)).count,

@@ -8,6 +8,7 @@ import { manifest as crm } from '@nexus/module-crm';
 import { manifest as groupHousing } from '@nexus/module-group-housing';
 import { manifest as hrPayroll } from '@nexus/module-hr-payroll';
 import { manifest as inventory } from '@nexus/module-inventory';
+import { manifest as payments } from '@nexus/module-payments-sslcommerz';
 import { manifest as purchase } from '@nexus/module-purchase';
 import { manifest as realEstate } from '@nexus/module-real-estate';
 import { manifest as reports } from '@nexus/module-reports';
@@ -25,6 +26,7 @@ export const CATALOG_MANIFESTS: readonly ModuleManifest[] = [
   hrPayroll,
   sales,
   bdCompliance,
+  payments,
 ];
 
 /** The runtime version these manifests ship with (packages require `>=` it). Matches @nexus/engine RUNTIME_VERSION of the same release. */

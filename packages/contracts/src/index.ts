@@ -21,6 +21,7 @@ export * from './meta.js';
 export * from './money.js';
 export * from './numbering.js';
 export * from './pagination.js';
+export * from './payments.js';
 export * from './print.js';
 export * from './purchase.js';
 export * from './rbac.js';
