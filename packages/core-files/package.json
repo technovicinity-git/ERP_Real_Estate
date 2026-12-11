@@ -1,0 +1,29 @@
+{
+  "name": "@nexus/core-files",
+  "version": "0.0.0",
+  "private": true,
+  "description": "File storage drivers, type checks, antivirus scanning, signed URLs",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/core-events": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "12.2.2"
+  }
+}

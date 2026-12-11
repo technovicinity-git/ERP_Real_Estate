@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796400000000,
+      "tag": "0000_hr_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0001_hr_org_leave",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0002_hr_attendance_salary",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798000000000,
+      "tag": "0003_hr_payroll_run",
+      "breakpoints": true
+    }
+  ]
+}

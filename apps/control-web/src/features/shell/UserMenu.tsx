@@ -1,0 +1,72 @@
+'use client';
+// Account menu: who is signed in (and their role), security, sign out.
+import { useI18n } from '@nexus/i18n/react';
+import { Button, Popover, PopoverContent, PopoverTrigger, Skeleton } from '@nexus/ui';
+import Link from 'next/link';
+import { useId, useState } from 'react';
+
+import { useVendorLogout, useVendorMe } from '../auth/hooks';
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  return (
+    (parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')
+  ).toUpperCase();
+}
+
+export function UserMenu() {
+  const { t } = useI18n();
+  const me = useVendorMe();
+  const logout = useVendorLogout();
+  const [open, setOpen] = useState(false);
+  const headingId = useId();
+
+  if (!me.data) return <Skeleton aria-hidden="true" className="size-control rounded-full" />;
+  const { user } = me.data;
+  const signOut = () =>
+    logout.mutate(undefined, { onSettled: () => window.location.assign('/login?signedOut=1') });
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="rounded-full"
+          aria-label={t('shell.account.label', { name: user.name })}
+        >
+          <span
+            aria-hidden="true"
+            data-initials={initials(user.name)}
+            className="flex size-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground after:content-[attr(data-initials)]"
+          />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" aria-labelledby={headingId} className="w-64 p-0">
+        <div className="border-b px-4 py-3">
+          <p id={headingId} className="truncate text-sm font-semibold">
+            {user.name}
+          </p>
+          <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t(`cp.role.${user.role}`)}</p>
+        </div>
+        <div className="flex flex-col p-1">
+          <Button asChild variant="ghost" size="sm" className="justify-start">
+            <Link href="/security" onClick={() => setOpen(false)}>
+              {t('cp.nav.security')}
+            </Link>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="justify-start"
+            onClick={signOut}
+            disabled={logout.isPending}
+          >
+            {logout.isPending ? t('shell.account.signingOut') : t('shell.account.signOut')}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}

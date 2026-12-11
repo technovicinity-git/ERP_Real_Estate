@@ -3,12 +3,28 @@
 ## 1. Environments
 | Env | Purpose |
 |---|---|
-| local | Docker Compose: postgres, redis, mailpit, minio; apps run with `pnpm dev` |
+| local | Docker Compose (`compose.yaml`): postgres 16, valkey 8.1, mailpit, rustfs (S3); apps run with `pnpm dev` — see §1.1 |
 | ci | Ephemeral DB for tests |
 | staging (vendor) | Control plane staging + demo runtime instances |
 | production control plane | Vendor cloud (e.g. a managed K8s or 2 VMs + managed Postgres) |
 | client VPS | Docker Compose stack installed by installer |
 | SaaS | Same images; one stack per client (simplest, safest) or shared multi-tenant cluster later |
+
+### 1.1 Local development
+`compose.yaml` at the repo root (project `nexus-dev`) runs only backing services; apps run on the host. Settings come from `.env` (copy `.env.example`); every variable has a matching default in `compose.yaml`, so it also starts without `.env`. All ports bind to `127.0.0.1`. Credentials are dev-only.
+
+| Service | Image | Host port(s) | Notes |
+|---|---|---|---|
+| `postgres` | `postgres:16.16` | 5432 | Databases `nexus` (runtime) and `nexus_control` (control plane), and the app roles `nexus_app`/`nexus_api` (06 §1) — all created by `infra/dev/postgres/init`. Apps use `DATABASE_URL` (`nexus_api`); migrations use `MIGRATION_DATABASE_URL` (owner): `pnpm --filter @nexus/erp-api db:migrate` |
+| `valkey` | `valkey/valkey:8.1` | 6379 | Password-protected, AOF persistence; apps connect with `redis://` URLs. erp-api needs it from P1-02 (login rate limit, failure counters; `/readyz` checks it) |
+| `mailpit` | `axllent/mailpit` | 1025 (SMTP), 8025 (UI) | Catches all outgoing email: http://localhost:8025 — erp-api sends password-reset codes there from P1-03 (`SMTP_HOST`/`SMTP_PORT`) |
+| `s3` | `rustfs/rustfs` | 9000 (S3), 9001 (console) | S3-compatible storage; console http://localhost:9001. Replaces MinIO, which is discontinued |
+| `clamav` | `clamav/clamav:1.4.3` | 3310 | **Optional** antivirus for uploads (profile `antivirus`, ~1 GB RAM): `docker compose --profile antivirus up -d clamav`, then `CLAMAV_HOST=localhost`. Free and open source; erp-api talks to it over TCP with its own clamd client (P1-08) |
+| `s3-init` | `amazon/aws-cli` | — | One-shot (profile `setup`): creates bucket `S3_BUCKET` if missing. Kept out of the default profile because `docker compose up --wait` fails on any exited container, even exit 0 |
+
+Exact image pins: `11-CODING-STANDARDS.md §7`. Commands: `pnpm dev:up` (starts, waits until every service is healthy, then runs `s3-init`), then `pnpm --filter @nexus/erp-api db:migrate` and `pnpm --filter @nexus/erp-api db:seed` (first-run tenant/company/super admin, idempotent), `pnpm dev:ps`, `pnpm dev:logs`, `pnpm dev:down`, `pnpm dev:reset` (**deletes all local data volumes**). `POSTGRES_*`/`APP_DB_PASSWORD` values and the init scripts only apply when the data volume is first created — run `pnpm dev:reset` after changing them (and once after pulling P0-04, which added the app roles). CI runs the same stack (`dev-stack` job) on every PR.
+
+Apps on the host: `pnpm dev` (all), or per app — erp-api `pnpm --filter @nexus/erp-api dev` (http://localhost:4000), erp-web `pnpm --filter @nexus/erp-web dev` (http://localhost:3000), control-api `pnpm --filter @nexus/control-api dev` (http://localhost:4100; first `db:migrate` and `vendor:create-owner -- --name … --email …`), control-web `pnpm --filter @nexus/control-web dev` (http://localhost:3001, proxies `/cp/*`). Signing keys for licenses: `pnpm --filter @nexus/control-api signing:new-key -- --purpose license` (and `package`) once, into `CP_SIGNING_DIR` (default `./data/signing`, git-ignored; production: an encrypted vault volume or a KMS provider). control-web E2E runs on port 3200 (`apps/control-web/test-results/screenshots/`). E2E: `pnpm test:e2e` builds erp-web and runs Playwright against `next start` on port 3100 (desktop 1366×768, tablet, phone); EN/BN screenshots land in `apps/erp-web/test-results/screenshots/` and are uploaded by the CI `e2e` job. One-time setup: `pnpm --filter @nexus/erp-web exec playwright install chromium`.
 
 ## 2. Client VPS requirements
 - Ubuntu 22.04/24.04 LTS, 4 vCPU, 8 GB RAM, 100 GB SSD minimum (≈50 users); 8 vCPU/16 GB for 150+ users.
@@ -20,15 +36,16 @@
 services:
   proxy:    caddy:2         (TLS, reverse proxy, security headers)
   web:      registry.nexus.example/erp-web@sha256:...
-  api:      registry.nexus.example/erp-api@sha256:...
-  worker:   registry.nexus.example/erp-api@sha256:...  (command: worker)
-  agent:    registry.nexus.example/erp-agent@sha256:... (license heartbeat, updates, backups)
-  postgres: postgres:16 (volume pgdata; tuned config)
-  redis:    redis:7 (appendonly yes)
-  chromium: (inside worker image) for PDFs
+  api:      registry.nexus.example/erp-api@sha256:...    (distroless; host /etc/machine-id mounted :ro)
+  worker:   registry.nexus.example/erp-worker@sha256:... (Playwright/Chromium base, for PDFs)
+  agent:    registry.nexus.example/erp-agent@sha256:...  (license heartbeat, updates, backups; host /etc/machine-id mounted :ro)
+  postgres: postgres:16 (volume pgdata; tuned config; pinned by digest per release)
+  valkey:   valkey/valkey:8.1 (appendonly yes; Redis-compatible, BSD licence)
 volumes: pgdata, redisdata, files, backups, nexus-state (install_id, license)
 ```
 All containers: non-root, read-only rootfs (except volumes), restart unless-stopped, health checks, resource limits.
+
+**Secrets and mail for `api` (P1-03):** `AUTH_SECRET_KEY` — 32 random bytes, base64, **generated per installation** by the installer and kept in the secret store; it encrypts MFA secrets and keys the one-time-code HMACs, so losing it disables every user's MFA (they recover with an admin reset) and changing it invalidates them. The API refuses to start in production with the example key from `.env.example`. Outgoing e-mail: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (implicit TLS, 465), `SMTP_USER`/`SMTP_PASS`, `MAIL_FROM` — the client's SMTP relay; it is checked once at startup (warning in the log), not by `/readyz`, so a mail outage never takes sign-in down. **Since P1-10 this is only the fallback:** clients set up their own e-mail and SMS providers in Settings → Integrations (stored encrypted in the database); `SMTP_*` is used only while no e-mail provider is enabled. `erp-worker` delivers queued messages and needs `AUTH_SECRET_KEY` and the same `SMTP_*`/`MAIL_FROM`.
 
 ## 4. Installer CLI (`apps/installer`, Node SEA binary)
 ```
@@ -41,6 +58,9 @@ nexus support-token
 nexus uninstall (keeps data unless --purge with confirmation)
 ```
 Install steps: check OS/resources → install Docker if missing → activate license (online) → login to private registry with instance token → write compose + `.env` (generated secrets) → pull images (verify cosign signatures) → start postgres/redis → run migrations → create super admin (prints one-time password) → download & apply latest config package → start all → health check → print URL.
+
+## 4.1 License and agent (P3-05 / P3-06)
+erp-api, erp-worker and the agent share the license state folder `LICENSE_STATE_DIR` (a volume in production; locally use an absolute path if you run them from different folders) and `PRIMARY_DOMAIN`. Production verifies licenses only with the keys built into the release; development can use `LICENSE_PUBLIC_KEYS_FILE`. Without a license file outside production the runtime runs in dev mode. Agent (`apps/agent`, its own container): `CONTROL_PLANE_URL`, `DATABASE_URL` (usage counts), `MIGRATION_DATABASE_URL` (package installs), `ERP_TENANT_CODE`; commands `pnpm --filter @nexus/agent activate -- <KEY>`, `heartbeat`, `start` (= `run`). The installer bind-mounts the host's `/etc/machine-id` into api and agent (`MACHINE_ID_FILE`).
 
 ## 5. Updates
 Agent checks control plane daily (or on admin click / push):

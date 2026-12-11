@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797300000000,
+      "tag": "0000_inventory_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0001_stock_movements",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0002_inventory_reports",
+      "breakpoints": true
+    }
+  ]
+}

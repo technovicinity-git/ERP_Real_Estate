@@ -1,0 +1,13 @@
+# Normalize all text files to LF in the repo and working tree (matches Prettier endOfLine).
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary

@@ -1,0 +1,33 @@
+{
+  "name": "@nexus/agent",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runtime agent — license heartbeat, package/update polling, backups",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
+    "start": "node --env-file-if-exists=../../.env dist/main.js run",
+    "activate": "node --env-file-if-exists=../../.env dist/main.js activate",
+    "heartbeat": "node --env-file-if-exists=../../.env dist/main.js heartbeat"
+  },
+  "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/core-metadata": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "@nexus/engine": "workspace:*",
+    "@nexus/licensing": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@nexus/core-auth": "workspace:*",
+    "@nexus/server-kit": "workspace:*",
+    "@testcontainers/postgresql": "12.2.2",
+    "testcontainers": "12.2.2"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797400000000,
+      "tag": "0000_purchase_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0001_purchase_receipts_bills",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797700000000,
+      "tag": "0002_work_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0003_purchase_reports",
+      "breakpoints": true
+    }
+  ]
+}

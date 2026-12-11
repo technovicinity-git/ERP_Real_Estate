@@ -1,0 +1,40 @@
+/* @nexus/ui stylesheet. Apps: `@import 'tailwindcss'; @import '@nexus/ui/styles.css';` */
+@import 'tw-animate-css';
+@import './tokens.css';
+@import './theme.css';
+
+/* Scan the ui components for class names (relative to this file: packages/ui/src). */
+@source '../';
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    font-family: var(--font-sans);
+  }
+  body {
+    @apply bg-background text-foreground text-sm antialiased;
+    line-height: 1.5;
+  }
+  /* Bangla: Bengali font first, taller line height (14 §2.1). */
+  :lang(bn) {
+    font-family: var(--font-bengali-stack);
+    line-height: 1.6;
+  }
+  /* Tables and money: aligned figures (14 §2.1). */
+  table,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

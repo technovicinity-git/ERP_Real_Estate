@@ -1,0 +1,143 @@
+# Local development infrastructure (P0-02, docs/10-DEPLOYMENT-DEVOPS.md §1.1).
+# Apps run on the host with `pnpm dev`; this file only provides backing services.
+# Usage: `pnpm dev:up` (waits until every service is healthy, then creates the S3 bucket),
+# `pnpm dev:down`, `pnpm dev:reset` (also deletes all data volumes).
+#
+# Values come from `.env` (copy `.env.example`). Every variable has a default equal to
+# `.env.example`, so `docker compose up` also works without a `.env` file.
+# All ports bind to 127.0.0.1 only. Credentials are dev-only — never reuse them.
+name: nexus-dev
+
+services:
+  postgres:
+    image: postgres:16.16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nexus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexus_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-nexus}
+      # Password of the `nexus_api` app role (init script 20-app-role.sh).
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-nexus_app_dev_password}
+      TZ: UTC
+    ports:
+      - 127.0.0.1:${POSTGRES_PORT:-5432}:5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs once on an empty data volume: creates the control-plane database.
+      - ./infra/dev/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-nexus} -d ${POSTGRES_DB:-nexus} -h 127.0.0.1']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  valkey:
+    image: valkey/valkey:8.1
+    restart: unless-stopped
+    command:
+      [
+        'valkey-server',
+        '--appendonly',
+        'yes',
+        '--requirepass',
+        '${VALKEY_PASSWORD:-nexus_dev_password}',
+      ]
+    ports:
+      - 127.0.0.1:${VALKEY_PORT:-6379}:6379
+    volumes:
+      - valkeydata:/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'valkey-cli --no-auth-warning -a ${VALKEY_PASSWORD:-nexus_dev_password} ping | grep -q PONG',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025
+      - 127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # S3-compatible object storage (RustFS replaces the discontinued MinIO).
+  s3:
+    image: rustfs/rustfs:1.0.7
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: 'true'
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-nexusdev}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-nexus_dev_secret}
+    ports:
+      - 127.0.0.1:${S3_PORT:-9000}:9000
+      - 127.0.0.1:${S3_CONSOLE_PORT:-9001}:9001
+    volumes:
+      - s3data:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/health']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  # One-shot: creates the app bucket if it does not exist, then exits 0.
+  # Behind the `setup` profile because `docker compose up --wait` treats ANY exited
+  # container (even exit 0) as a failure. `pnpm dev:up` runs it after the stack is healthy:
+  #   docker compose --profile setup run --rm s3-init
+  s3-init:
+    image: amazon/aws-cli:2.43.0
+    profiles: [setup]
+    restart: 'no'
+    depends_on:
+      s3:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-nexusdev}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-nexus_dev_secret}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+      BUCKET: ${S3_BUCKET:-nexus-files}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - >-
+        aws --endpoint-url http://s3:9000 s3api head-bucket --bucket "$$BUCKET" 2>/dev/null ||
+        aws --endpoint-url http://s3:9000 s3api create-bucket --bucket "$$BUCKET"
+
+  # Antivirus for uploads (P1-08) — optional: free and open source (ClamAV), but ~1 GB RAM, so
+  # it only runs with `docker compose --profile antivirus up -d clamav`. erp-api uses it when
+  # CLAMAV_HOST is set; signatures update themselves (freshclam) into the clamdata volume.
+  clamav:
+    image: clamav/clamav:1.4.3
+    profiles: [antivirus]
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${CLAMAV_PORT:-3310}:3310
+    volumes:
+      - clamdata:/var/lib/clamav
+    healthcheck:
+      # The image's own check (clamd answers PING); the first start downloads signatures.
+      test: ['CMD', 'clamdcheck.sh']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+
+volumes:
+  pgdata:
+  valkeydata:
+  s3data:
+  clamdata:

@@ -5,58 +5,126 @@ PostgreSQL 16+. Drizzle ORM schema lives in `packages/db` (core) and `modules/*/
 ## 1. Conventions
 | Rule | Detail |
 |---|---|
-| Naming | `snake_case`; tables plural; module prefix: `acc_`, `re_`, `inv_`, `pur_`, `sal_`, `hr_`, `crm_`, `bd_`, custom `x_` |
-| PK | `id uuid` default `uuidv7()` (time-ordered; use `pg_uuidv7` extension or generate in app) |
+| Naming | `snake_case`; tables plural; module prefix: `acc_`, `re_`, `inv_`, `pur_`, `sal_`, `hr_`, `crm_`, `bd_`, `pay_`, custom `x_` |
+| PK | `id uuid`, **uuidv7 generated in the app** (time-ordered; PostgreSQL 16 has no native `uuidv7()` and we avoid custom extensions) |
 | Standard columns | `tenant_id uuid not null`, `company_id uuid` (company-scoped), `created_at timestamptz`, `created_by uuid`, `updated_at`, `updated_by`, `version int default 1`, `deleted_at timestamptz null`, `cf jsonb default '{}'` |
 | Money | `numeric(18,2)`; rates `numeric(18,6)`; qty `numeric(18,4)`; area `numeric(14,3)` |
 | Status | `text` with CHECK constraint or enum table; workflow state column `status` |
 | Doc numbers | `doc_no text` unique per `(tenant_id, company_id, doc_type)` |
-| FKs | Always with index; `on delete restrict` for business data |
+| FKs | Always with index; `on delete restrict` for business data. **No FKs to tables of optional dependencies** (04 §3.3) — store a soft reference (`uuid` + index) validated in the service |
 | Soft delete | Queries filter `deleted_at is null`; unique indexes partial `where deleted_at is null` |
-| RLS | Enabled on all tenant tables: `using (tenant_id = current_setting('app.tenant_id')::uuid)` |
+| RLS | Enabled on all tenant tables via `tenantIsolation()` (`packages/db`): policy `tenant_isolation`, permissive, for all commands, `TO nexus_app`, `USING` and `WITH CHECK` `(tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)` (`tenants` uses `id`). **Fails closed**: with no tenant set nothing is visible and writes are rejected. The tenant is set only by `withTenant(ctx, fn)`, transaction-locally (`set_config(..., true)`), so it can't leak across pooled connections |
+| Roles | PostgreSQL skips RLS for owners and superusers, so the app never connects as one. **Migrator/owner** (`MIGRATION_DATABASE_URL`) runs migrations and owns all tables. **`nexus_app`** (NOLOGIN) gets `SELECT, INSERT, UPDATE, DELETE` via default privileges (migration `0000_app_role`), no DDL. **`nexus_api`** (LOGIN, member of `nexus_app`, `NOBYPASSRLS`) is what apps use (`DATABASE_URL`); created by `infra/dev/postgres/init/20-app-role.sh` in dev and by the installer in production |
+| Tenancy (V1) | One tenant per instance (02 §5). Platform tables without `tenant_id` (`feature_state`, `meta_*`, `license_state`) are instance-wide |
 | JSONB | `cf` GIN index (`jsonb_path_ops`) on large tables |
+
+### 1.1 Migrations
+- Schema in Drizzle (`packages/db/src/schema`, `modules/*/src/db/schema.ts`). `pnpm --filter <pkg> db:generate` writes SQL to `migrations/`; a human reviews it before commit. Things drizzle-kit can't express (roles, grants, functions) go in custom migrations (`drizzle-kit generate --custom`). `db:check` verifies schema and migrations are in sync.
+- `runMigrations({ connectionString, modules })` (`packages/db`) applies **core first, then each enabled module in dependency order**. Each folder has its own journal table `drizzle.__migrations_<key>`, so a disabled module's migrations never run and enabling it later just applies its folder (04 §3.3).
+- A session advisory lock serializes concurrent runners (e.g. two api replicas starting at once). Migrations always run as the owner, never as `nexus_api`.
+- Dev: `pnpm --filter @nexus/erp-api db:migrate` (reads `MIGRATION_DATABASE_URL` from the root `.env`).
+- First run: `pnpm --filter @nexus/erp-api db:seed` → `seedInstance()` (`packages/db/src/seed.ts`), as the owner like migrations. In one transaction, under an advisory lock, it creates: tenant → company (BDT, fiscal year July) → branch `HO` → system role `super_admin` (`is_system`, `is_super_admin`) → admin user (`must_change_password`) → `user_roles` (all companies) → `user_company_access` (default company). It is **idempotent** by tenant code: a re-run changes nothing and never resets the admin's password. The password is hashed by `@nexus/core-auth` (injected, so `db` doesn't depend on auth). Env: `SEED_*` in `.env.example`.
+
+### 1.2 Repository (P1-05)
+Business tables are read and written only through `defineRepository({ table, entity, scopeColumns?, cfValidator? })` (`packages/db/src/repository.ts`). Each call runs inside the caller's `withTenant` transaction and gets a `RepoContext`: `tx`, `tenantId`, `companyId`, `companyIds`, `userId`, the RBAC row `scope`, `allCompanies?`, the `assertWritable?` hook and the audit `meta`. In erp-api, `inTransaction(req, db, { permission, entity, allCompanies }, fn)` (`apps/erp-api/src/repo-context.ts`) builds it from the request: the row scope is `scopeFilter(access, permission)` and the write check is `assertWritable` with `fieldAccess(access, entity)`. System work (jobs, seeds) passes no permission, so it has no row filter.
+
+| Concern | Rule |
+|---|---|
+| Reads (`findById`, `getById` → 404, `list` → `{rows, total}`) | `tenant_id = ctx.tenantId` (on top of RLS); company-scoped tables: `company_id = ctx.companyId` (no company → 400), or `company_id in ctx.companyIds` with `allCompanies`; `deleted_at is null` unless `includeDeleted`; `scopeToSql(scope)` with `owner` = `created_by` unless the table names another column. A row outside the scope is **404**, never 403 |
+| Insert | The repository sets `id` (uuidv7), `tenant_id`, `company_id`, `created_*`, `updated_*`, `version = 1`; callers can't (400 `read_only`) |
+| Update | Row locked `FOR UPDATE` within the scope; `version` ≠ expected → **409 `VERSION_CONFLICT`**, detail `currentVersion=<n>`; writes `version + 1` with `where version = expected`. Nothing changed → no write, no audit |
+| Soft delete / restore | `softDelete` sets `deleted_at` (+ version); deleted rows are invisible and can't be updated or deleted again (404). `restore` clears it; if a live row took the unique value meanwhile → 409 `DUPLICATE` |
+| Custom fields `cf` | Object; keys `^[a-z][a-z0-9_]{0,62}$`; JSON values; ≤ 64 KB. Updates are a **merge patch** (`null` removes a key). Then the table's `cfValidator(cf, 'insert'|'update')` — metadata-driven from P2-05 |
+| Field access | `assertWritable` gets the written fields by column name, custom fields as `cf: {…}` (checked as `cf.<name>`) → 403 `FIELD_FORBIDDEN` |
+| Audit | Every insert/update/delete/restore writes one `audit_log` row in the **same transaction** (`create`/`update`/`delete`/`restore`, entity key, record id, company, user, ip/agent/request id): `before`/`after` by column name (dates ISO, numeric as text) and `diff` = only the changed fields `{column: {from, to}}`, custom fields as `cf.<key>` (version/updated_* left out). A rollback removes the row and its audit together |
+| Errors | `23505` → 409 `DUPLICATE`; `23503` → 409 `INVALID_STATE` (detail `reference`) |
 
 ## 2. Core / platform tables
 
 ```sql
 tenants(id, code, name, status, settings jsonb)
 companies(id, tenant_id, code, name, legal_name, bin, tin, trade_license, address jsonb,
-          base_currency char(3), fiscal_year_start smallint, logo_file_id, letterhead_file_id, active)
+          base_currency char(3), fiscal_year_start smallint, logo_file_id, letterhead_file_id, active,
+          kind[company|fund] default 'company', parent_company_id null, project_id null)
+  -- kind='fund': a group project's joint account book (accounting.md §1.1); parent = the developer
+  --   company, project_id = soft ref to re_projects. The company switcher lists kind='company' only.
 branches(id, tenant_id, company_id, code, name, address jsonb, active)
 users(id, tenant_id, username, email, phone, full_name, password_hash, locale, tz,
       status[active|inactive|locked], mfa_enabled, mfa_secret_enc, last_login_at,
-      employee_id null, must_change_password)
+      employee_id null, manager_user_id null, must_change_password,
+      kind[staff|member] default 'staff', party_id null)
+  -- kind='member': group-housing member portal user (09 §1.1); party_id links to the member's party
+  -- manager_user_id drives the `team` scope (09 §2.3); synced from HR when hr_payroll is enabled
 -- RBAC (see 09 §2)
-permissions_catalog(key pk, module, feature_key, entity, action, label jsonb, group_path, risk, supports_scope, supports_limit)
-                                                       -- rebuilt at boot from ENABLED features only
+-- permission catalog: NOT a table — built in memory at boot from module manifests ∩ license
+--   (@nexus/core-metadata buildPermissionCatalog: key, module, feature, label, risk,
+--    supportsScope, supportsLimit, portal, vendorLocked). Derived from code, so it can't drift.
 roles(id, tenant_id, key, name jsonb, description, is_system, is_super_admin,
       template_key null, template_version null, client_modified bool, active, version)
-role_permissions(role_id, permission_key, scope text[own|team|branch|project|company|all],
+role_permissions(role_id, permission_key, scope text[self|own|team|branch|project|company|all],
                  conditions jsonb null, amount_limit numeric(18,2) null, time_window jsonb null)
 role_field_access(role_id, entity, field, access text[hidden|read|edit|mask])
 user_roles(user_id, role_id, company_id null)          -- null = all companies user can access
 user_company_access(user_id, company_id, branch_ids uuid[] null, is_default)
-user_data_assignments(user_id, kind[project|warehouse|department|branch], ref_id)
+user_data_assignments(user_id, kind[project|warehouse|department], ref_id)   -- branches: user_company_access.branch_ids
 user_permission_overrides(id, user_id, permission_key, effect[allow|deny], scope, amount_limit,
-                          reason, expires_at, granted_by, granted_at)
-delegations(id, from_user_id, to_user_id, kind[approvals|roles], role_ids uuid[] null, starts_on, ends_on, reason)
-sod_rules(id, tenant_id, name, permission_a, permission_b, mode[warn|block], active)
-rbac_change_log(id, actor_id, target_type[role|user], target_id, before jsonb, after jsonb, at, approved_by null)
+                          reason, expires_at, created_by (granter), created_at)
+delegations(id, from_user_id, to_user_id, kind[approvals|roles], role_ids uuid[] null, starts_on, ends_on, reason, revoked_at)
+sod_rules(id, tenant_id, name jsonb, permission_a, permission_b, mode[warn|block], active)   -- pair sorted (a < b), unique per tenant
+rbac_change_log(id, tenant_id, kind[role_permissions|role_import|role_assignment|override|delegation|setting],
+                status[pending|applied|rejected|cancelled|stale], role_id null, user_id null, company_id null,
+                payload jsonb, changes jsonb, high_risk_keys text[], base_version int null,
+                requested_by, requested_at, approved_by null, decided_at null, note null)
+                -- high-risk changes held for a second admin (09 §2.7); approved_by ≠ requested_by;
+                -- one pending change per role (partial unique index); history stays in audit_log
 
 -- features (local copy of what the signed license enables)
 feature_state(feature_key pk, enabled bool, data_mode[active|readonly|hidden], source_license_id, updated_at)
-sessions(id, user_id, token_hash, ip, user_agent, created_at, expires_at, revoked_at)
+sessions(id, user_id, token_hash, ip, user_agent, created_at, expires_at, revoked_at,
+         view_as_user_id null, view_as_started_at null, view_as_expires_at null)   -- view as user (P1-04c)
+user_recovery_codes(id, tenant_id, user_id, code_hash, created_at, used_at)          -- MFA recovery codes (P1-03)
+password_reset_codes(id, tenant_id, user_id, code_hash, expires_at, attempts, used_at, ip, created_at)  -- P1-03
+```
+
+**Implemented so far (P0-04, P1-01–P1-04)**: `tenants`, `companies`, `branches`, `users`, `roles`, `user_roles`, `user_company_access`, `sessions`, `audit_log`, `user_recovery_codes`, `password_reset_codes`, `role_permissions`, `role_field_access`, `user_data_assignments`, `user_permission_overrides`, `delegations`, `sod_rules` (P1-04b, migration 0007), `rbac_change_log` and the `sessions.view_as_*` columns (P1-04c, migration 0008) — all with RLS `tenant_isolation`. Change history is read from `audit_log` (`rbac_change`, user `create`/`update`, `view_as`, role `export`); `rbac_change_log` is the queue of high-risk changes waiting for a second administrator. The approval setting is `tenants.settings.rbac.highRiskApproval` (no column).
+- P1-02 adds `users.failed_login_count`, `users.locked_until`, `users.password_changed_at`.
+- `sessions` adds `csrf_token_hash`, `last_seen_at` and `revoked_reason` (logout | expired | password_change | admin | user_disabled). It is a link-style table: no `version`/`deleted_at`/`cf`.
+- `audit_log` is **append-only**: the app role has SELECT/INSERT only, and a trigger rejects UPDATE/DELETE/TRUNCATE even for owners (migration 0004). It is unpartitioned until P1-06. Its action list adds `login_failed`, `lockout`, `password_change` and `session_revoked`.
+- P1-04 (migration 0006) adds `role_permissions` (unique per role and key; scope check; `amount_limit` ≥ 0), `role_field_access` (unique per role/entity/field), `user_data_assignments`, `user_permission_overrides` (one per user and key; reason required) and `delegations` (end ≥ start, not to self, `revoked_at`) — link-style tables with RLS; role rows cascade to their permissions and field rules. Every write goes through `RbacAdminService` (audited as `rbac_change`).
+- P1-03 (migration 0005) adds `users.mfa_last_step` (last accepted TOTP step — no replay), `roles.require_mfa` (stored; enforced from P1-04), `sessions.stage` (`mfa` = password accepted, code due; `full`) and the revoke reasons `mfa_failed`, `mfa_change`, `password_reset`, `superseded`. `users.mfa_secret_enc` holds the AES-256-GCM sealed secret (`v1.<iv>.<tag>.<ct>`, user id as AAD). New link-style tables `user_recovery_codes` and `password_reset_codes` (RLS) store codes only as HMAC-SHA256 under `AUTH_SECRET_KEY`. The audit action list adds `password_reset_requested`, `password_reset`, `mfa_enabled`, `mfa_disabled`, `mfa_failed`, `mfa_recovery_used`, `mfa_recovery_regenerated`.
+- P5b-12 (migration 0021) adds `users.kind staff | member` (default `staff`) and `users.party_id` (the member's party; required for members, check `users_member_party_check`), and `user_invitations` (user, `token_hash` — keyed HMAC of the link token, unique — `expires_at`, `used_at`, `created_by`; RLS): a single-use portal invitation that sets a member's first password; a newer invitation marks the older ones used.
+- `instance_tenant_id(code)` (SECURITY DEFINER, `search_path` pinned, EXECUTE for `nexus_app` only) returns the id of the active tenant with that code. That lets the API find its tenant (`ERP_TENANT_CODE`) before anyone signs in, while `tenants` itself stays invisible to the app role.
+
+Constraints beyond the columns:
+
+| Table | Constraints |
+|---|---|
+| `branches` | company-scoped standard columns; FK tenant + company; unique `(company_id, code)` where not deleted |
+| `users` | `username` lower-case `^[a-z0-9._-]{3,64}$`; unique `(tenant_id, lower(username))` and `(tenant_id, lower(email))` (email optional) where not deleted — a soft-deleted user frees both; `status` ∈ active/inactive/locked; `locale` ∈ en/bn (default en); `tz` default Asia/Dhaka; `manager_user_id` FK users (not self); `employee_id` soft reference (HR is optional); `password_hash` = argon2id PHC string |
+| `roles` | `key` `^[a-z][a-z0-9_]{1,63}$` unique per tenant; `name` is `I18nText`; `is_super_admin` requires `is_system` |
+| `user_roles` | **link table**: `id`, `tenant_id`, created/updated columns, no `version`/`deleted_at`/`cf` (assignments are removed outright and audited); unique `(user_id, role_id, company_id)` with `NULLS NOT DISTINCT` (null = all companies counts once) |
+| `user_company_access` | link table (as above); unique `(user_id, company_id)`; at most one `is_default` per user; `branch_ids` null = all branches |
+
+```sql
 api_keys(id, tenant_id, name, key_hash, scopes text[], expires_at, last_used_at)
 
 -- metadata
 meta_packages(id, version int, hash, signature, overlay jsonb, installed_at, installed_by, status)
 meta_effective(id, version_hash, payload jsonb, signature_ref, created_at, active bool)
-meta_ddl_log(id, package_version, statement text, executed_at, success, error)
+meta_ddl_log(id, package_version, statement text, executed_at, success, error)   -- instance-wide: RLS on, no grants (owner only)
+license_clock(id = 1, db_identity, max_seen)   -- P3-05: instance-wide, owner only; the app calls nexus_license_state() / nexus_license_seen(ts) (SECURITY DEFINER)
 user_views(id, user_id, view_key, entity, config jsonb, is_default)
 
 -- numbering
 number_series(id, tenant_id, company_id, key, doc_type, format, reset_policy, branch_id null, active)
 number_series_counters(series_id, period_key text, last_value bigint, primary key(series_id, period_key))
+  -- P1-09: number_series has the standard columns (company-scoped) + name, start_value bigint ≥ 1;
+  --   key ^[a-z][a-z0-9_.-]{0,63}$ unique per company; one ACTIVE series per
+  --   (company_id, doc_type, branch_id) — a company-wide series (branch null) counts once;
+  --   reset_policy ∈ never|yearly|fiscal_yearly|monthly. Counters also carry tenant_id (RLS) and
+  --   updated_at; period_key = all | 2026 | FY2026 (fiscal start year) | 2026-12.
+  --   Sequence number_draft_seq (DRAFT-000123). companies.fiscal_year_label ∈
+  --   long|full|compact|fy_end|start (default long → 2026-27) is how {FY} prints (03 §10).
 
 -- workflow
 wf_instances(id, tenant_id, entity, record_id, workflow_key, state, started_at, completed_at)
@@ -66,22 +134,57 @@ wf_history(id, tenant_id, entity, record_id, from_state, to_state, transition_ke
 
 -- automation & jobs
 automation_runs(id, automation_key, trigger_ref, status, error, started_at, finished_at)
-outbox_events(id, tenant_id, event_type, aggregate, aggregate_id, payload jsonb, created_at, published_at)
+outbox_events(id uuidv7, tenant_id, company_id null, event_type, aggregate, aggregate_id, payload jsonb,
+              actor_id null, request_id null, created_at, published_at null,
+              attempts int, next_attempt_at, last_error null)   -- P1-07; partial index on next_attempt_at where unpublished
+job_runs(id, tenant_id, job_key, trigger[schedule|manual], status[running|ok|failed|skipped_manual],
+         requested_by null, started_at, finished_at null, result jsonb null, error null)   -- P1-07
 
 -- files & docs
-files(id, tenant_id, storage[local|s3], path, original_name, mime, size, sha256, uploaded_by, created_at)
-attachments(id, tenant_id, entity, record_id, file_id, category, note)
+files(id, tenant_id, storage[local|s3], storage_key, original_name, mime, size, sha256,
+      scan_status[clean|infected|unscanned|error], scanned_at, uploaded_by, created_at, deleted_at)
+  -- P1-08: immutable; storage_key generated by the server (<tenant>/<yyyy>/<mm>/<fileId>);
+  --   deleted_at = bytes purged (files never attached are purged after 24 h by files.purge_orphans)
+attachments(standard columns, record_company_id null, entity, record_id, file_id, category, note,
+            revision int default 1, supersedes_id null, revision_note)
+  -- P1-08: `revision` is the document revision (the lock is the standard `version`); one live
+  --   successor per revision (partial unique index); written through the repository (06 §1.2)
+  -- document revisions: a new version of a design/planning document supersedes the previous
+  --   attachment; history is kept and listed per record (core-admin "Documents")
 print_jobs(id, tenant_id, template_key, entity, record_id, file_id, status, created_by, created_at)
 
 -- communication
 notifications(id, tenant_id, user_id, title, body, link, read_at, created_at)
 message_log(id, tenant_id, channel[sms|email], to_addr, template_key, body, status, provider_ref, error, sent_at, entity, record_id)
+  -- P1-10: notifications also have kind, entity, record_id; title/body are jsonb {en, bn} (written
+  --   in both languages from an in_app template); link is a relative path. message_log also has
+  --   company_id, locale, subject, html, provider_id (FK, set null), attempts, requested_by,
+  --   created_at, next_attempt_at; status ∈ queued|sending|sent|failed (link-style, no lock).
+integration_providers(standard columns, channel[email|sms], name, kind[smtp|http], preset null,
+                      config jsonb, secrets_enc text null, priority int 1-99, enabled)
+  -- P1-10: the client's own providers (platform settings). config = everything except secrets;
+  --   secrets_enc = AES-256-GCM sealed JSON (key derived from AUTH_SECRET_KEY, aad tenant|provider);
+  --   the audit shows it only as a fingerprint (repository redactColumns). Failover by priority.
+message_templates(standard columns, template_key, channel[email|sms|in_app], locale[en|bn],
+                  subject null, body)
+  -- P1-10: the client's wording of a module template; unique (tenant, key, channel, locale) among
+  --   rows not deleted; no row = the module default from the manifest.
 comments(id, tenant_id, entity, record_id, body, mentions uuid[], created_by, created_at)
 
 -- audit
-audit_log(id bigserial, tenant_id, company_id, user_id, action[create|update|delete|restore|transition|approve|print|export|login|logout|license],
+audit_log(id bigserial, tenant_id, company_id, user_id, action[create|update|delete|restore|transition|approve|post|reverse|print|export|import|
+          login|logout|view_as|rbac_change|settings_change|package_install|license],
           entity, record_id, before jsonb, after jsonb, diff jsonb, ip, user_agent, request_id, at)
-  -- partitioned monthly by at; append-only (revoke UPDATE/DELETE from app role)
+  -- P1-06 (migration 0009): PARTITION BY RANGE (at), one partition per UTC month
+  --   audit_log_yYYYYmMM + audit_log_default (safety net: a write never fails for a missing month);
+  --   id from sequence audit_log_seq (no identity on partitioned tables in PG16), PK (id, at);
+  --   audit_log_ensure_partitions(p_ahead int = 3, p_from date = null) (SECURITY DEFINER, callable
+  --   by nexus_app) creates missing months up to p_ahead ahead, closes each to nexus_app (REVOKE ALL,
+  --   RLS on) — rows are reached only through the parent — and reports months 'blocked' by rows
+  --   already in the default partition. erp-api runs it at startup and daily (P1-07: worker job).
+  --   Append-only: nexus_app has SELECT/INSERT on the parent only; a row trigger (cloned to every
+  --   partition) and a TRUNCATE trigger refuse changes even for the owner.
+  --   Retention (7 years) = dropping whole old partitions, an operator action (not built yet).
 
 -- licensing (local state)
 license_state(id, license_blob text, status, last_heartbeat_at, last_trusted_time, fingerprint, hmac)
@@ -90,6 +193,7 @@ license_state(id, license_blob text, status, last_heartbeat_at, last_trusted_tim
 currencies(code, name, symbol, decimals)
 exchange_rates(id, tenant_id, from_ccy, to_ccy, rate numeric(18,6), rate_date)
 countries, divisions, districts, upazilas (BD geo seed)
+-- Built (P4-01, core_admin migration 0000): parties (tenant-wide: no company_id; party_type, code unique per tenant) and cost_centers (company, cc_type, parent).
 parties(id, tenant_id, company_id null, party_type[customer|supplier|employee|landowner|agent|contractor|other],
         code, name, name_bn, phone, email, nid, tin, bin, address jsonb, opening_balance, ledger_account_id, active, cf)
   -- unified party table; roles via party_roles(party_id, role)
@@ -101,19 +205,175 @@ cost_centers(id, tenant_id, company_id, code, name, parent_id, type[project|depa
 ```
 
 ## 3. Module tables
-Defined in each module spec (`08-MODULES/*.md`). Summary:
+Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. This table is a non-exhaustive summary:
 
 | Module | Main tables |
 |---|---|
-| Accounting | `acc_accounts`, `acc_fiscal_years`, `acc_periods`, `acc_vouchers`, `acc_voucher_lines`, `acc_ledger_entries`, `acc_bank_accounts`, `acc_cheques`, `acc_bank_reconciliations`, `acc_budgets` |
-| Real Estate | `re_projects`, `re_land_parcels`, `re_landowner_agreements`, `re_buildings`, `re_floors`, `re_units`, `re_unit_price_lists`, `re_holds`, `re_bookings`, `re_sales`, `re_sale_applicants`, `re_payment_plans`, `re_schedules`, `re_collections`, `re_collection_allocations`, `re_cancellations`, `re_transfers`, `re_handovers`, `re_registrations`, `re_agents`, `re_commissions`, `re_leases`, `re_rent_invoices`, `re_construction_progress` |
+| Accounting | `acc_accounts`, `acc_fiscal_years`, `acc_periods`, `acc_vouchers`, `acc_voucher_lines`, `acc_ledger_entries`, `acc_bank_accounts`, `acc_cheque_books`, `acc_cheques`, `acc_bank_statements`, `acc_bank_statement_lines`, `acc_bank_reconciliations`, `acc_budgets` |
+| Real Estate | `re_projects`, `re_land_parcels`, `re_landowner_agreements`, `re_buildings`, `re_floors`, `re_units`, `re_unit_status_history`, `re_landowner_parties`, `re_landowner_allocations`, `re_price_lists`, `re_price_list_rates`, `re_price_rules`, `re_holds`, `re_bookings`, `re_sales`, `re_sale_applicants`, `re_payment_plans`, `re_schedules`, `re_collections`, `re_collection_allocations`, `re_cancellations`, `re_transfers`, `re_handovers`, `re_registrations`, `re_commission_rules`, `re_commission_rule_stages`, `re_commissions`, `re_commission_lines`, `re_leases`, `re_rent_invoices`, `re_construction_progress`, `re_construction_budget_lines` |
 | CRM | `crm_leads`, `crm_activities`, `crm_site_visits`, `crm_sources` |
-| Purchase | `pur_requisitions`, `pur_requisition_lines`, `pur_quotations`, `pur_orders`, `pur_order_lines`, `pur_grns`, `pur_grn_lines`, `pur_bills`, `pur_bill_lines` |
-| Inventory | `inv_items`, `inv_item_categories`, `inv_warehouses`, `inv_stock_moves`, `inv_stock_balances`, `inv_issues`, `inv_transfers`, `inv_adjustments` |
+| Purchase | `pur_requisitions`, `pur_requisition_lines`, `pur_quotations`, `pur_orders`, `pur_order_lines`, `pur_grns`, `pur_grn_lines`, `pur_bills`, `pur_bill_lines` — built P6-03: `pur_requisitions`, `pur_requisition_lines`, `pur_quotations`, `pur_quotation_lines`, `pur_comparisons`, `pur_comparison_lines`, `pur_orders`, `pur_order_lines`; built P6-04: `pur_grns`, `pur_grn_lines`, `pur_bills`, `pur_bill_lines`; built P6-06: `pur_work_orders`, `pur_work_order_lines`, `pur_contractor_advances`, `pur_running_bills`, `pur_running_bill_lines` |
+| Inventory | `inv_uoms`, `inv_item_categories`, `inv_items`, `inv_item_uoms`, `inv_warehouses`, `inv_stock_moves`, `inv_stock_balances`, `inv_stock_openings`, `inv_stock_opening_lines` (built P6-01, P6-02); `inv_stock_issues`, `inv_stock_transfers`, `inv_stock_adjustments`, `inv_stock_counts` with their `_lines` (built P6-05) |
 | Sales (general) | `sal_invoices`, `sal_invoice_lines`, `sal_receipts` |
-| HR & Payroll | `hr_employees`, `hr_departments`, `hr_designations`, `hr_grades`, `hr_salary_structures`, `hr_attendance`, `hr_leave_types`, `hr_leaves`, `hr_holidays`, `hr_payroll_runs`, `hr_payslips`, `hr_payslip_lines`, `hr_loans`, `hr_tax_slabs` |
+| HR & Payroll | `hr_departments`, `hr_designations`, `hr_grades`, `hr_shifts`, `hr_employees`, `hr_employee_events`, `hr_holidays`, `hr_leave_types`, `hr_leave_balances`, `hr_leaves` (built P7-01, P7-02); `hr_attendance`, `hr_attendance_imports`, `hr_attendance_adjustments` (built P7-03); `hr_salary_components`, `hr_salary_structures`, `hr_salary_structure_lines`, `hr_employee_salaries`, `hr_employee_salary_lines` (built P7-04); `hr_payroll_runs`, `hr_payslips`, `hr_payslip_lines`, `hr_pay_adjustments`, `hr_loans`, `hr_tax_slabs`, `hr_tax_declarations` (built P7-05) |
 | BD Compliance | `bd_vat_registrations`, `bd_mushak_returns`, `bd_vds_certificates`, `bd_tds_certificates` |
 | Payments | `pay_gateways`, `pay_transactions`, `pay_links` |
+
+`modules/purchase/migrations/0000_purchase_core.sql` (P6-03; company-scoped, standard columns, RLS):
+- `pur_requisitions` (series `pur.requisition` `PR`, `requisition_date`, warehouse/site, `required_by` ≥ date, `priority normal | urgent`, `purpose`, `status draft | pending_approval | approved | closed | cancelled`, `order_status none | partial | ordered`, `line_count`, `estimated_total`, `approved_on`) with `pur_requisition_lines` (item, unit, `qty` > 0, `base_qty`, `est_rate`, `est_amount`, `ordered_qty` ≤ `base_qty`, kept by the service).
+- `pur_quotations` (series `pur.quotation` `SQ`, requisition, supplier party, `quotation_date`, `valid_until` ≥ date, supplier ref, delivery days, payment terms, total; one per requisition and supplier) with `pur_quotation_lines` (requisition line, item copied by the service, unit, qty, `rate` nullable = not quoted, `vat_pct`, amount, brand).
+- `pur_comparisons` (series `pur.comparison` `CS`, one live per requisition, `cs_date`, `status draft | pending_approval | approved | cancelled`, `selected_total`, `line_count`, `approved_on`) with `pur_comparison_lines` (service-only: requisition line → chosen quotation line, supplier, item, qty, rate, VAT, amount, `lowest`, `reason` required when not lowest).
+- `pur_orders` (series `pur.order` `PO`, supplier, deliver-to warehouse/site, `expected_date`, comparison, terms, `status draft | pending_approval | approved | partially_received | received | closed | cancelled`, `subtotal`, `discount_total`, `vat_total`, `total`, `approved_on`) with `pur_order_lines` (item, unit, qty, `base_qty`, rate, `discount_pct`, `vat_pct`, amount, requisition line, `received_qty` for P6-04, delivery date).
+
+`modules/purchase/migrations/0001_purchase_receipts_bills.sql` (P6-04; company-scoped, standard columns, RLS):
+- `pur_orders` gains `receipt_status none | partial | received` and `bill_status none | partial | billed` (the workflow `status` stays approved / closed); `pur_order_lines` gains `received_value` and `billed_qty` (base unit), kept by the service under row locks.
+- `pur_grns` (series `pur.grn` `GRN`, `grn_date`, approved order, supplier and place copied from it, challan no./date, vehicle, `status draft | posted | cancelled`, `total_value`, `voucher_id`, posted / cancelled on, reason) with `pur_grn_lines` (order line, item, unit, `received_qty` > 0, `accepted_qty` ≤ received, `rejected_qty` with `rejection_reason`, `base_qty`, `unit_cost`, `value` = cumulative share of the order line's net amount, `billed_qty` ≤ `base_qty` and `billed_value` kept by bills).
+- `pur_bills` (series `pur.bill` `PB`, `bill_date` = posting date, order, supplier, `supplier_invoice_no` unique per supplier while not cancelled (case-insensitive), invoice and due dates, `status draft | pending_approval | posted | cancelled`, `mismatch_count`, `taxable_total`, `vat_total`, `vds_total` ≤ VAT, `tds_total`, `total`, `payable`, `voucher_id`) with `pur_bill_lines` (order line, receipt line or none = 2-way, item, unit, qty, base qty, `rate` net before VAT, `po_rate`, `vat_pct` / `vds_pct` / `tds_pct`, taxable / VAT / VDS / TDS / amount, `variance_pct`, `match_status matched | within_tolerance | mismatch`, `cleared_value` = GRN clearing released when posted).
+
+`modules/purchase/migrations/0002_work_orders.sql` (P6-06, feature `purchase.work_orders`; company-scoped, standard columns, RLS):
+- `pur_work_orders` (series `pur.work_order` `WO`, `wo_date`, contractor party, project cost centre, title, scope, start / end dates, `retention_pct`, `security_pct` (together ≤ 100), `advance_recovery_pct`, `advance_agreed` numeric(18,2), terms, `status draft | pending_approval | approved | completed | closed | cancelled`, `line_count`, `total`, kept by the service: `billed_total`, `bill_count`, `advance_paid` ≤ agreed, `advance_recovered` ≤ paid, `retention_held`, `security_held`, approved / completed / closed on, `release_voucher_id`, cancel reason) with `pur_work_order_lines` (BOQ code, description, unit, `qty` numeric(18,4) > 0, `rate` numeric(18,4), `amount`, `billed_qty` and `billed_value` kept by posted running bills).
+- `pur_contractor_advances` (series `pur.contractor_advance` `CA`, `advance_date` = posting date, approved work order, contractor and cost centre copied from it, `amount` > 0, `pay_from_account_id` a cash / bank account, reference, `status draft | posted | cancelled`, `voucher_id`, posted / cancelled on, reason).
+- `pur_running_bills` (series `pur.running_bill` `RB`, `bill_no` = RA number, unique per work order while not deleted and never reused, `bill_date`, `period_from`, work order, contractor and cost centre copied, contractor's ref, `status draft | pending_approval | posted | cancelled`, `previous_gross`, `gross`, the rates and amounts of retention, security money, advance recovery, VDS and TDS, `net_payable`, `voucher_id`, posted / cancelled on, reason) with `pur_running_bill_lines` (work order line — one per line, description / unit / BOQ quantity / rate copied, `previous_qty`, `cumulative_qty` ≥ previous, `this_qty`, `amount` = cumulative × rate − previous × rate).
+
+`modules/purchase/migrations/0003_purchase_reports.sql` (P6-07): `pur_grn_lines.to_wip` boolean (default false) — set at posting when a site's stock item was charged straight to project WIP (`purchase.site_receipts_to_wip`); views, `security_invoker`: `rpt_pur_requisition_status` (submitted requisition lines: requested base qty, `ordered_qty`, `to_order_qty`, received on non-cancelled orders), `rpt_pur_order_register` (orders but drafts: amounts, received value, total of posted bills), `rpt_pur_pending_deliveries` (approved order lines not fully received, services left out: ordered / received / pending base qty, due = line delivery date else the order's expected date, `days_overdue`, `overdue` 0/1 by Asia/Dhaka today), `rpt_pur_price_history` (approved order lines and posted bill lines at the net rate per base unit — discount off, before VAT), `rpt_pur_contractor_bills` (approved / completed / closed work orders: contract value, billed, billed %, retention and security deducted on posted bills and still held, advance agreed / paid / recovered / outstanding, VDS + TDS, net payable billed), `rpt_pur_site_receipts` (posted receipt lines with `to_wip`, by the site's cost centre).
+
+`modules/inventory/migrations/0000_inventory_core.sql` (P6-01, P6-02; standard columns, RLS):
+- Tenant-wide catalogue (no `company_id`, like parties): `inv_uoms` (code unique, `whole_only`), `inv_item_categories` (code unique, `parent_id`), `inv_items` (code unique, `item_type stock | non_stock | service`, `base_uom_id`, `reorder_level`/`reorder_qty` numeric(18,4) ≥ 0, specification) and `inv_item_uoms` (item, unit — one per item, `factor` numeric(18,6) > 0 base units per unit).
+- `inv_warehouses` (company; code unique per company, `kind warehouse | site`, `cost_center_id` NOT NULL, keeper party, address).
+- `inv_stock_moves` (company; `seq` identity, `move_date`, `kind` opening · receipt · issue · transfer_in/out · adjustment_in/out · return_in/out, warehouse, item, signed `qty` numeric(18,4) ≠ 0 and `value` numeric(18,2) of the same sign, `qty_after`/`value_after` ≥ 0 (no value without quantity), cost centre, `source_entity/source_id/source_line_id/source_no`, `reverses_id` — unique, note). Trigger `inv_stock_moves_immutable` refuses UPDATE and DELETE.
+- `inv_stock_balances` (company, warehouse, item — unique per warehouse and item, `qty`, `value`, `last_move_date`; same non-negative check).
+- `inv_stock_openings` (doc no. series `inv.opening` `OS`, `opening_date`, warehouse, note, `status draft | posted | cancelled`, `total_value`, `voucher_id`, posted/cancelled on, cancel reason) + `inv_stock_opening_lines` (item, unit, `qty` > 0, `rate` numeric(18,4) ≥ 0, `amount`, `base_qty` — set when posted).
+- Views `rpt_inv_stock_balance` (balances with qty > 0, average cost, `below_reorder` 0/1) and `rpt_inv_stock_ledger` (moves with in/out, rate, balance after), `security_invoker`.
+
+`modules/inventory/migrations/0001_stock_movements.sql` (P6-05; company-scoped, standard columns, RLS). Every document: `doc_no` (unique per company, numbered when created), `status`, `line_count`, `voucher_id`, posted / cancelled on, cancel reason; line values are estimates at the average while a draft and the posted values after.
+- `inv_stock_issues` (series `inv.issue` `SI`, `issue_date`, warehouse, `cost_center_id` = the project charged (defaults to the place's), `issued_to`, `purpose`, `total_value`, `status draft | posted | cancelled`) + `inv_stock_issue_lines` (item, unit, `qty` > 0, `base_qty`, `value`).
+- `inv_stock_transfers` (series `inv.transfer` `ST`, `transfer_date`, `from_warehouse_id` ≠ `to_warehouse_id`, `total_value`, `status draft | posted | cancelled`) + `inv_stock_transfer_lines` (as issue lines).
+- `inv_stock_adjustments` (series `inv.adjustment` `ADJ`, `adjustment_date` = when it happened, warehouse, `reason damage | loss | expiry | found | correction | other`, `value_in`, `value_out`, `status draft | pending_approval | posted | cancelled`) + `inv_stock_adjustment_lines` (item, unit, `direction in | out`, `qty` > 0, `rate` (in only; empty = the average), `base_qty`, `value`).
+- `inv_stock_counts` (series `inv.count` `SC`, `count_date`, warehouse, optional `category_id`, `loaded_at`, `uncounted_count`, `difference_count`, `shortage_value`, `excess_value`, `status draft | pending_approval | posted | cancelled`) + `inv_stock_count_lines` (item once per count, `system_qty` = what the system held when loaded (base unit), `counted_qty`, `difference_qty`, `rate` for an excess, `value`).
+
+`modules/inventory/migrations/0002_inventory_reports.sql` (P6-07): views, `security_invoker` — `rpt_inv_project_consumption` (lines of **posted** issues: date, doc no., project cost centre code / name, warehouse, item, category, base unit, base quantity, value — cancelled issues drop out, so figures are net of cancels), `rpt_inv_reorder` (per company that has a warehouse and per active stock item with a reorder level: company-wide `on_hand` from the balances, `reorder_level`, `reorder_qty`, `shortfall`, `places_holding`; only at or below the level, nothing on hand included), `rpt_inv_valuation` (every move's signed qty and value with warehouse, item, `category_id` / name — the report sums them up to an "as of" date).
+
+
+`modules/hr-payroll/migrations/0001_hr_org_leave.sql` (P7-01, P7-02; company-scoped, standard columns, RLS; additive to 0000):
+- `hr_departments` + `name_bn`, `parent_id` (self FK, not itself; loops refused by the service), `active`; `hr_designations` + `name_bn`, `active`; new `hr_grades` (`code`, `name`, `name_bn`, `level`, `active`) and `hr_shifts` (`start_time`, `end_time` time, `grace_minutes` 0..240 default 10).
+- `hr_employees` + `party_id` (FK parties, unique; the employee's party of type `employee`), `email`, `gender`, `dob`, `blood_group`, `tin`, present / permanent address, emergency name / relation / phone, `grade_id`, `shift_id`, `cost_center_id` (posting, FK cost_centers), `reporting_manager_id` (self FK, not itself), `confirmation_date`, `last_working_day`, `separation_reason`, bank name / branch / account name / account no / routing no; checks on `gender` and `employment_type`. Photo and documents are record attachments (core-files).
+- `hr_employee_events` (series `hr.event` `HRE`): `employee_id`, `event_type` confirmation | promotion | transfer | increment | separation, `effective_date`, `reason`, `from_`/`to_` department, designation, grade, cost centre, `from_gross`, `new_gross` > 0, `separation_kind` resigned | terminated, `last_working_day`, `applied_on`, cancelled on / reason, `status` draft | pending_approval | approved | cancelled.
+- `hr_holidays` (`holiday_date` unique per company, `name`, `name_bn`, `kind` national | festival | company | other, `note`).
+- `hr_leave_types` (`code` unique, `entitlement_days` numeric(6,1), `accrual` yearly | monthly | per_days_worked | none, `days_per_leave_day`, `carry_forward_max`, `encashable`, `paid`, `allow_negative`, `count_off_days`, `half_day_allowed`, `gender` any | female | male, `min_service_days`, `active`).
+- `hr_leave_balances` (unique employee + type + `year`; `carried`, `accrued`, `adjusted`, `used` numeric(6,1), `accrued_to` date). Available = carried + accrued + adjusted − used; pending applications are reserved on top.
+- `hr_leaves` (series `hr.leave` `LV`): employee, type, `from_date` ≤ `to_date` (same year), `half_day` (single day only), `days` numeric(6,1) worked out by the service, `reason`, `contact_during_leave`, approved / cancelled on, cancel reason, same statuses as events.
+
+`modules/hr-payroll/migrations/0002_hr_attendance_salary.sql` (P7-03, P7-04; company-scoped, standard columns, RLS; additive):
+- `hr_attendance` + `shift_id`, `in_time`/`out_time` time, `worked_minutes`, `late_minutes`, `early_minutes`, `overtime_minutes`, `incomplete` (one punch), `source` import | manual | adjustment | system, `import_id`, `adjusted` (kept by later imports), `leave_id`, `note`; `status` present | late | half_day | absent | leave | holiday | weekly_off; index (company, date). One row per employee and day.
+- `hr_attendance_imports`: `file_id`, `file_name`, `format` daily | punches, `from_date`/`to_date`, `mark_absent`, row counts, `days_written`, `days_kept`, `errors` jsonb (first 200 {row, message}).
+- `hr_attendance_adjustments` (series `hr.attendance_adjustment` `ATA`): employee, `work_date`, `in_time`/`out_time`, `new_status` (present | late | half_day | absent), `reason`, `applied_on`, cancelled on / reason, statuses as events.
+- `hr_salary_components`: `code` unique, `name`, `name_bn`, `kind` earning | deduction, `role` (basic, house_rent, medical, conveyance, overtime, allowance, pf, tax, loan, advance, absence, other — what payroll reads it as), `calc` fixed | pct_basic | pct_gross | formula | remainder | payroll, `value` numeric(18,4) (amount or %), `formula` jsonb (JSONLogic), `in_gross`, `taxable`, `sort_order`, `active`.
+- `hr_salary_structures` (`code` unique, names, `description`, `active`) and `hr_salary_structure_lines` (structure ↔ component unique; nullable `calc`, `value`, `formula`, `sort_order` override the component's).
+- `hr_employee_salaries` (series `hr.salary` `SAL`): employee, structure, `gross` numeric(18,2) > 0, `effective_from`, `earnings`, `deductions`, `net` (worked out), `source` manual | increment, `event_id` (the increment), `note`, statuses as events, approved / cancelled on; unique (employee, effective_from) among approved. `hr_employee_salary_lines`: the breakdown at the time (component, code, names, kind, role, calc, `amount` numeric(18,2)).
+- View `rpt_hr_attendance_monthly` (security_invoker; granted to nexus_app): per employee and month the days by status, overtime hours, one-punch days.
+
+`modules/hr-payroll/migrations/0003_hr_payroll_run.sql` (P7-05; company-scoped, standard columns, RLS; additive):
+- `hr_payroll_runs` gains `run_type` salary | bonus, `bonus_name`, `posting_date`, `employee_ids` / `excluded_employee_ids` uuid[], compute state (`compute_status` not_started | queued | running | done | failed, `compute_progress`, `compute_requested_at`, `computed_at`, `compute_error`, `needs_recompute`), counts (`employee_count`, `error_count`, `blocked_count`, `attention_count`), totals numeric(18,2) (`total_gross`, `total_earnings`, `total_deductions`, `total_tax`, `total_pf_employee`, `total_pf_employer`, `total_net`, `total_employer_cost`, `total_cost`, `total_cash`), `approved_on`, `voucher_id`/`voucher_no`, `posted_on`, payment (`pay_date`, `pay_bank_account_id`, `pay_cash_account_id`, `email_payslips`, `payment_voucher_id`/`payment_voucher_no`, `paid_on`), cancel fields, `note`; status draft | pending_approval | approved | posted | paid | cancelled. Unique (company, period, run_type) among live, not cancelled runs. `hr_employees` gains `tax_category` general | female_senior | disabled | freedom_fighter.
+- `hr_payslips`: run, employee, `status` ok | error, `error`, snapshot of department / designation / cost centre / party / bank, `pay_method` bank | cash, days (`days_in_month`, `employed_days`, `absent_days`, `payable_days` numeric(6,1), `ot_hours`), money (`gross`, `earnings`, `deductions`, `net`, `taxable`, `tax`, `pf_employee`, `pf_employer`, `loan_recovery`, `cost_deductions`), `attention` text[] (negative_net, no_bank, prorated, not_eligible), `projection` jsonb (the tax workings); unique (run, employee). `hr_payslip_lines`: component, code, names, kind, role, calc, value, source structure | adjustment | loan | tax | bonus, amount, taxable, prorated, loan / adjustment ids, sort order.
+- `hr_pay_adjustments`: run, employee, kind earning | deduction, name, amount > 0, reason, taxable, recurring (copied into the next month's run, `copied_from`).
+- `hr_loans` (series `hr.loan` `LN`): employee, kind loan | advance, amount, installment, `start_period`, `recovered`, pay-from account, `voucher_id`/`voucher_no`, status draft | pending_approval | approved | closed | cancelled.
+- `hr_tax_slabs`: income year (`2026-27`), category, `sort_order`, `band_limit` numeric(18,2) (null = the rest), `rate` numeric(5,2) 0–100; unique (company, year, category, sort_order). `hr_tax_declarations`: employee, income year, declared investment; unique per employee and year.
+- Views (security_invoker; granted to nexus_app): `rpt_hr_salary_sheet`, `rpt_hr_pf_ledger` (running balance per employee), `rpt_hr_tax_deductions`, `rpt_hr_payroll_cost` (per cost centre).
+
+### 3.1 Real estate inventory (built P5-01..P5-03, P5-06)
+`modules/real-estate/migrations/0000_real_estate_core.sql` (every table with the standard columns, RLS `tenant_isolation`, check constraints on the enums):
+- `re_projects` (code unique per company, `delivery_model`, `project_type`, `cost_center_id` → the project's cost centre in `cost_centers`, created by the project hook through core-admin's public `ensureCostCenter`, `total_units` kept by the unit service), `re_buildings` (`floors_count` incl. ground, `basements`), `re_floors` (`level` −10..200, basements negative, G = 0; `label` B2 / G / 7; `title` "A / 7" for lookups; synced from the building, a floor with units can't be removed), `re_units` (code unique per project, place = project/building/floor/`position` column, sizes `numeric(18,4)`, money `numeric(18,2)`, `ownership developer | landowner`, `landowner_agreement_id`, `status`, `block_reason`).
+- **Unit status guard**: trigger `re_unit_status_guard` refuses an INSERT with a status other than `available` and any UPDATE of `status`/`ownership` unless the transaction set `set_config('re.unit_status', 'service', true)` — only `RealEstateService.changeStatus` does (row lock `FOR UPDATE`, transition table, version check). Every change writes `re_unit_status_history` (from/to, reason, source entity/id, user; insert-only by trigger `re_unit_status_history_immutable`).
+- `re_land_parcels` (mouza, JL, CS/SA/RS/BS khatian, dag, area, deed, seller party, purchase and registration cost, mutation), `re_landowner_agreements` (ratios add up to 100, status `draft | signed | terminated`) with children `re_landowner_parties` (party, share %; shares add up to 100) and `re_landowner_allocations` (unit unique among live rows: a unit belongs to one agreement).
+- `re_price_lists` (project, `effective_from`, `active`) with children `re_price_list_rates` (optional building, floor range, unit type, facing; `rate_per_sft`) and `re_price_rules` (premium: `rule_type floor | corner | facing | view | unit_type`, conditions, `basis per_sft | percent | fixed`, `value numeric(18,4)`).
+- `re_holds` (unit, project, party or typed customer name/phone, `held_at`, `expires_at`, `hold_money`, `status active | released | expired | converted`); **partial unique index** `re_holds_active_uq (unit_id) where status = 'active' and deleted_at is null` (one active hold per unit) and an index on active holds by `expires_at` for the expiry job.
+
+### 3.2 Bookings, payment plans and schedules (built P5-07, P5-08)
+`modules/real-estate/migrations/0001_real_estate_bookings.sql` (standard columns, RLS `tenant_isolation`):
+- `re_holds` gains `kind customer | draft` and `booking_id` (a draft booking's hold; the expiry job skips holds whose booking waits for approval).
+- `re_payment_plans` (code unique per company, optional project, `rounding none | nearest_1 | nearest_10 | nearest_100 | nearest_1000`, `remainder_to first | last`, `active`) with child `re_payment_plan_items` (`item_type booking_money | down_payment | installment | milestone | charge`, `basis percent | fixed | actual`, `value numeric(18,4)`, `count`, `frequency monthly | quarterly | half_yearly | yearly`, `offset_days`, `milestone_key`, `charge_key`, label).
+- `re_project_milestones` (project child; `key` unique per project, `name`/`name_bn`, `expected_on`, `reached_on`).
+- `re_bookings` (`doc_no` unique per company when set, project, unit, `booking_date`, `status draft | pending_approval | confirmed | converted | cancelled`, primary `party_id`, `lead_id`, `hold_id`, `salesperson_id`, frozen price `price_list_id` + `price_snapshot jsonb` + `unit_price`, `discount_kind none | amount | percent`, `discount_value numeric(18,4)`, `discount_amount`, `discount_reason`, `amount` = net price, `booking_money`, `plan_id`, `schedule_custom`, `schedule_draft jsonb` (hand-edited rows while a draft), `documents_missing`, wizard `step`, `ready`, `note`, `confirmed_at/by`, `cancelled_at`, `cancel_reason`); **partial unique index** `re_bookings_unit_live_uq (unit_id) where status in ('pending_approval','confirmed')` — one live booking per unit.
+- `re_booking_applicants` (party, `role primary | co_applicant`, order; one row per party per booking), `re_booking_nominees` (name, relation, `share_percent numeric(5,2)` — shares add up to 100, phone, NID), `re_applicant_profiles` (one per party: father/mother/spouse, DOB, profession, passport, addresses, NRB flag).
+- `re_schedules` (booking, `sale_id` (P5-09), project, `seq`, `due_type`, `part_no/part_count`, label, `due_date` — null only for a milestone due until the milestone is reached (check constraint) — `milestone_key`, `charge_key`, `amount > 0`, `paid_amount`, `waived_amount` (paid + waived ≤ amount), stored `status open | settled | cancelled`); the display status (`paid | waived | awaiting_milestone | overdue | due | upcoming`) is derived on read.
+- `re_schedule_revisions` (booking, `revision` unique per booking, `kind generated | rescheduled | milestone`, reason, total, `rows jsonb` = the schedule as it was); **insert-only** (trigger `re_schedule_revisions_no_change`).
+- `parties` (core-admin) are the applicants; core-admin's public `createParty` / `findParties` create them and find duplicates by the last 10 phone digits or the NID.
+
+### 3.4 Sales and money receipts (built P5-09, P5-10)
+`modules/real-estate/migrations/0002_real_estate_sales_collections.sql` (standard columns, RLS):
+- `re_sales` (`doc_no` unique per company, `booking_id` unique among live rows, project, unit, primary `party_id`, `sale_date`, `agreement_no`, `agreement_date`, `total_price numeric(18,2) > 0`, `status active | completed | cancelled | transferred`, `registration_status` and `handover_status` `not_started | in_progress | done` (independent), salesperson, note) with `re_sale_applicants` (party, role, order; one row per party) and `re_sale_nominees` (name, relation, share, phone, NID) — copied from the booking when the sale is made.
+- `re_collections` — money receipts (`doc_no` unique per company, `receipt_date`, booking and (later) sale, project, unit, payer party, `amount > 0`, `allocated_amount`, `advance_amount` (left to apply; allocated + advance ≤ amount), `mode cash | cheque | pay_order | bank_transfer | mobile_banking | online` (cheque and pay order need number and date), deposit account (cash/bank), bank, branch, cheque no./date, reference, provider, sender, `cheque_id` (accounting's cheque register), `voucher_id`, `status received | cleared | bounced | cancelled`, `manual`, remarks, `locale en | bn` (receipt language), `idempotency_key` (**unique per company**) with `request_hash`, cleared/bounced/cancelled dates, cancel reason).
+- `re_collection_allocations` (receipt, schedule row, booking, `amount > 0`, `due_type`/`part_no`/`part_count`/`due_date` as printed, `source receipt | advance`, `applied_on`, `reversed_at`, `reversal_reason`). Rows are never deleted and only a reversal (or the schedule row they point at, moved by a reschedule) may change them — trigger `re_collection_allocations_guard`. A due's `paid_amount` is the sum of its live allocations; `re_schedules.status` becomes `settled` when paid + waived reach the amount.
+
+### 3.5 After the sale (built P5-11, P5-12)
+`modules/real-estate/migrations/0003_real_estate_after_sale.sql` (standard columns, RLS):
+- `re_schedules` gains `late_fee_through` and `late_fee_total` (charged so far, for the cap); `re_collection_allocations` gains `voucher_id` (the income voucher of a penalty due paid); `re_sales` gains `revenue_voucher_id`, `revenue_on`, `completed_on`, `cancelled_on`.
+- `re_waivers` (booking, sale, schedule row, `amount > 0`, reason, `status requested | pending_approval | approved | withdrawn`, `applied_on`).
+- `re_cancellations` (booking, sale, unit, customer, request date, reason, `paid_total`, `forfeiture_basis percent | fixed | none`, value and amount, admin fee, other deduction (+ note), `refundable`, `refunded` ≤ refundable — **the parts add up to `paid_total`** (check constraint), `unit_after available | blocked`, `status draft | pending_approval | approved | withdrawn`, executed date, voucher; one live per booking) with `re_refunds` (instalment no., due date, `amount > 0`, paid date, account, cheque no., voucher, `status open | paid`).
+- `re_transfers` (sale, booking, date, `from_applicants` / `to_applicants` jsonb, from/to party, `fee ≥ 0`, new agreement no., reason, status as above, executed date, fee due, voucher; one open per sale).
+- `re_registrations` (one per sale: deed type, no., date, sub-registry office, registration cost, `cost_paid_by customer | company`, stamp duty, gain tax, mutation no./status, note, `status in_progress | done`, completed date) and `re_handovers` (one per sale: date, `checklist` jsonb, `outstanding`, exception reason, note, `ready`, `status in_progress | pending_approval | done`, completed date).
+
+### 3.6 Agents & commissions, construction (built P5-13, P5-14)
+`modules/real-estate/migrations/0004_real_estate_agents_construction.sql` (standard columns, RLS):
+- `re_bookings.agent_id` and `re_sales.agent_id` (party; copied to the sale when it is made). `re_project_milestones` gains `work_package`, `trigger_percent` (0..100) and `building_id` (null = every building); a trigger needs both the package and the percent (check).
+- `re_commission_rules` (name, optional `project_id` and `agent_id`, `basis percent | per_sft | fixed`, `value ≥ 0`, active) with `re_commission_rule_stages` (seq, `trigger booking_confirmed | sale_made | collection_percent`, `threshold_percent` for collection stages, `share_percent`; the shares add up to 100, checked on save).
+- `re_commissions` (one live per booking: sale, project, unit, agent, rule, basis, value, `base_amount`, `total`, `earned`, `paid`, `status active | cancelled`, `cancelled_on`) with `re_commission_lines` (seq, trigger, threshold, share, amount, `status pending | earned | paid | cancelled`, `earned_on` + `accrual_voucher_id`, `paid_on` + `account_id`, `cheque_no`, `payout_voucher_id`). Line amounts are rounded down to the paisa, the remainder going to the last stage.
+- `re_construction_progress` (project, building or null for the whole project, `work_package` of 11, `percent` 0..100, `progress_date`, note): insert-only entries; the latest per building and package counts.
+- `re_construction_budget_lines` (project, `cost_head` of 11, `account_id`, `amount ≥ 0`, note; unique per project and head): a lifetime project budget; actuals come from the ledger by the project's cost centre.
+
+### 3.7 Rental and report views (built P5-15, P5-16)
+`modules/real-estate/migrations/0005_real_estate_rental_reports.sql` (standard columns, RLS):
+- `re_leases` (`doc_no` given on activation, project, unit, `tenant_party_id`, `start_date` < `end_date`, `rent > 0`, `service_charge`, `security_deposit`, `escalation_percent` 0..100 a year, `billing_day` 1..28, `status draft | active | ended`, `activated_on`, `invoiced_through` = last month billed `YYYY-MM`, `ended_on`, `end_reason`, note). **One active lease per unit** (partial unique index `re_leases_unit_active_uq`).
+- `re_rent_invoices` (doc no. `RI`, lease, project, unit, tenant, `kind rent | deposit`, `period YYYY-MM` for rent (null for the deposit), `invoice_date`, `due_date`, `rent`, `service_charge`, `total = rent + service_charge`, `paid ≤ total`, `status open | partial | paid | cancelled`, `voucher_id`). Unique per lease and month (`re_rent_invoices_period_uq`) and one deposit per lease — the billing job is idempotent.
+- `re_rent_receipts` (doc no. from the money receipt series, lease, tenant, `receipt_date`, `amount > 0`, `mode cash | cheque | bank_transfer | mobile_banking`, `account_id`, cheque/reference no., `voucher_id`, `status received | cancelled`, `cancelled_on`, `cancel_reason`) with `re_rent_allocations` (receipt, invoice, amount, `reversed_at`).
+- Report views (`security_invoker`, `GRANT SELECT` to `nexus_app`; each exposes `tenant_id`, `company_id`, `project_id`): `rpt_re_units`, `rpt_re_bookings`, `rpt_re_sales`, `rpt_re_collections`, `rpt_re_dues` (open dues with `days_overdue`, `age_bucket`, `d0_30`…`d90_plus`, `due_month`; today = the Dhaka date), `rpt_re_statement` (dues as debit, receipts as credit), `rpt_re_project_sales`, `rpt_re_cancellations`, `rpt_re_commissions`, `rpt_re_landowner`, `rpt_re_budget` (actual from `acc_ledger_entries` by the project's cost centre), `rpt_re_after_sale`, `rpt_re_cheques`, `rpt_re_rent_roll`, `rpt_re_rent_arrears`.
+- COA template `real_estate_bd` gains `1124 Rent receivable` (receivable control), `2107 Tenant security deposits`, `4208 Service charge income`; mappings `re.rent_receivable`, `re.rent_income` (4201), `re.service_charge_income`, `re.security_deposit_held`.
+
+### 3.8 Fund books and group housing (built P5b-01 … P5b-11)
+`packages/db/migrations/0020_fund_books.sql`: `companies.kind company | fund` (default `company`), `parent_company_id` (self reference; check `(kind = 'fund') = (parent_company_id is not null)`), `project_id` (unique among live fund books, `companies_fund_project_uq`), `closed_at`. Repository reads across all companies skip `kind = 'fund'` rows (fund books are never consolidated).
+
+`modules/accounting/migrations/0003_fund_books.sql`: `acc_inter_book_transfers` (doc no. `IBT`, `from_company_id` = the paying book = the row's company, `to_company_id`, `transfer_date`, `amount > 0`, `purpose`, paying `from_account_id` + `from_counter_account_id`, receiving `to_account_id` + `to_counter_account_id`, `status draft | posted | cancelled` — posted ⇔ both `from_voucher_id` and `to_voucher_id`, `approved_by/at`, `source_entity/id` for transfers made by other modules, `cancel_reason`). Triggers `acc_ledger_same_book` and `acc_voucher_line_same_book`: a ledger entry or voucher line must be in its voucher's company, and nothing posts into a closed book.
+
+`modules/group-housing/migrations/0000_group_housing_core.sql` (standard columns, RLS):
+- `gh_lands` (`doc_no` = land code, name/name_bn, location, `area_decimal` 18,4, `area_katha`, `acquisition_type purchase | deal`, purchase costs, deal terms `owner_share_units`, `company_share_units`, `share_ratio`, `signing_money`, `monthly_rent`, `unit_price`, unit counters `total_units = company_units + owner_units`, `units_reserved`, `units_sold`, `status acquiring | selling | sold_out | in_project | closed`, `project_id` → `re_projects`) and `gh_land_owners` (land, party, `entitlement_units`, note, project).
+- `gh_land_units` (land, `seq`, `code` unique per land, `share_basis equal | size`, `size_decimal`, `owner_type company | landowner`, `status available | reserved | sold`, `reserved_until`, `member_id`, `sale_id`); checks: a landowner unit stays `available` with no member, `sold` ⇔ member.
+- `gh_members` (`member_no`, `party_id` unique per company, `registered_on`, `status registered | active | defaulter | replaced | exited`, `portal_user_id`).
+- `gh_groups` (code, name, land, `formed_on`, `status forming | assigned | decision_pending | stayed | exited | in_project`, project), `gh_group_members` (group, land, member, `joined_on`, `left_on`, `left_reason`; one active row per land and member), `gh_group_decisions` (group, `decision stay | exit`, `trigger`, `land_status`, project, `decided_on`, resolution file, votes, `status draft | recorded | approved`, `members_copied`).
+- `gh_roster` (project, member, `source_group_id`, `units_count`, `entitlement`, `joined_on`, `status active | defaulter | replaced | exited`; unique per project and member; `display_name` = member no. · name, the title in seat pickers).
+
+`modules/group-housing/migrations/0001_group_housing_sales_projects.sql` (standard columns, RLS):
+- `gh_lands` gains `cost_center_id` (the land's cost centre, code = land code, made on the first sale) and `cost_allocated` (land cost matched to sales so far).
+- `gh_unit_sales` (`doc_no` series `gh.unit_sale`, `sale_date`, land, member, party, optional Group, `units_count`, `unit_price`, `price`, `land_cost`, `collected ≤ price`, `status draft | confirmed | cancelled`, `voucher_id`, cancel date/reason) + `gh_unit_sale_units` (sale, land unit, code).
+- `gh_unit_sale_payments` (`doc_no` series `gh.unit_sale_receipt`, sale, member, party, land, `payment_date`, `amount > 0`, `mode cash | cheque | pay_order | bank_transfer | mobile_banking`, account, cheque/bank/reference, `voucher_id`, `status received | cancelled`, cancel date/reason).
+- `gh_project_lands` (project, land — unique among live rows, `added_on`), `gh_project_groups` (project, Group — unique, `added_on`, `members_added`).
+- `gh_project_requirements` (project — unique among live rows, amenities, `parking_count`, `budget_expectation`) + `gh_apartment_types` (requirement, `type`, `size_sft` 18,4 > 0, `apartments` > 0).
+- `gh_committees` (project, name, purpose, `formed_on`, `term_until ≥ formed_on`, `status proposed | registered | dissolved`, `registered_on`, document) + `gh_committee_seats` (committee, roster entry, `seat chairman | vice_chairman | secretary | treasurer | member`, `from_date`, `to_date`). Trigger `gh_committee_seats_roster`: a seat's roster entry must be in the committee's project and active (an ended seat — `to_date` set — may keep a holder who later defaulted).
+
+`modules/group-housing/migrations/0002_group_housing_planning_funding.sql` (P5b-07 … P5b-09; standard columns, RLS):
+- `gh_project_requirements` gains `overrun_policy contingency_first | member_call | company_cover | block` (default `contingency_first`) and `show_member_amounts`.
+- `gh_plan_versions` (project, `version_no` unique per project, `status draft | submitted | approved | superseded | rejected`, `change_reason`, `based_on_id`, `budget_total` = the budget agreed, `diff` jsonb stored on submit, submitted/approved by and when, `review_comment`); at most one version being worked on (`draft`/`submitted`) and one `approved` per project (partial unique indexes). `gh_boq_items` (version, `category` of the fixed set piling · structure · finishing · lift · generator · amenities · design · other, `code` unique per version and category, description, unit, `quantity` 18,4, `rate`, `amount` = qty × rate by the server). `gh_budget_lines` (version, category, `contingency_pct` 0–50); BOQ totals, contingency and the reconciliation are computed, never stored.
+- `gh_installment_plans` (project, plan version, `method equal_per_unit | by_entitlement_size | custom`, `rounding nearest_100 | none`, `start_month`, `tenure_months`, `funding_total`, `funds_held`, `kept_total`, `weights`, `status active | superseded` — one active per project, `derived_on`) and `gh_member_installments` (project, roster entry, plan or overrun cover, `kind plan | overrun_call`, `month` (first day), `amount`, `paid ≤ amount`).
+- `gh_milestones` (project, name/name_bn, `planned_date`, `reached_on`).
+- `gh_member_deposits` (doc no. series `gh.deposit` in the company, project, `fund_book_id`, roster entry, member, party, `deposit_date`, `amount > 0`, mode, cash/bank account of the fund book, cheque/bank/reference, `status received | cancelled`, `voucher_id` (in the fund book), `unallocated` advance) + `gh_deposit_allocations` (deposit, installment, amount).
+- `gh_reconciliation_runs` (project, fund book, `run_at`, `trigger job | user`, `status balanced | difference`, `checks` jsonb: a/b/c with expected, actual, difference and the items).
+- `gh_tasks` (project, milestone, BOQ category, name, planned start/end, `planned_cost`, `covered` (approved overrun cover), `spent`, `status planned | funded | in_progress | done | cancelled`, funded/started/completed dates, `funding_checked_at`, `available_at_check`, `status_reason`); checks: `spent ≤ planned_cost + covered` (spending never outruns plan and cover) and funded or later only with the funding check stored. `gh_task_funding_checks` (task, `checked_at`, `remaining`, `available`, `ok`).
+- `gh_task_expenses` (task, project, fund book, category, date, `amount > 0`, description, bill ref, optional party, paying cash/bank account, `status posted | cancelled`, `voucher_id`, `source_entity/source_id` for later purchase/inventory charges) and `gh_overrun_covers` (task, project, category, `amount > 0`, `policy`, `status pending | approved | rejected` — one pending per task, `reason`, `postings` preview, decided by/at, comment, `result`, `transfer_id`).
+
+`modules/group-housing/migrations/0003_group_housing_replacement_allocation.sql` (P5b-10, P5b-11; standard columns, RLS):
+- `gh_project_requirements` gains the default rule (`default_after_months` ≥ 1, default 2; `default_after_amount`), replacement settings (`forfeiture_pct` 0–100, default 10; `forfeiture_fixed`; `admin_fee`) and `min_witnesses` (default 2); `gh_roster` gains `overdue_amount`, `overdue_months`, `defaulter_since`; `gh_member_installments` gains kind `takeover` and `moved_from_id` (the outgoing row an open amount moved from).
+- `gh_replacements` (doc no. series `gh.replacement` `RP`, project, outgoing roster row, incoming member, incoming roster row once approved, `units`, `effective_on`, `pay_mode joint_account | direct`, `refund_count`, `refund_start`, `status draft | submitted | approved | rejected | settled | cancelled` — one draft/submitted per outgoing member, submitted/decided by and at, comment, `voucher_id`).
+- `gh_settlements` (project, `kind replacement | exit | closure`, replacement, outgoing roster row/member/party, incoming member, units, `paid_in`, `forfeiture`, `admin_fee`, `refund_owed`, `direct_payment`, `dues_transferred`, `incoming_pays`, `refund_paid ≤ refund_owed`, `status open | settled`, `settled_on`, `voucher_id`) + `gh_settlement_refunds` (settlement, `seq`, `due_on`, `amount > 0`, `paid_on`, account, voucher) and `gh_transfer_checklist_items` (replacement, item — documents · dues_cleared · noc · three signatures · registration — `done_on`, `done_by`, note).
+- `gh_lottery_draws` (doc no. series `gh.lottery` `LD`, project — one live draw per project, `status prepared | committed | drawn | revealed | superseded`, `algorithm`, `pools` frozen at commit (tickets and apartments per type, drawn flag), `seed_hash` (SHA-256, published), `seed_secret` (never returned before the reveal), `seed` (after the reveal), `witnesses` (committee seats), committed/drawn/revealed at, `verified`, `superseded_reason`).
+- `gh_allocations` (project, draw, roster row, member, real-estate unit — one live allocation per unit, `unit_code`, `floor`, `apt_type`, `size_sft`, `pool`, `ticket`, `status allotted | handed_over | cancelled`, `handed_over_on` (required when handed over), `handover_checklist`, `handover_exception`) and `gh_project_closures` (project — one, sign-off by/on/note, `checks` snapshot, `closed_on`).
+
+`modules/group-housing/migrations/0004_group_housing_reports.sql` (P5b-13): vendor report views (`security_invoker`, SELECT granted to the app role; rows still pass RLS): `rpt_gh_collections`, `rpt_gh_land_sales`, `rpt_gh_budget`, `rpt_gh_progress`, `rpt_gh_fund_statement` (company = the fund book's parent company), `rpt_gh_member_statement`, `rpt_gh_defaulters`, `rpt_gh_reconciliation` (`is_latest`), `rpt_gh_unassigned`, `rpt_gh_allocations`, `rpt_gh_settlements`, `rpt_gh_collection_status`, `rpt_gh_pipeline` and `rpt_gh_attention` (0/1 indicator columns so dashboard KPIs are totals). No tables change.
+
+### 3.3 CRM (built P5-05)
+`modules/crm/migrations/0000_crm_leads.sql` (standard columns, RLS):
+- `crm_sources` (code unique per company), `crm_lost_reasons`.
+- `crm_leads` (name, phone, `phone_normalized` set by trigger `crm_lead_phone` = the last 10 digits, so `+8801711-000000` and `01711000000` are the same, email, source, project, unit type, budget range `numeric(18,2)`, preferences, salesperson (party), `status new | contacted | site_visit_scheduled | visited | negotiating | won | lost`, lost reason + note, `next_follow_up`, `party_id` after conversion, `booking_id` when won); **unique index** `crm_leads_phone_uq (company_id, phone_normalized) where deleted_at is null` — one lead per phone.
+- `crm_activities` (lead, `activity_type call | sms | email | meeting | whatsapp | note | web`, `happened_at`, `summary`, `outcome`, `next_follow_up`), `crm_site_visits` (lead, project, `scheduled_at`, `status scheduled | done | no_show | cancelled`, feedback).
+- `crm_capture_keys` (label, source, `key_prefix`, `key_hash` sha-256 — unique; the key itself is shown once and never stored, `active`, `last_used_at`, `use_count`).
 
 ## 4. Ledger design (core of financial integrity)
 - `acc_vouchers` (header) + `acc_voucher_lines` (Dr/Cr lines). Posting creates `acc_ledger_entries` (one per line, denormalized with account, party, cost_center, project, date, amounts in transaction & base currency).
@@ -122,6 +382,8 @@ Defined in each module spec (`08-MODULES/*.md`). Summary:
 - Period lock: `acc_periods.locked` blocks posting into closed periods.
 - Every module posting goes through `accounting.public.post(voucherDraft, ctx)` — modules never write ledger tables directly.
 - Source link: `source_entity`, `source_id` on vouchers → drill-down from GL to booking/collection.
+- Banking (built P4-04, P4-05; `modules/accounting/migrations/0001_banking.sql`): cheques point at the vouchers that moved money (`voucher_id`, `clear_voucher_id`, `undo_voucher_id`, `charges_voucher_id`) and at the bank-side ledger entry (`ledger_entry_id`); an issued cheque number is unique per bank account (spoiled leaves included). Ledger entries stay immutable: "cleared at the bank" is a row in `acc_bank_reconciliations` (one live row per ledger entry, at most one per statement line; unmatching soft-deletes it).
+- Reports, budgets, fixed assets, year-end (built P4-07, P4-08; `modules/accounting/migrations/0002_reports_budgets_assets.sql`): `acc_accounts.cash_flow` (`operating | investing | financing`, for the indirect cash flow; equity and long-term loans financing, land/fixed assets investing); `acc_fiscal_years.closing_voucher_id`, `closed_at`, `closed_by`; index `acc_ledger_entries (company_id, posting_date)` for the books. `acc_budgets` (fiscal year, `check_mode none | warn | block`, status via the `budget` workflow, `total`) + `acc_budget_lines` (account × optional cost centre, `annual`, `m01..m12` spread); at most one approved budget per company and fiscal year, enforced by the approve hook under a row lock on the fiscal year (not an index, so the rule answers 422 instead of a duplicate-key error). `acc_assets` (code unique per company, cost, salvage, opening depreciation, method `straight_line | reducing_balance`, life or rate, asset / accumulated / expense accounts, `depreciated_to`, status, disposal voucher), `acc_depreciation_runs` (one per company and month: unique index; trigger `manual | scheduled`, voucher) + `acc_depreciation_lines` (asset, amount). Views `rpt_acc_ledger` and `rpt_acc_cheques` (security_invoker, so RLS applies) feed the report builder. The closing journal and depreciation are ordinary posted vouchers (`source_entity` `acc.year_end` / `acc.depreciation` / `acc.asset_disposal`), so ledger immutability holds.
 
 ## 5. Indexing guidelines
 - `(tenant_id, company_id, <business key>)` on all company tables.
