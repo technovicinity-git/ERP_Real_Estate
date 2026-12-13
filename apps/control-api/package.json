@@ -16,7 +16,8 @@
     "db:check": "drizzle-kit check",
     "db:migrate": "node --env-file-if-exists=../../.env dist/cli/db-migrate.js",
     "vendor:create-owner": "node --env-file-if-exists=../../.env dist/cli/create-owner.js",
-    "signing:new-key": "node --env-file-if-exists=../../.env dist/cli/signing-new-key.js"
+    "signing:new-key": "node --env-file-if-exists=../../.env dist/cli/signing-new-key.js",
+    "registry:key": "node dist/cli/registry-key.js"
   },
   "dependencies": {
     "@nexus/contracts": "workspace:*",

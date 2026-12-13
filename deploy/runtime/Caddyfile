@@ -1,0 +1,17 @@
+# Reverse proxy of the runtime stack (docs/10 §3): TLS (automatic HTTPS when SITE_ADDRESS is a
+# domain), security headers, /api to erp-api, everything else to the web app.
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	handle /api/* {
+		reverse_proxy api:4000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

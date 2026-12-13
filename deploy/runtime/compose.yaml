@@ -1,0 +1,205 @@
+# Runtime stack of the client ERP (docs/10 §3; P9-04): Caddy, the web app, erp-api, erp-worker,
+# the agent (licensed installs), PostgreSQL 16 and Valkey 8.1. App containers run as non-root
+# with a read-only root filesystem; data lives in volumes. Images are built from this repository
+# (`--build`) or, for client installs, pulled from the private registry by the installer.
+#
+#   cp deploy/runtime/.env.example deploy/runtime/.env      # then edit
+#   docker compose -f deploy/runtime/compose.yaml up -d --build
+#   open http://localhost:8080                              (admin / SEED_ADMIN_PASSWORD)
+name: nexus
+
+x-app: &app
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: '5' }
+
+x-env: &env
+  NODE_ENV: ${NEXUS_ENV:-development}
+  LOG_LEVEL: info
+  DATABASE_URL: postgres://nexus_api:${APP_DB_PASSWORD:-change-me-app}@postgres:5432/${POSTGRES_DB:-nexus}
+  VALKEY_URL: redis://:${VALKEY_PASSWORD:-change-me-valkey}@valkey:6379
+  ERP_TENANT_CODE: ${SEED_TENANT_CODE:-demo}
+  AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?set AUTH_SECRET_KEY in deploy/runtime/.env}
+  FILES_DIR: /data/files
+  LICENSE_STATE_DIR: /data/license
+  PRIMARY_DOMAIN: ${PRIMARY_DOMAIN:-localhost}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  MAIL_FROM: ${MAIL_FROM:-ERP <no-reply@example.com>}
+
+x-build: &build
+  context: ../..
+  dockerfile: deploy/images/Dockerfile
+
+services:
+  postgres:
+    image: postgres:16.16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nexus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-nexus}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-change-me-app}
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-nexus} -d ${POSTGRES_DB:-nexus} -h 127.0.0.1']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  valkey:
+    image: valkey/valkey:8.1
+    restart: unless-stopped
+    command:
+      [
+        'valkey-server',
+        '--appendonly',
+        'yes',
+        '--requirepass',
+        '${VALKEY_PASSWORD:-change-me-valkey}',
+      ]
+    volumes: [valkeydata:/data]
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'valkey-cli',
+          '-a',
+          '${VALKEY_PASSWORD:-change-me-valkey}',
+          '--no-auth-warning',
+          'ping',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # One-shot: the schema of core and every module, then (first start) tenant, company, admin.
+  migrate:
+    <<: *app
+    image: nexus/erp-api:${NEXUS_VERSION:-local}
+    build: { <<: *build, target: erp-api }
+    restart: 'no'
+    command: ['db-migrate.js']
+    environment:
+      NODE_ENV: ${NEXUS_ENV:-development}
+      MIGRATION_DATABASE_URL: postgres://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-change-me-postgres}@postgres:5432/${POSTGRES_DB:-nexus}
+      LICENSE_STATE_DIR: /data/license
+    volumes: [license:/data/license]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  seed:
+    <<: *app
+    image: nexus/erp-api:${NEXUS_VERSION:-local}
+    restart: 'no'
+    command: ['db-seed.js']
+    environment:
+      NODE_ENV: ${NEXUS_ENV:-development}
+      MIGRATION_DATABASE_URL: postgres://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-change-me-postgres}@postgres:5432/${POSTGRES_DB:-nexus}
+      SEED_TENANT_CODE: ${SEED_TENANT_CODE:-demo}
+      SEED_TENANT_NAME: ${SEED_TENANT_NAME:-Demo Developers}
+      SEED_COMPANY_CODE: ${SEED_COMPANY_CODE:-DEMO}
+      SEED_COMPANY_NAME: ${SEED_COMPANY_NAME:-Demo Developers Ltd.}
+      SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@example.com}
+      SEED_ADMIN_FULL_NAME: ${SEED_ADMIN_FULL_NAME:-Administrator}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  api:
+    <<: *app
+    image: nexus/erp-api:${NEXUS_VERSION:-local}
+    environment:
+      <<: *env
+      ERP_API_PORT: '4000'
+      # Caddy, on the compose network, is the only proxy in front.
+      TRUST_PROXY: uniquelocal
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    volumes:
+      - files:/data/files
+      - license:/data/license
+    healthcheck:
+      test:
+        - CMD
+        - /nodejs/bin/node
+        - -e
+        - fetch('http://127.0.0.1:4000/readyz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      seed: { condition: service_completed_successfully }
+      valkey: { condition: service_healthy }
+
+  worker:
+    <<: *app
+    image: nexus/erp-worker:${NEXUS_VERSION:-local}
+    build: { <<: *build, target: erp-worker }
+    environment:
+      <<: *env
+      WORKER_CONCURRENCY: '4'
+    # Chromium (PDFs) needs a larger /dev/shm.
+    shm_size: 1gb
+    volumes:
+      - files:/data/files
+      - license:/data/license
+    depends_on:
+      api: { condition: service_healthy }
+
+  web:
+    <<: *app
+    image: nexus/erp-web:${NEXUS_VERSION:-local}
+    build: { <<: *build, target: erp-web }
+    tmpfs: [/tmp, /app/apps/erp-web/.next/cache]
+    depends_on:
+      api: { condition: service_healthy }
+
+  proxy:
+    image: caddy:2.10
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - ${HTTP_PORT:-8080}:80
+      - ${HTTPS_PORT:-8443}:443
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on: [web, api]
+
+  # Licence heartbeat and config packages (licensed client installs: --profile licensed).
+  agent:
+    <<: *app
+    image: nexus/agent:${NEXUS_VERSION:-local}
+    build: { <<: *build, target: agent }
+    profiles: [licensed]
+    environment:
+      <<: *env
+      MIGRATION_DATABASE_URL: postgres://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-change-me-postgres}@postgres:5432/${POSTGRES_DB:-nexus}
+      CONTROL_PLANE_URL: ${CONTROL_PLANE_URL:-https://control.example.com}
+    volumes:
+      - license:/data/license
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  valkeydata:
+  files:
+  license:
+  caddydata:
+  caddyconfig:

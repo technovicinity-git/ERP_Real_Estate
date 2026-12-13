@@ -1,11 +1,12 @@
 // The runtime agent (docs/05 §4, 10 §5, P3-06/P3-13):
 //   agent activate <LICENSE-KEY>   bind this install to its license (installer step)
 //   agent heartbeat                one heartbeat now
+//   agent verify-image <ref>       refuse an image without the vendor's signature (P9-04)
 //   agent run                      heartbeats every license interval (retry sooner when offline)
 //                                  and config-package polling
 import { createDb } from '@nexus/db';
 import { loadRuntimeLicense, RUNTIME_VERSION } from '@nexus/engine';
-import { licenseKeys } from '@nexus/licensing';
+import { imageSigningKeys, licenseKeys } from '@nexus/licensing';
 import { pino } from 'pino';
 
 import { activate } from './activate.js';
@@ -13,6 +14,7 @@ import { loadAgentConfig } from './config.js';
 import { ControlPlaneClient } from './control-plane.js';
 import { heartbeatOnce } from './heartbeat.js';
 import { pollPackagesOnce } from './packages.js';
+import { RegistryClient } from './registry.js';
 import { AgentState } from './state.js';
 import { readDisk, readUsage } from './usage.js';
 
@@ -92,6 +94,23 @@ async function main() {
     await beat();
     return;
   }
+  // Before an image is used (updates, P9-06): only images the vendor signed (P9-04).
+  if (command === 'verify-image') {
+    if (!arg) throw new Error('Usage: agent verify-image <registry/repository@sha256:…>');
+    const verdict = await new RegistryClient(config.registry).verify(
+      arg,
+      imageSigningKeys(config.production),
+    );
+    if (verdict.ok) logger.info({ image: arg }, 'Image signature verified');
+    else {
+      logger.error(
+        { image: arg, reason: verdict.reason },
+        'Image refused: not signed by the vendor',
+      );
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (command === 'heartbeat') {
     const outcome = await beat();
     if (!outcome.ok) process.exitCode = 1;
@@ -137,14 +156,19 @@ async function main() {
     setInterval(() => undefined, 1 << 30);
     return;
   }
-  throw new Error('Usage: agent activate <LICENSE-KEY> | heartbeat | run');
+  throw new Error(
+    'Usage: agent activate <LICENSE-KEY> | heartbeat | run | verify-image <image@digest>',
+  );
 }
 
-try {
-  await main();
-} catch (error) {
-  logger.error({ err: error }, error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-} finally {
-  if (process.argv[2] !== 'run') await Promise.allSettled([app.close(), owner.close()]);
-}
+// Not top-level await: release builds are CommonJS bundles compiled to bytecode (P9-01).
+void (async () => {
+  try {
+    await main();
+  } catch (error) {
+    logger.error({ err: error }, error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  } finally {
+    if (process.argv[2] !== 'run') await Promise.allSettled([app.close(), owner.close()]);
+  }
+})();

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  IssueRegistryTokenRequestSchema,
+  RevokeRegistryTokenRequestSchema,
   VENDOR_PERMISSIONS,
   VENDOR_ROLE_PERMISSIONS,
   VENDOR_ROLES,
@@ -56,5 +58,13 @@ describe('auth contracts', () => {
     expect(
       VendorMeResponseSchema.safeParse({ ...me, user: { ...me.user, role: 'god' } }).success,
     ).toBe(false);
+  });
+});
+
+describe('registry access contracts', () => {
+  it('needs a label to issue and a reason to revoke', () => {
+    expect(IssueRegistryTokenRequestSchema.safeParse({ label: '  ' }).success).toBe(false);
+    expect(IssueRegistryTokenRequestSchema.parse({ label: ' Main VPS ' }).label).toBe('Main VPS');
+    expect(RevokeRegistryTokenRequestSchema.safeParse({ reason: 'no' }).success).toBe(false);
   });
 });

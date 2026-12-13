@@ -189,6 +189,8 @@ export class MockConsole {
   instances: Instance[] = [];
   subscriptions: Subscription[] = [];
   licenses: LicenseRecord[] = [];
+  /** Registry pull tokens of the instance (P9-04). */
+  registryTokens: Record<string, unknown>[] = [];
   readonly bodies: Record<string, unknown[]> = {};
   /** Studio draft and published packages (P3-08/P3-12). */
   draft: { operations: Record<string, unknown>[]; version: number } = {
@@ -529,6 +531,34 @@ export class MockConsole {
           : l,
       );
       return this.json(route, 200, { license: this.licenses[0] });
+    }
+    if (key === `GET /instances/${INSTANCE_ID}/registry-tokens`)
+      return this.json(route, 200, { data: this.registryTokens });
+    if (key === `POST /instances/${INSTANCE_ID}/registry-tokens`) {
+      const registryToken = {
+        id: '0190f5a2-0000-7000-8000-0000000000f7',
+        kind: 'instance',
+        instanceId: INSTANCE_ID,
+        label: body['label'] as string,
+        prefix: 'nxr_AbCdEf',
+        lastUsedAt: null,
+        revokedAt: null,
+        revokeReason: null,
+        createdAt: NOW,
+      };
+      this.registryTokens = [registryToken];
+      return this.json(route, 201, {
+        registryToken,
+        token: 'nxr_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg',
+        username: `instance-${INSTANCE_ID}`,
+      });
+    }
+    const revokeToken = /^\/registry-tokens\/([0-9a-f-]{36})\/revoke$/.exec(path);
+    if (revokeToken) {
+      this.registryTokens = this.registryTokens.map((r) =>
+        r['id'] === revokeToken[1] ? { ...r, revokedAt: NOW, revokeReason: body['reason'] } : r,
+      );
+      return this.json(route, 200, { registryToken: this.registryTokens[0] });
     }
     if (key === 'GET /alerts') return this.json(route, 200, { data: [] });
     if (key === 'GET /studio/templates') return this.json(route, 200, { data: [] });

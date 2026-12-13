@@ -1,6 +1,7 @@
 // Console screens (P3-02/P3-02b/P3-04): create a client; choose features with dependency
 // auto-select, the "remove dependents?" prompt and the "what will be removed" panel, live price
-// total; issue a license (activation key shown once) and revoke it. API mocked.
+// total; issue a license (activation key shown once) and revoke it; registry pull tokens (P9-04).
+// API mocked.
 import { VENDOR_PERMISSIONS } from '@nexus/control-contracts';
 
 import { CLIENT_ID, INSTANCE_ID } from './mock-console';
@@ -127,4 +128,47 @@ test('licenses: issue from an active subscription, key shown once, revoke with a
   expect(api.console.bodies[`POST /licenses/0190f5a2-0000-7000-8000-0000000000f1/revoke`]).toEqual([
     { reason: 'Contract ended' },
   ]);
+});
+
+test('registry access: token shown once with its user name, revoke with a reason (EN + BN)', async ({
+  page,
+  api,
+  context,
+  baseURL,
+}) => {
+  api.console.seedClient();
+  await page.goto(`/instances/${INSTANCE_ID}`);
+  await ready(page);
+  const section = page.getByRole('region', { name: 'Registry access' });
+  await expect(section.getByText('No registry tokens')).toBeVisible();
+  await section.getByRole('button', { name: 'New token' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New token' });
+  await dialog.getByLabel('Label').fill('Main VPS');
+  await dialog.getByLabel('Label').press('Enter');
+  await expect(page.getByTestId('registry-token')).toHaveText(
+    'nxr_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg',
+  );
+  await expect(section.getByText(`instance-${INSTANCE_ID}`)).toBeVisible();
+  await expect(section.getByRole('cell', { name: /Main VPS/ })).toBeVisible();
+  expect(api.console.bodies[`POST /instances/${INSTANCE_ID}/registry-tokens`]).toEqual([
+    { label: 'Main VPS' },
+  ]);
+  await expectNoA11yViolations(page);
+  await screenshot(page, 'registry-access');
+  await section.getByRole('button', { name: 'I have saved it' }).click();
+  await expect(page.getByTestId('registry-token')).toHaveCount(0);
+
+  await section.getByRole('button', { name: 'Revoke' }).click();
+  const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+  await confirm.getByLabel('Reason').fill('Server replaced');
+  await confirm.getByRole('button', { name: 'Revoke' }).click();
+  await expect(section.getByText('Server replaced')).toBeVisible();
+
+  await context.addCookies([{ name: 'nexus_locale', value: 'bn', url: baseURL ?? '' }]);
+  await page.goto(`/instances/${INSTANCE_ID}`);
+  await ready(page);
+  await expect(page.getByRole('region', { name: 'রেজিস্ট্রি অ্যাক্সেস' })).toBeVisible();
+  await expect(page.getByText('Server replaced')).toBeVisible();
+  await expectNoA11yViolations(page);
+  await screenshot(page, 'registry-access-bn');
 });

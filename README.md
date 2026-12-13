@@ -50,6 +50,20 @@ taken, change it in `.env` (e.g. `POSTGRES_PORT=5433`) and also in the matching 
 URL in section 2 of `.env` (e.g. `DATABASE_URL`).
 Details: [`docs/10-DEPLOYMENT-DEVOPS.md §1.1`](docs/10-DEPLOYMENT-DEVOPS.md).
 
+## Run with Docker only
+
+Any machine with Docker (no Node needed) can run the whole runtime: database, API, worker, web
+and a Caddy proxy. It builds the release images locally, which takes a while the first time:
+
+```sh
+cp deploy/runtime/.env.example deploy/runtime/.env
+docker compose -f deploy/runtime/compose.yaml up -d --build
+```
+
+Open http://localhost:8080 and sign in as `admin` with `SEED_ADMIN_PASSWORD` from that `.env`.
+Without a license it runs in dev mode (every module on). Stop it with `docker compose -f deploy/runtime/compose.yaml down`.
+Production settings: [`docs/10-DEPLOYMENT-DEVOPS.md §3.1`](docs/10-DEPLOYMENT-DEVOPS.md).
+
 ## Commands
 
 ```sh

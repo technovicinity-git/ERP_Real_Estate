@@ -57,6 +57,14 @@ const EnvSchema = z.object({
   CP_IP_ALLOWLIST: AllowList,
   /** Signing keys per purpose (P3-03): `<dir>/<purpose>/<kid>.key.pem` — an encrypted vault volume. */
   CP_SIGNING_DIR: z.string().min(1).default('./data/signing'),
+  /** Registry token server (P9-04): its EC P-256 key (`pnpm registry:key`); unset = endpoint off. */
+  REGISTRY_TOKEN_KEY_FILE: z.string().min(1).optional(),
+  REGISTRY_TOKEN_ISSUER: z.string().min(1).default('nexus-control'),
+  REGISTRY_SERVICE: z.string().min(1).default('nexus-registry'),
+  REGISTRY_NAMESPACE: z
+    .string()
+    .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/)
+    .default('nexus'),
 });
 
 export interface ControlAuthConfig {
@@ -80,6 +88,12 @@ export interface ControlConfig {
   ipAllowlist: string[];
   signingDir: string;
   auth: ControlAuthConfig;
+  registry: {
+    keyFile?: string | undefined;
+    issuer: string;
+    service: string;
+    namespace: string;
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ControlConfig {
@@ -110,6 +124,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ControlConfig 
     trustProxy: e.TRUST_PROXY,
     ipAllowlist: e.CP_IP_ALLOWLIST,
     signingDir: e.CP_SIGNING_DIR,
+    registry: {
+      keyFile: e.REGISTRY_TOKEN_KEY_FILE,
+      issuer: e.REGISTRY_TOKEN_ISSUER,
+      service: e.REGISTRY_SERVICE,
+      namespace: e.REGISTRY_NAMESPACE,
+    },
     auth: {
       idleTimeoutMinutes: e.CP_IDLE_TIMEOUT_MIN,
       absoluteTimeoutHours: e.CP_ABSOLUTE_TIMEOUT_H,

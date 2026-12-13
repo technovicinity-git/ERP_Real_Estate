@@ -16,8 +16,10 @@ saveExact: true
 #   esbuild      — platform binary comes via optionalDependencies; script only re-checks it
 #   ssh2, cpu-features, protobufjs — optional native/helper bits of testcontainers' Docker
 #                  client; Docker over the local socket/pipe works without them
+#   msgpackr-extract — optional native speed-up of msgpackr (BullMQ); pure JS works without it
 allowBuilds:
   cpu-features: false
   esbuild: false
+  msgpackr-extract: false
   protobufjs: false
   ssh2: false

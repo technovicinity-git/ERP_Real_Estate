@@ -1,7 +1,7 @@
 // Control-api test world: a throwaway PostgreSQL (same roles as dev) with the control
 // migrations, the app connected as `nexus_api`, a movable clock, in-memory counters, and a
 // cookie-keeping browser that sends the CSRF header like control-web does.
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -24,6 +24,7 @@ import { type ControlDbHandle, createControlDb, migrateControlDb } from '../../s
 import { vendorUsers } from '../../src/db/schema.js';
 import { LicenseService } from '../../src/licensing/service.js';
 import { MonitoringService } from '../../src/monitoring/service.js';
+import { ensureRegistryKey, RegistryTokenService } from '../../src/registry/service.js';
 import { ReleaseService } from '../../src/releases/service.js';
 import { generateSigningKey, LocalFileKeyProvider, Signer } from '../../src/signing/keyring.js';
 import { StudioService } from '../../src/studio/service.js';
@@ -97,7 +98,28 @@ export async function buildApp(
   const releases = new ReleaseService(world.app.db, signer, now);
   const studio = new StudioService(world.app.db, clients, catalog, signer, now, releases);
   const monitoring = new MonitoringService(world.app.db, releases, now);
-  const services = { clients, catalog, licenses, signer, studio, releases, monitoring };
+  const registryDir = mkdtempSync(join(tmpdir(), 'nexus-registry-'));
+  const { keyFile } = ensureRegistryKey(registryDir);
+  const registry = new RegistryTokenService(
+    world.app.db,
+    {
+      keyPem: readFileSync(keyFile, 'utf8'),
+      issuer: 'nexus-control',
+      service: 'nexus-registry',
+      namespace: 'nexus',
+    },
+    now,
+  );
+  const services = {
+    clients,
+    catalog,
+    licenses,
+    signer,
+    studio,
+    releases,
+    monitoring,
+    registry,
+  };
   const app = createApp({
     logger,
     readiness: new Readiness(),
@@ -107,7 +129,7 @@ export async function buildApp(
     ...(options.ipAllowlist ? { ipAllowlist: options.ipAllowlist } : {}),
     ...(options.routes ? { registerRoutes: (api: Router) => api.use(options.routes!) } : {}),
   });
-  return { app, auth, services, signingDir };
+  return { app, auth, services, signingDir, registryDir };
 }
 
 /** A fresh folder with one license key (and one package key). */

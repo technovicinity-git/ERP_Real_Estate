@@ -1,7 +1,7 @@
 'use client';
 // One instance (04 §1, 05 §3–4, P3-02/P3-04): what it is and where it runs, its licenses (issue
 // from an active subscription → the activation key shown once; renew; revoke; allow a
-// re-activation), and activity: activations, heartbeats, alerts.
+// re-activation), its registry pull tokens (P9-04), and activity: activations, heartbeats, alerts.
 import type { Alert, LicenseRecord } from '@nexus/control-contracts';
 import { useI18n } from '@nexus/i18n/react';
 import { KeyIcon } from '@nexus/icons';
@@ -49,6 +49,7 @@ import {
   useRevokeLicense,
   useSubscriptions,
 } from '../console/hooks';
+import { RegistryTokensSection } from './RegistryTokensSection';
 
 export function InstancePage({ id }: { id: string }) {
   const { t, locale } = useI18n();
@@ -113,6 +114,7 @@ export function InstancePage({ id }: { id: string }) {
               }
             />
             <LicensesSection instanceId={id} clientId={data.data.client.id} />
+            <RegistryTokensSection instanceId={id} />
             <ActivitySection instanceId={id} />
           </>
         ) : null}

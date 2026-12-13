@@ -377,6 +377,10 @@ Separate app (`control-api`), base `/cp/v1`, vendor auth with MFA.
 | `GET /instances/:id/licenses`, `GET /instances/:id/activity` (activations, heartbeats, alerts), `GET /signing/keys` | `cp.license.read` |
 | `POST /instances/:id/licenses {subscriptionId, expiresOn?, heartbeatIntervalHours?, graceExpiryDays?, graceHeartbeatDays?}` (→ `{license, activationKey}`), `POST /licenses/:id/renew {expiresOn?}`, `POST /licenses/:id/allow-reactivation` | `cp.license.issue` |
 | `POST /licenses/:id/revoke {reason}` | `cp.license.revoke` |
+| `GET /instances/:id/registry-tokens` (P9-04) | `cp.instance.read` |
+| `POST /instances/:id/registry-tokens {label}` (→ `{registryToken, token, username}`, token shown once) | `cp.instance.write` |
+| `GET /registry-tokens`, `POST /registry-tokens {label}` (CI publisher tokens) | `cp.release.write` |
+| `POST /registry-tokens/:id/revoke {reason}` | `cp.instance.write` (instance token) / `cp.release.write` (publisher token) |
 | `GET /alerts`, `POST /alerts/:id/resolve` | `cp.monitoring.read` |
 
 **Built (P3-07 / P3-12)** — Studio:
@@ -397,7 +401,7 @@ The context (`GET /studio/:instanceId`) also returns `base` (the licensed base m
 | `POST /releases {version, channel, changelog, imageDigests, minDbVersion?, manifests?}`, `POST /releases/:id/publish`, `POST /releases/:id/yank {reason}` | `cp.release.write` |
 | `GET /monitoring` (→ latest stable, counts, instances, open alerts, last run), `POST /monitoring/evaluate` | `cp.monitoring.read` |
 
-Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1; `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5.
+Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1; `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5. Image registry token server (P9-04, 60/min/IP, served only when `REGISTRY_TOKEN_KEY_FILE` is set): `GET /v1/registry/token?service&scope=…` with Basic credentials, or `POST /v1/registry/token` (OAuth2 form `grant_type=password`) → `{token, access_token, expires_in, issued_at}` — 10 §7.1.
 
 Gate: pending `mfa` → 401 `MFA_REQUIRED` except verify/logout; `enroll` → 403 `MFA_SETUP_REQUIRED` except me/setup/enable/logout; temporary password → 403 `PASSWORD_CHANGE_REQUIRED` except me/logout/password change. Unsafe methods need `X-CSRF-Token` = `cp_csrf` (and the session's token). Optional IP allowlist → 403 `FORBIDDEN`.
 ```

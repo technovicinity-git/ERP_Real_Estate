@@ -36,6 +36,13 @@
       "when": 1796453755028,
       "tag": "0004_releases_monitoring",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796901957756,
+      "tag": "0005_registry_tokens",
+      "breakpoints": true
     }
   ]
 }

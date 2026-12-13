@@ -459,7 +459,8 @@ describe('lottery, allocation and closure (P5b-11)', () => {
     expect(v).toMatchObject({ hashMatches: true, rerunMatches: true, allocations: 4 });
     const tampered = ok<{ hashMatches: boolean; rerunMatches: boolean }>(
       await admin.post(`/group-housing/draws/${draw.id}/verify`, {
-        seed: `${draw.seed!.slice(0, -1)}0`,
+        // Always a different last character (a seed ending in 0 stayed the same 1 time in 16).
+        seed: `${draw.seed!.slice(0, -1)}${draw.seed!.endsWith('0') ? '1' : '0'}`,
       }),
     );
     expect(tampered.hashMatches).toBe(false);

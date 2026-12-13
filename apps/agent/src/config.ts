@@ -19,6 +19,9 @@ const EnvSchema = z.object({
   /** Overrides the license's heartbeat interval (development only). */
   AGENT_HEARTBEAT_INTERVAL_MIN: z.coerce.number().int().min(1).max(10_080).optional(),
   AGENT_PACKAGE_POLL_MIN: z.coerce.number().int().min(1).max(10_080).default(60),
+  /** The install's registry pull credentials (P9-04): written by the installer, revocable. */
+  REGISTRY_USERNAME: z.string().min(1).optional(),
+  REGISTRY_TOKEN: z.string().min(1).optional(),
 });
 
 export interface AgentConfig {
@@ -32,6 +35,7 @@ export interface AgentConfig {
   tenantCode: string;
   heartbeatIntervalMinutes: number | null;
   packagePollMinutes: number;
+  registry: { username: string; token: string } | null;
 }
 
 export function loadAgentConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
@@ -55,5 +59,9 @@ export function loadAgentConfig(env: NodeJS.ProcessEnv = process.env): AgentConf
     heartbeatIntervalMinutes:
       e.NODE_ENV === 'production' ? null : (e.AGENT_HEARTBEAT_INTERVAL_MIN ?? null),
     packagePollMinutes: e.AGENT_PACKAGE_POLL_MIN,
+    registry:
+      e.REGISTRY_USERNAME && e.REGISTRY_TOKEN
+        ? { username: e.REGISTRY_USERNAME, token: e.REGISTRY_TOKEN }
+        : null,
   };
 }

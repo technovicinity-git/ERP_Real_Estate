@@ -395,3 +395,36 @@ export const SigningKeySchema = z.object({
   publicKey: z.string(),
 });
 export const SigningKeysResponseSchema = z.object({ keys: z.array(SigningKeySchema) });
+
+// ------------------------------------------------------------------ registry access (P9-04)
+
+/** `instance` pulls that client's images; `publisher` (CI) pushes releases. */
+export const REGISTRY_TOKEN_KINDS = ['instance', 'publisher'] as const;
+export const RegistryTokenSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(REGISTRY_TOKEN_KINDS),
+  instanceId: z.uuid().nullable(),
+  label: z.string(),
+  /** The first characters, to tell tokens apart; the token itself is shown once. */
+  prefix: z.string(),
+  lastUsedAt: z.string().nullable(),
+  revokedAt: z.string().nullable(),
+  revokeReason: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type RegistryToken = z.infer<typeof RegistryTokenSchema>;
+export const IssueRegistryTokenRequestSchema = z.object({
+  label: z.string().trim().min(1).max(100),
+});
+/** The token is shown once (only its hash is stored); the install puts it in REGISTRY_TOKEN. */
+export const IssueRegistryTokenResponseSchema = z.object({
+  registryToken: RegistryTokenSchema,
+  token: z.string(),
+  /** The user name `docker login` takes with that token. */
+  username: z.string(),
+});
+export const RevokeRegistryTokenRequestSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+});
+export const RegistryTokenListResponseSchema = z.object({ data: z.array(RegistryTokenSchema) });
+export const RegistryTokenResponseSchema = z.object({ registryToken: RegistryTokenSchema });

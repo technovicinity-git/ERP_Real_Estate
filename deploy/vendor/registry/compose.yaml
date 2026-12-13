@@ -1,0 +1,27 @@
+# Nexus image registry on the Control Plane VPS (docs/10 §6, P9-04). TLS comes from the Control
+# Plane's reverse proxy in front of it (registry.<vendor domain> → registry:5000).
+#   1. pnpm --filter @nexus/control-api registry:key -- --dir /srv/nexus/registry-keys
+#   2. control-api: REGISTRY_TOKEN_KEY_FILE=/srv/nexus/registry-keys/token.key.pem
+#   3. REGISTRY_TOKEN_REALM=https://control.<vendor domain>/v1/registry/token docker compose up -d
+name: nexus-registry
+
+services:
+  registry:
+    image: registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5
+    restart: unless-stopped
+    read_only: true
+    security_opt: ['no-new-privileges:true']
+    environment:
+      REGISTRY_AUTH_TOKEN_REALM: ${REGISTRY_TOKEN_REALM:?set the public control-api token URL}
+    volumes:
+      - ./config.yml:/etc/distribution/config.yml:ro
+      - ${REGISTRY_KEYS_DIR:-/srv/nexus/registry-keys}/jwks.json:/etc/distribution/jwks.json:ro
+      - images:/var/lib/registry
+    ports:
+      - '127.0.0.1:5000:5000'
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '5' }
+
+volumes:
+  images:

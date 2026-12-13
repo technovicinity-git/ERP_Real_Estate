@@ -359,7 +359,12 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | Storybook | 10.6.x (`@storybook/react-vite`, addon-a11y, addon-docs; Vite 8.4.x) | 11.x released 2026-12-01 — evaluate later |
 | svgo / @svgr/core + @svgr/plugin-jsx | 4.1.x / 8.1.x | icon pipeline; SVGR's last release is 2023-08 — build-time only, never shipped |
 | @tabler/icons | 3.54.x | dev-only source artwork for `icons:import` (MIT) |
-| esbuild | 0.28.x | icons tree-shaking test |
+| esbuild | 0.28.x (pinned 0.28.2) | icons tree-shaking test; release bundles in `@nexus/release-tools` (P9-01) |
+| javascript-obfuscator | 5.12.x (pinned) | release build only (`@nexus/release-tools`, P9-01): high profile for licensing / merger / package apply, medium for the rest. BSD-2-Clause, never shipped |
+| bytenode | 2.2.x (pinned 2.2.0) | V8 bytecode of the release entries (P9-01); MIT. Also the tiny loader shipped next to each `.jsc` |
+| cosign (CI only) | v2.4.1 | signs release image digests with the vendor's encrypted key file (P9-04); Apache-2.0, free |
+| Distribution registry (vendor) | 3.x (image `registry:3`, pinned by digest) | self-hosted image registry with token auth by control-api (P9-04); Apache-2.0, free |
+| distroless Node (runtime images) | `gcr.io/distroless/nodejs24-debian12` (pinned by digest; Node 24.14) | erp-api, agent, erp-web images; bytecode is compiled on its `debug` variant |
 | BullMQ | 6.7.x (pinned 6.7.6) | erp-worker (queues, retries, job schedulers) and erp-api ("Run now" only). MIT, self-hosted on our Valkey; **no BullMQ Pro, no Taskforce.sh** (paid). Its optional native `msgpackr-extract` build is not approved — the pure-JS fallback is used |
 | Pino / pino-http | 10.4.x / 11.0.x | `quietReqLogger`: app log lines bind only `requestId` |
 | supertest | 7.3.x | API tests |

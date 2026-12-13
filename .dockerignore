@@ -1,0 +1,25 @@
+# Image build context (deploy/images/Dockerfile, P9-04): sources only — never secrets, build
+# output, local data or dependencies (they are installed and built inside the image build).
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/coverage
+**/*.tsbuildinfo
+**/test-results
+**/playwright-report
+**/storybook-static
+release
+.git
+.github
+.vscode
+.idea
+.env
+.env.*
+!.env.example
+**/*.pem
+**/*.key
+**/*.local.md
+**/*.log
+docs
+plugins

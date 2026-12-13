@@ -47,6 +47,35 @@ All containers: non-root, read-only rootfs (except volumes), restart unless-stop
 
 **Secrets and mail for `api` (P1-03):** `AUTH_SECRET_KEY` — 32 random bytes, base64, **generated per installation** by the installer and kept in the secret store; it encrypts MFA secrets and keys the one-time-code HMACs, so losing it disables every user's MFA (they recover with an admin reset) and changing it invalidates them. The API refuses to start in production with the example key from `.env.example`. Outgoing e-mail: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (implicit TLS, 465), `SMTP_USER`/`SMTP_PASS`, `MAIL_FROM` — the client's SMTP relay; it is checked once at startup (warning in the log), not by `/readyz`, so a mail outage never takes sign-in down. **Since P1-10 this is only the fallback:** clients set up their own e-mail and SMS providers in Settings → Integrations (stored encrypted in the database); `SMTP_*` is used only while no e-mail provider is enabled. `erp-worker` delivers queued messages and needs `AUTH_SECRET_KEY` and the same `SMTP_*`/`MAIL_FROM`.
 
+### 3.1 Built (P9-01 / P9-04): images and the runtime compose
+- **Images:** one Dockerfile, `deploy/images/Dockerfile`, with one target per image. Base images are pinned by digest.
+  - `erp-api` and `agent`: distroless `nodejs24-debian12:nonroot`, bytecode only, no shell.
+  - `erp-worker`: Node slim plus Playwright Chromium, user `node`, bytecode only. Chromium runs with Playwright's defaults and needs `shm_size: 1gb`.
+  - `erp-web`: distroless with the Next.js standalone server.
+
+  Build from the repository root:
+
+  ```
+  docker build -f deploy/images/Dockerfile --target erp-api .
+  ```
+
+  Add `--build-arg RELEASE=1` for a release: it needs `deploy/release-keys`.
+- **Runtime compose:** `deploy/runtime/compose.yaml` (the installer will generate it in P9-05). It runs:
+  - postgres, valkey and caddy;
+  - one-shot `migrate` and `seed` jobs from the erp-api image;
+  - api, worker and web;
+  - the agent, under the `licensed` profile.
+
+  Every app container has a read-only root filesystem, `no-new-privileges` and log rotation. Caddy routes `/api/*` to the API and everything else to the web app.
+- **Run anywhere with Docker** (a test or demo PC; the machine needs only Docker):
+
+  ```
+  cp deploy/runtime/.env.example deploy/runtime/.env
+  docker compose -f deploy/runtime/compose.yaml up -d --build
+  ```
+
+  Then open http://localhost:8080 and sign in as `admin` with `SEED_ADMIN_PASSWORD`. You must change it at first login. Without a license the stack runs in **dev mode** (`NEXUS_ENV=development`, every module on). For a real install set `NEXUS_ENV=production`, real secrets, `SITE_ADDRESS=erp.client.com` (Caddy gets the TLS certificate) and the license. Verified: migrate and seed exit 0, api `/readyz` is ready, sign-in through the proxy works, and Chromium renders a PDF in the read-only worker.
+
 ## 4. Installer CLI (`apps/installer`, Node SEA binary)
 ```
 nexus install   --license-key XXXX --domain erp.client.com --email admin@client.com
@@ -81,6 +110,24 @@ Migrations must be **backward compatible for one version** (expand/contract patt
 On PR: install → lint → typecheck → unit tests → API tests (Postgres service) → build → E2E (Playwright, against compose) → Semgrep → Trivy.
 On tag `vX.Y.Z`: build release bundles → obfuscate/bytecode (protected steps, see 05) → build images → cosign sign → push private registry → create release in control plane (`channel=beta`) → promote to `stable` manually.
 Separate secrets: registry credentials, cosign key (KMS), control plane API token. Protected branch `main`; release only from CI.
+
+### 7.1 Built (P9-04): release workflow and image registry
+- **Release workflow** (`.github/workflows/release.yml`, on tag `vX.Y.Z`):
+  1. Build the four images with `RELEASE=1`.
+  2. Push them to `vars.NEXUS_REGISTRY` as `nexus/<image>:<version>`, using the publisher token.
+  3. `cosign sign --key env://COSIGN_KEY --tlog-upload=false` each **digest**. The signature is stored in the registry next to the image, and nothing is written to the public transparency log, because the images are private.
+  4. `cosign verify` each digest with `deploy/release-keys/image-signing.pub`, the key the agent trusts.
+  5. Write the digests to the job summary and an artifact, for the release record in the console.
+
+  Required secrets: `REGISTRY_PUBLISHER_TOKEN`, `COSIGN_PRIVATE_KEY` (an encrypted cosign key file; decided 2026-12-10) and `COSIGN_PASSWORD`.
+- **Registry:** self-hosted CNCF Distribution v3 on the Control Plane VPS (`deploy/vendor/registry/`; decided 2026-12-10). It is read-only, behind the Control Plane's TLS proxy, and uses **token auth**: the realm is control-api's `/v1/registry/token`.
+  - control-api signs short-lived (5 min) ES256 JWTs.
+  - The registry checks them against `jwks.json`. `pnpm --filter @nexus/control-api registry:key -- --dir <dir>` creates the EC P-256 key once and writes the JWKS; set `REGISTRY_TOKEN_KEY_FILE` to the key. While it is unset the endpoint is off.
+- **Tokens** (console → instance → *Registry access*, `cp.instance.write`): one or more pull tokens per instance. Each is shown once (only its SHA-256 is kept), labelled, records when it was last used, and can be revoked with a reason. CI's publisher tokens are issued on the Releases page (`cp.release.write`).
+  - Instance tokens may **pull** `nexus/*`; publisher tokens may pull and push. Other scopes are dropped.
+  - Suspended, retired or deleted instances get nothing.
+  - Both the token spec (GET with Basic) and the OAuth2 password form (POST, what docker sends) are served, rate limited per IP.
+  - The install puts the token in `REGISTRY_USERNAME` (`instance-<id>`) / `REGISTRY_TOKEN`.
 
 ## 8. Monitoring
 - VPS: agent heartbeat summary; local log rotation (Docker json-file max-size); optional Uptime Kuma.

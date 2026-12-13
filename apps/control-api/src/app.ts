@@ -22,6 +22,7 @@ import {
 import type { VendorAuthService } from './auth/service.js';
 import { agentRoutes } from './routes/agent.js';
 import { consoleRoutes, type ConsoleServices } from './routes/console.js';
+import { registryTokenRoutes } from './routes/registry.js';
 
 export const API_BASE = '/cp/v1';
 
@@ -71,6 +72,9 @@ export function createApp(deps: ControlAppDeps): Express {
   // License server for installers and agents (05 §4): /v1/activate, /v1/heartbeat.
   if (deps.services)
     app.use('/v1', agentRoutes(deps.services.licenses, deps.counters, deps.services.studio));
+  // Token server of our image registry (P9-04): /v1/registry/token.
+  if (deps.services?.registry?.enabled)
+    app.use('/v1', registryTokenRoutes(deps.services.registry, deps.counters));
 
   app.use(notFound());
   app.use(errorHandler());

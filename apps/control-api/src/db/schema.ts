@@ -458,3 +458,31 @@ export const monitoringRuns = pgTable('monitoring_runs', {
   opened: integer('opened').notNull(),
   resolved: integer('resolved').notNull(),
 });
+
+/**
+ * Private registry pull / push tokens (docs/05 §1, 10 §4; P9-04). An instance token lets one
+ * client install pull the release images (revoked when the client stops paying or leaks it); a
+ * publisher token lets the release pipeline push. Only the SHA-256 of the token is kept.
+ */
+export const registryTokens = pgTable(
+  'registry_tokens',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    /** instance | publisher */
+    kind: text('kind').notNull(),
+    instanceId: uuid('instance_id').references(() => instances.id),
+    label: text('label').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    /** The first characters, to tell tokens apart in lists. */
+    prefix: text('prefix').notNull(),
+    lastUsedAt: tz('last_used_at'),
+    revokedAt: tz('revoked_at'),
+    revokedBy: uuid('revoked_by'),
+    revokeReason: text('revoke_reason'),
+    ...audited(),
+  },
+  (t) => [
+    uniqueIndex('registry_tokens_hash_key').on(t.tokenHash),
+    index('registry_tokens_instance_idx').on(t.instanceId),
+  ],
+);
