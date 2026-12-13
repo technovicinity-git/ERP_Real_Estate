@@ -269,6 +269,7 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 - **CSP keeps `'unsafe-inline'` for scripts** (static Next.js pages have no nonces); no HTML injection path exists to exploit it.
 - **Scan gate = fixable HIGH/CRITICAL.** Advisories with no published fix are reviewed and documented, and the release scan fails as soon as a fix exists. Debian 13 bases for all images. Scanners (Semgrep CE, Trivy) are free and run in CI from pinned images.
 - **7-day minimum release age** for npm packages and GitHub Actions (Dependabot cooldown).
+- **ARM images (asked 2026-12-13 for Oracle Cloud's free tier).** Every image and the `nexus` tool are published for linux/amd64 and linux/arm64; Render's free tier cannot run the product (30-day database, no disk, no worker). arm64 is built under QEMU on the normal GitHub runner (free minutes, slower release) rather than on arm64 runners.
 
 ---
 

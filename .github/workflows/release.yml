@@ -1,4 +1,5 @@
 # Release images (docs/10 §3, §6; P9-01, P9-04, P9-08): on a version tag, build the four runtime images
+# for linux/amd64 and linux/arm64
 # with the release keys compiled in, push them to our registry, sign each digest with the
 # vendor's cosign key and check the signature the way the agent will. Unsigned images never reach
 # a client: the agent refuses them.
@@ -27,7 +28,8 @@ jobs:
   images:
     name: Build, scan, push and sign
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # The arm64 half is built under QEMU (worker: Debian updates and Chromium), hence the time.
+    timeout-minutes: 150
     env:
       REGISTRY: ${{ vars.NEXUS_REGISTRY }}
       VERSION: ${{ github.ref_name }}
@@ -47,27 +49,44 @@ jobs:
         with:
           cosign-release: v2.4.1
 
+      # linux/amd64 + linux/arm64 (P9-08: ARM servers such as Oracle Cloud's free Ampere instances).
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Sign in to the registry
         env:
           TOKEN: ${{ secrets.REGISTRY_PUBLISHER_TOKEN }}
         run: echo "$TOKEN" | docker login "$REGISTRY" -u publisher --password-stdin
 
-      - name: Build and push
+      # Each platform is built and scanned on its own first; the multi-platform push then comes
+      # from the same builder's cache. The digest kept is the image index (one per version): Docker
+      # pulls the server's own platform from it, and the signature covers the index.
+      - name: Build, scan and push
         env:
           INTEGRITY_SIGNING_KEY: ${{ secrets.INTEGRITY_SIGNING_KEY }}
         run: |
           set -euo pipefail
           echo '{}' > digests.json
+          build() {
+            docker buildx build -f deploy/images/Dockerfile --target "$target" --build-arg RELEASE=1 \
+              --secret id=integrity_key,env=INTEGRITY_SIGNING_KEY --provenance=false --sbom=false "$@" .
+          }
           for target in erp-api erp-worker erp-web agent; do
             ref="$REGISTRY/nexus/$target:${VERSION#v}"
-            docker build -f deploy/images/Dockerfile --target "$target" --build-arg RELEASE=1 \
-              --secret id=integrity_key,env=INTEGRITY_SIGNING_KEY -t "$ref" .
-            # No fixable HIGH/CRITICAL in a shipped image (P9-08); reviewed exceptions in .trivyignore.
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src" -w /src \
-              "$TRIVY_IMAGE" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-              --ignorefile .trivyignore --exit-code 1 "$ref"
-            docker push "$ref"
-            digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref" | cut -d@ -f2)
+            for arch in amd64 arm64; do
+              build --platform "linux/$arch" --load -t "nexus-scan/$target:$arch"
+              # No fixable HIGH/CRITICAL in a shipped image (P9-08); reviewed exceptions in .trivyignore.
+              docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src" -w /src \
+                "$TRIVY_IMAGE" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+                --ignorefile .trivyignore --exit-code 1 "nexus-scan/$target:$arch"
+            done
+            build --platform linux/amd64,linux/arm64 --push -t "$ref" --metadata-file meta.json
+            digest=$(jq -r '."containerimage.digest"' meta.json)
             jq --arg t "$target" --arg d "$digest" '. + {($t): $d}' digests.json > d.tmp && mv d.tmp digests.json
           done
           cat digests.json
@@ -106,16 +125,19 @@ jobs:
       - name: Build the server tool
         run: |
           set -euo pipefail
-          docker build -f deploy/images/Dockerfile --target installer --build-arg RELEASE=1 \
-            --output type=local,dest=installer-out .
-          mv installer-out/nexus "nexus-${VERSION#v}-linux-x64"
-          sha256sum "nexus-${VERSION#v}-linux-x64" > "nexus-${VERSION#v}-linux-x64.sha256"
+          docker buildx build -f deploy/images/Dockerfile --target installer --build-arg RELEASE=1 \
+            --platform linux/amd64,linux/arm64 --output type=local,dest=installer-out .
+          for arch in amd64 arm64; do
+            name="nexus-${VERSION#v}-linux-$( [ "$arch" = amd64 ] && echo x64 || echo arm64 )"
+            mv "installer-out/linux_$arch/nexus" "$name"
+            sha256sum "$name" > "$name.sha256"
+          done
 
       - name: Keep the server tool
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nexus-installer-${{ github.ref_name }}
-          path: nexus-*-linux-x64*
+          path: nexus-*-linux-*
 
       - name: Keep the digests
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
