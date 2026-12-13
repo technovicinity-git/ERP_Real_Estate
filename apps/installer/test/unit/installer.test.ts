@@ -14,6 +14,7 @@ import { InstallerError } from '../../src/errors.js';
 import type { localImages } from '../../src/images.js';
 import { install, type InstallOptions, validateInstall } from '../../src/install.js';
 import { type Layout, layout, readEnv, readState } from '../../src/layout.js';
+import { hostChecks } from '../../src/system.js';
 import { timerUnits } from '../../src/systemd.js';
 import { update } from '../../src/update.js';
 import { FakeRunner, healthyDocker, SilentOutput } from './fake.js';
@@ -124,7 +125,7 @@ describe('embedded runtime files', () => {
   });
 
   it('the timer runs the update every night in Dhaka time with a random delay', () => {
-    const units = timerUnits('/opt/nexus', '/usr/local/bin/nexus');
+    const units = timerUnits('update', '/opt/nexus', '/usr/local/bin/nexus');
     expect(units.service).toContain(
       'ExecStart=/usr/local/bin/nexus update --auto --dir /opt/nexus',
     );
@@ -189,7 +190,13 @@ describe('nexus install (P9-05)', () => {
     );
     const out = new SilentOutput();
     await install(
-      { layout: l, runner, out, resolveImages: () => Promise.resolve(signed('a')) },
+      {
+        layout: l,
+        runner,
+        out,
+        checks: okChecks,
+        resolveImages: () => Promise.resolve(signed('a')),
+      },
       prodOptions(),
     );
     const login = runner.calls[runner.index('login registry.test')]!;
@@ -254,6 +261,7 @@ async function installed(mode: 'development' | 'production' = 'development') {
       runner,
       out: new SilentOutput(),
       resolveImages: () => Promise.resolve(signed('a')),
+      checks: okChecks,
     },
     mode === 'production' ? prodOptions() : devOptions(),
   );
@@ -454,7 +462,7 @@ describe('nexus cli', () => {
   it('prints help and refuses unknown commands', async () => {
     const { printed, c } = ctx();
     expect(await run(['help'], c)).toBe(0);
-    expect(printed.join('\n')).toContain('backup restore <id>');
+    expect(printed.join('\n')).toContain('offsite setup/test/off');
     await expect(run(['frobnicate'], c)).rejects.toThrow(/Unknown command/);
   });
 
@@ -518,5 +526,18 @@ describe('nexus cli', () => {
     expect(await run(['uninstall', '--purge', '--dir', l.dir], purge.c)).toBe(0);
     expect(purge.c.runner.has('down --volumes')).toBe(true);
     expect(existsSync(l.dir)).toBe(false);
+  });
+});
+
+describe('host checks', () => {
+  it('accept x64 and arm64 servers (images are published for both, P9-08)', async () => {
+    const checks = await hostChecks(new FakeRunner(healthyDocker), {
+      dir: tmpdir(),
+      production: false,
+      ports: [],
+    });
+    const cpu = checks.find((c) => c.name === 'CPU type');
+    expect(['x64', 'arm64']).toContain(process.arch);
+    expect(cpu).toEqual({ name: 'CPU type', status: 'ok', detail: process.arch });
   });
 });

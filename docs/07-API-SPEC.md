@@ -40,7 +40,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | 404 | `NOT_FOUND` |
 | 409 | `VERSION_CONFLICT`, `DUPLICATE`, `INVALID_STATE` (workflow), `UNIT_NOT_AVAILABLE` |
 | 422 | `BUSINESS_RULE` (with `rule` key, e.g. `period_locked`) |
-| 429 | `RATE_LIMITED` |
+| 429 | `RATE_LIMITED` (with `Retry-After`) — besides the per-route limits, every signed-in erp-api request counts against `API_RATE_PER_MIN` per user, default 600 (P9-08) |
 | 503 | `MAINTENANCE` — the ERP is being updated; sent by the proxy with `Retry-After: 60` while the app is stopped (P9-06) |
 | 500 | `INTERNAL` |
 

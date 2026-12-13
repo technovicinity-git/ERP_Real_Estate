@@ -318,6 +318,8 @@ Test data via factories (`test/fixtures`), never production data.
 Code + tests passing + docs updated + i18n keys in EN & BN + permissions registered + feature ownership declared + audit covered + metadata validated + **UI checklists in 14 §12–13 passed** + reviewed.
 
 ## 7. Toolchain versions (pinned)
+**Supply chain (P9-08).** `pnpm-workspace.yaml` sets `minimumReleaseAge: 10080` (7 days), `trustPolicy: no-downgrade` and `blockExoticSubdeps: true`. A transitive security fix goes in `overrides` with the advisory id and is removed when the parent ships it; a transitive package we must not run goes to a stub in `tools/stubs` (see its README). `pnpm audit --audit-level high` must pass.
+
 Verified 2026-12-01. Change a version only with approval, and update this table first.
 
 | Tool | Version | Notes |
@@ -364,7 +366,7 @@ Verified 2026-12-01. Change a version only with approval, and update this table 
 | bytenode | 2.2.x (pinned 2.2.0) | V8 bytecode of the release entries (P9-01); MIT. Also the tiny loader shipped next to each `.jsc` |
 | cosign (CI only) | v2.4.1 | signs release image digests with the vendor's encrypted key file (P9-04); Apache-2.0, free |
 | Distribution registry (vendor) | 3.x (image `registry:3`, pinned by digest) | self-hosted image registry with token auth by control-api (P9-04); Apache-2.0, free |
-| distroless Node (runtime images) | `gcr.io/distroless/nodejs24-debian12` (pinned by digest; Node 24.14) | erp-api, agent, erp-web images; bytecode is compiled on its `debug` variant |
+| distroless Node (runtime images) | `gcr.io/distroless/nodejs24-debian13` (pinned by digest; Node 24.24; Debian 13 since P9-08) | erp-api, agent, erp-web images; bytecode is compiled on its `debug` variant |
 | BullMQ | 6.7.x (pinned 6.7.6) | erp-worker (queues, retries, job schedulers) and erp-api ("Run now" only). MIT, self-hosted on our Valkey; **no BullMQ Pro, no Taskforce.sh** (paid). Its optional native `msgpackr-extract` build is not approved — the pure-JS fallback is used |
 | Pino / pino-http | 10.4.x / 11.0.x | `quietReqLogger`: app log lines bind only `requestId` |
 | supertest | 7.3.x | API tests |

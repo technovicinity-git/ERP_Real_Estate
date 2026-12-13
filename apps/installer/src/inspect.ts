@@ -9,6 +9,7 @@ import { listBackups } from './backup.js';
 import { agentResult, Docker, type ServiceState } from './docker.js';
 import type { Runner } from './exec.js';
 import { type InstallState, type Layout, readEnv, readState } from './layout.js';
+import { readBackupStatus } from './schedule.js';
 import { type Check, diskOf, hostChecks } from './system.js';
 
 export interface InspectContext {
@@ -81,6 +82,60 @@ function certificateDays(host: string, now: Date): Promise<number | null> {
 
 const EXPECTED = ['postgres', 'valkey', 'api', 'worker', 'web', 'proxy'];
 
+const hoursSince = (iso: string, now: Date) => (now.getTime() - Date.parse(iso)) / 3_600_000;
+
+/** The nightly backup, its offsite copy and the weekly restore test (docs/10 §6, P9-07). */
+export function backupChecks(l: Layout, now: Date, production: boolean): Check[] {
+  const s = readBackupStatus(l);
+  const checks: Check[] = [];
+  const latest = listBackups(l)[0];
+  if (!s.lastBackup) {
+    checks.push({
+      name: 'Nightly backup',
+      status: production ? 'fail' : 'warn',
+      detail: latest
+        ? `has not run yet (latest backup ${latest.id}) — \`nexus backup schedule\``
+        : 'no backup yet — `nexus backup schedule`, or `nexus backup now`',
+    });
+    return checks;
+  }
+  const age = s.lastSuccessAt ? hoursSince(s.lastSuccessAt, now) : null;
+  checks.push({
+    name: 'Nightly backup',
+    status: !s.lastBackup.ok || age === null || age > 36 ? 'fail' : 'ok',
+    detail: !s.lastBackup.ok
+      ? `failed ${s.lastBackup.at}: ${s.lastBackup.error ?? 'unknown error'}`
+      : `${s.lastBackup.id} (${Math.round(age!)} h ago)${age! > 36 ? ' — the timer has stopped' : ''}`,
+  });
+  checks.push(
+    s.offsite
+      ? {
+          name: 'Offsite copy',
+          status: s.offsite.ok ? 'ok' : 'fail',
+          detail: s.offsite.ok
+            ? `${s.offsite.id} uploaded encrypted`
+            : `failed: ${s.offsite.error ?? ''}`,
+        }
+      : {
+          name: 'Offsite copy',
+          status: 'warn',
+          detail: 'not set up — a lost server loses its backups (`nexus backup offsite setup`)',
+        },
+  );
+  const t = s.restoreTest;
+  const tAge = t ? hoursSince(t.at, now) / 24 : null;
+  checks.push({
+    name: 'Restore test',
+    status: !t ? 'warn' : !t.ok ? 'fail' : tAge! > 8 ? 'warn' : 'ok',
+    detail: !t
+      ? 'never run — `nexus backup verify`'
+      : !t.ok
+        ? `failed ${t.at}: ${t.error ?? ''}`
+        : `${t.id} restored ${Math.round(tAge!)} days ago`,
+  });
+  return checks;
+}
+
 export async function doctor(ctx: InspectContext): Promise<Check[]> {
   const now = (ctx.now ?? (() => new Date()))();
   const state = readState(ctx.layout);
@@ -152,15 +207,7 @@ export async function doctor(ctx: InspectContext): Promise<Check[]> {
             : report.integrity.problems.slice(0, 3).join('; '),
       });
   }
-  const last = report.lastBackup;
-  const ageHours = last ? (now.getTime() - Date.parse(last.createdAt)) / 3_600_000 : null;
-  checks.push({
-    name: 'Backup',
-    status: ageHours !== null && ageHours <= 48 ? 'ok' : 'warn',
-    detail: last
-      ? `latest ${last.id} (${Math.round(ageHours!)} h ago)`
-      : 'no backup yet — run `nexus backup now`',
-  });
+  checks.push(...backupChecks(ctx.layout, now, production));
   return checks;
 }
 

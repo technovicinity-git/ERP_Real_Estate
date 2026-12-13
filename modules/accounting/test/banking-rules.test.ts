@@ -136,6 +136,33 @@ describe('matching', () => {
     { id: 's3', txnDate: '2026-12-20', deposit: '0.00', withdrawal: '99.00' },
     { id: 's4', txnDate: '2026-12-01', deposit: '5000.00', withdrawal: '0.00' },
   ];
+  it('a cheque number is matched by its digits, never read as a pattern (P9-08)', () => {
+    const odd = [
+      { id: 'x', postingDate: '2026-12-01', debit: '10.00', credit: '0.00', chequeNo: '(a+)+$' },
+    ];
+    const stmt = [
+      {
+        id: 'y',
+        txnDate: '2026-12-30',
+        deposit: '10.00',
+        withdrawal: '0.00',
+        reference: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!',
+      },
+    ];
+    const started = Date.now();
+    expect(suggestMatches(odd, stmt)).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(500);
+    const prefixed = [
+      { id: 'p', postingDate: '2026-12-01', debit: '10.00', credit: '0.00', chequeNo: 'CHQ-0042' },
+    ];
+    const ref = [
+      { id: 'q', txnDate: '2026-12-25', deposit: '10.00', withdrawal: '0.00', reference: 'CLG 42' },
+    ];
+    expect(suggestMatches(prefixed, ref)).toEqual([
+      expect.objectContaining({ reason: 'cheque_no' }),
+    ]);
+  });
+
   it('cheque number wins, then the closest date; one-to-one; outside the window none', () => {
     const out = suggestMatches(book, lines);
     expect(out).toContainEqual(

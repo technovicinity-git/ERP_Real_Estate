@@ -191,6 +191,26 @@ export function loginRateLimit(counters: CounterStore, perMinute: number): Reque
 }
 
 /**
+ * Requests per minute per signed-in user (P9-08): a stolen session or a runaway script can't
+ * flood the server. Per user, not per IP — a whole office often shares one address. Public
+ * routes have their own limits.
+ */
+export function apiRateLimit(counters: CounterStore, perMinute: number): RequestHandler {
+  return async (req, res, next) => {
+    if (!req.auth) {
+      next();
+      return;
+    }
+    const state = await counters.hit(`rl:api:user:${req.auth.userId}`, 60);
+    if (state.count > perMinute) {
+      res.set('Retry-After', String(state.ttlSeconds || 60));
+      throw new AppError('RATE_LIMITED', 'Too many requests. Wait a minute and try again.');
+    }
+    next();
+  };
+}
+
+/**
  * CSRF for cookie auth (07 §1). The header must equal the readable cookie (double-submit)
  * and, with a session, hash to the session's CSRF token (synchronizer) — so a cookie
  * planted by a sibling sub-domain is not enough. Safe methods are not checked.

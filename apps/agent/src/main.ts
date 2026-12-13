@@ -27,7 +27,7 @@ import { heartbeatOnce } from './heartbeat.js';
 import { pollPackagesOnce } from './packages.js';
 import { checkRelease, reportRelease } from './releases.js';
 import { AgentState } from './state.js';
-import { readDisk, readUsage } from './usage.js';
+import { readBackup, readDisk, readUsage } from './usage.js';
 
 const RETRY_MINUTES = 15;
 
@@ -62,6 +62,7 @@ async function beat() {
     usage: async () => ({
       ...(await readUsage(app.db, config.tenantCode)),
       ...(await readDisk(config.stateDir)),
+      ...(await readBackup(config.backupStatusFile)),
     }),
     runtimeVersion: RUNTIME_VERSION,
     packageVersion: () => state.packageVersion() || null,

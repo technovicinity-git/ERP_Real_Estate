@@ -22,7 +22,8 @@ export async function uninstall(
     if (typed.trim() !== state.domain)
       throw new InstallerError('Not confirmed — nothing was deleted');
   }
-  await removeTimer(ctx.runner);
+  await removeTimer(ctx.runner, 'backup');
+  await removeTimer(ctx.runner, 'update');
   await docker.must('Stopping the ERP', docker.compose(['down', ...(purge ? ['--volumes'] : [])]));
   if (purge) rmSync(ctx.layout.dir, { recursive: true, force: true });
 }

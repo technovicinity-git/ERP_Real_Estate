@@ -8,6 +8,7 @@ import { MockConsole } from './mock-console';
 export const E2E_PASSWORD = 'Right-password-1';
 export const E2E_TOTP = '123456';
 export const E2E_RECOVERY = 'abcde-fghjk';
+// nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret -- the public RFC 6238 example secret, test data only
 export const E2E_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 /** First sign-in: enrolment then password change. */
 export const NEW_OWNER = 'new.owner@vendor.test';

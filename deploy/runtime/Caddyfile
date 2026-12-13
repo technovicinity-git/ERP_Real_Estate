@@ -3,12 +3,21 @@
 # stopped (an update, 10 §5) it answers a maintenance page, or MAINTENANCE for the API.
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
+	# Security headers (docs/09 §5.1, P9-08). The web app adds its Content-Security-Policy, erp-api
+	# its own (stricter) headers. HSTS without includeSubDomains: the client's other sites stay
+	# theirs to decide; browsers ignore it on plain-http test installs. `?` = only when the app did
+	# not set it — one directive per header, because Caddy applies a block of `?` fields only when
+	# none of them is present.
 	header {
-		X-Content-Type-Options nosniff
-		X-Frame-Options DENY
-		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=31536000"
 		-Server
+		-X-Powered-By
 	}
+	header ?X-Content-Type-Options nosniff
+	header ?X-Frame-Options DENY
+	header ?Referrer-Policy strict-origin-when-cross-origin
+	header ?Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+	header ?Cross-Origin-Opener-Policy same-origin
 	handle /api/* {
 		reverse_proxy api:4000
 	}

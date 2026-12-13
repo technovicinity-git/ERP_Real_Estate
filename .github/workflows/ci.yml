@@ -1,5 +1,5 @@
 # CI for every pull request (docs/10-DEPLOYMENT-DEVOPS.md §7).
-# Stages added by later tasks: build images, Semgrep, Trivy.
+# Images are built, scanned and signed by release.yml.
 name: CI
 
 on:
@@ -21,19 +21,24 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up pnpm (version from package.json "packageManager")
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Set up Node (version from .nvmrc)
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # No HIGH/CRITICAL advisory in any dependency (P9-08). A fix in a transitive dependency
+      # goes in pnpm-workspace.yaml overrides with the advisory id.
+      - name: Audit dependencies
+        run: pnpm audit --audit-level high
 
       - name: Format check
         run: pnpm format:check
@@ -69,13 +74,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up pnpm (version from package.json "packageManager")
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Set up Node (version from .nvmrc)
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -92,7 +97,7 @@ jobs:
       # docs/14 §13: EN + BN screenshots for every UI PR.
       - name: Upload screenshots and report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-screenshots-and-report
           path: |
@@ -103,13 +108,43 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Security pass (P9-08, docs/09 §11): static analysis and dependency/config scanning. Scanner
+  # images are pinned by digest and run with telemetry off; nothing leaves the runner.
+  security:
+    name: Semgrep and Trivy (no HIGH/CRITICAL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SEMGREP_IMAGE: semgrep/semgrep:1.140.0@sha256:4372a1de903521f9f10f877b6caf15d150d17e1ca592582682c8d02b77cbd4f6
+      TRIVY_IMAGE: aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Fails on any ERROR finding. A reviewed false positive carries
+      # `// nosemgrep: <rule> -- <reason>` on the line; .semgrepignore holds generated output only.
+      - name: Semgrep
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" semgrep scan --metrics=off \
+            --config p/default --config p/typescript --config p/nodejs --config p/secrets \
+            --config p/javascript --timeout 30 --severity ERROR --error
+
+      # Dockerfile, compose and workflow misconfigurations and committed secrets. Dependencies are
+      # audited by pnpm in the verify job (Trivy cannot read the pnpm 12 lockfile); images are
+      # scanned for OS and Node advisories in release.yml.
+      - name: Trivy (misconfiguration, secrets)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs --quiet \
+            --scanners misconfig,secret --severity HIGH,CRITICAL \
+            --ignorefile .trivyignore --skip-dirs '**/node_modules' --exit-code 1 .
+
   dev-stack:
     name: Local dev stack is healthy (compose.yaml)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Validate compose file
         run: docker compose config --quiet

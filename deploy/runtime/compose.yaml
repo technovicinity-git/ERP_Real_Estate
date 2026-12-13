@@ -198,8 +198,11 @@ services:
       <<: *env
       MIGRATION_DATABASE_URL: postgres://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-change-me-postgres}@postgres:5432/${POSTGRES_DB:-nexus}
       CONTROL_PLANE_URL: ${CONTROL_PLANE_URL:-https://control.example.com}
+      # The nightly backup's result, written by `nexus backup scheduled` (docs/10 §6, P9-07).
+      BACKUP_STATUS_FILE: /data/host-status/backup.json
     volumes:
       - license:/data/license
+      - ./status:/data/host-status:ro
     depends_on:
       api: { condition: service_healthy }
 

@@ -80,6 +80,7 @@ export const FieldValidationSchema = z
       .max(500)
       .refine((p) => {
         try {
+          // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- only compiles the pattern to validate it; patterns come from vendor-signed metadata
           new RegExp(p);
           return true;
         } catch {

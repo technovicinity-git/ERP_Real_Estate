@@ -19,6 +19,7 @@ const css = readFileSync(path.join(import.meta.dirname, '../../src/styles/tokens
 const tokenValue = (selector: string, name: string) => {
   const start = css.indexOf(`${selector} {`);
   const body = css.slice(start, css.indexOf('\n}', start));
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- unit test, token names are literals
   return new RegExp(`--${name}:\\s*([^;]+);`).exec(body)?.[1]?.trim();
 };
 

@@ -9,8 +9,6 @@
 //   4. migrate, start, wait for the health checks (2 minutes);
 //   5. on any failure: previous images back, the database restored from the backup, start again — and report `rolled_back` (or `failed` when even the
 //      rollback is unhealthy) to the control plane; success reports `applied`.
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
-
 import { type BackupMeta, createBackup, restoreDatabase } from './backup.js';
 import { agentResult, APP_SERVICES, Docker } from './docker.js';
 import { InstallerError } from './errors.js';
@@ -18,6 +16,7 @@ import { type Runner, tail } from './exec.js';
 import { type ImageRefs, imagesOf, localImages, setImages, signedReleaseImages } from './images.js';
 import {
   type Layout,
+  lock,
   readEnv,
   readState,
   type UpdateRecord,
@@ -57,13 +56,6 @@ export type UpdateOutcome =
   | { result: 'up_to_date' | 'skipped' }
   | { result: 'applied'; from: string; to: string; backupId: string }
   | { result: 'rolled_back' | 'failed'; from: string; to: string; backupId: string; error: string };
-
-function lock(l: Layout): () => void {
-  if (existsSync(l.lock))
-    throw new InstallerError('Another update or restore is running', `If not, delete ${l.lock}.`);
-  writeFileSync(l.lock, String(process.pid));
-  return () => rmSync(l.lock, { force: true });
-}
 
 export async function update(ctx: UpdateContext, o: UpdateOptions): Promise<UpdateOutcome> {
   const l = ctx.layout;

@@ -24,7 +24,7 @@ import {
 import { type InstallState, type Layout, writeEnv, writeState } from './layout.js';
 import type { Output } from './output.js';
 import { failed, hostChecks } from './system.js';
-import { installTimer } from './systemd.js';
+import { DEFAULT_BACKUP_TIME, installTimer } from './systemd.js';
 
 export interface InstallOptions {
   /** development = test/demo install: local images, no license, plain http. */
@@ -96,6 +96,8 @@ export function validateInstall(o: InstallOptions): void {
 
 function writeStackFiles(l: Layout): void {
   mkdirSync(l.dir, { recursive: true, mode: 0o750 });
+  // Read by the agent container (status/backup.json), mounted read-only.
+  mkdirSync(l.status, { recursive: true, mode: 0o755 });
   for (const [name, text] of Object.entries(RUNTIME_FILES)) {
     const file = path.join(l.dir, name);
     mkdirSync(path.dirname(file), { recursive: true });
@@ -151,6 +153,14 @@ export function initialEnv(o: InstallOptions, images: ImageRefs): EnvFile {
       .set('REGISTRY_TOKEN', o.registry.token);
   }
   env.set('NEXUS_AUTO_UPDATE', o.mode === 'production' ? 'true' : 'false');
+  env
+    .comment('')
+    .comment('Nightly backups (docs/10 §6): time in Asia/Dhaka and how many to keep')
+    .set('BACKUP_TIME', DEFAULT_BACKUP_TIME)
+    .set('BACKUP_KEEP_DAILY', '14')
+    .set('BACKUP_KEEP_WEEKLY', '8')
+    .set('BACKUP_KEEP_MONTHLY', '12')
+    .set('BACKUP_KEEP_PRE_UPDATE', '3');
   return env;
 }
 
@@ -289,10 +299,12 @@ export async function install(ctx: InstallContext, o: InstallOptions): Promise<I
   writeState(l, state);
 
   if (production && o.timer) {
-    out.step('Daily update check');
-    const timer = await installTimer(ctx.runner, { dir: l.dir, binary: o.binaryPath });
-    if (timer.ok) out.ok(timer.detail);
-    else out.warn(timer.detail);
+    out.step('Nightly backup and update check');
+    for (const name of ['backup', 'update'] as const) {
+      const timer = await installTimer(ctx.runner, name, { dir: l.dir, binary: o.binaryPath });
+      if (timer.ok) out.ok(timer.detail);
+      else out.warn(timer.detail);
+    }
   }
 
   const url = production ? `https://${o.domain}` : `http://localhost:${o.httpPort}`;

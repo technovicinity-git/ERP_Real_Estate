@@ -97,6 +97,7 @@ function lastTrailer(text: string): Trailer | null {
 
 /** The raw dictionary text of object `num gen` (its last definition). */
 function objectText(text: string, num: number, gen: number): string | null {
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- object and generation numbers are integers
   const re = new RegExp(`(?:^|[\\r\\n\\s])${num}\\s+${gen}\\s+obj\\b`, 'g');
   let start = -1;
   for (let m = re.exec(text); m; m = re.exec(text)) start = m.index;

@@ -20,6 +20,7 @@ test.describe('lead pipeline', () => {
     await page.getByRole('combobox', { name: 'Views' }).click();
     await page.getByRole('option', { name: 'Pipeline' }).click();
 
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- E2E test, the pattern is built from fixture codes
     const lane = (name: string) => page.getByRole('region', { name: new RegExp(`^${name}`) });
     await expect(lane('New')).toContainText('Nusrat Jahan');
     await expect(lane('New').getByRole('listitem')).toHaveCount(2);

@@ -221,3 +221,106 @@ export async function restoreBackup(ctx: BackupContext, id: string): Promise<voi
   await restoreDatabase(ctx, id);
   await restoreFiles(ctx, id);
 }
+
+export const RESTORE_TEST_DB = 'nexus_restore_test';
+
+export interface RestoreTestResult {
+  tables: number;
+  tenants: number;
+  migrationJournals: number;
+  seconds: number;
+}
+
+/**
+ * The restore test (docs/10 §6, P9-07): the backup's archives must match their checksums, the
+ * file archives must read to the end, and the database must restore completely into a scratch
+ * database next to the live one — every table of the archive present, the tenant and the
+ * migration journals there. The scratch database is always dropped again.
+ */
+export async function restoreTest(ctx: BackupContext, id: string): Promise<RestoreTestResult> {
+  const started = Date.now();
+  await verifyBackup(ctx.layout, id);
+  const dir = backupDir(ctx.layout, id);
+  const user = ctx.env.require('POSTGRES_USER');
+  const dump = path.join(dir, 'db.dump');
+  for (const archive of ['files.tar.gz', 'license.tar.gz'])
+    await ctx.docker.must(
+      `Reading ${archive}`,
+      ctx.docker.docker(['run', '--rm', '-i', TOOL_IMAGE, 'tar', '-tzf', '-'], {
+        inputFile: path.join(dir, archive),
+      }),
+    );
+  const toc = await ctx.docker.must(
+    'Reading the database archive',
+    ctx.docker.exec('postgres', ['pg_restore', '--list'], { inputFile: dump }),
+  );
+  const expectedTables = toc.stdout
+    .split('\n')
+    .filter((l) => /^\d+; \d+ \d+ TABLE (?!DATA |ATTACH )/.test(l)).length;
+  const psql = (sql: string, db = 'postgres') =>
+    ctx.docker.exec('postgres', [
+      'psql',
+      '-U',
+      user,
+      '-d',
+      db,
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-tAc',
+      sql,
+    ]);
+  const drop = () =>
+    ctx.docker.exec('postgres', ['dropdb', '-U', user, '--if-exists', '--force', RESTORE_TEST_DB]);
+  await drop();
+  try {
+    await ctx.docker.must(
+      'Creating the scratch database',
+      ctx.docker.exec('postgres', ['createdb', '-U', user, '-T', 'template0', RESTORE_TEST_DB]),
+    );
+    await ctx.docker.must(
+      'Restoring into the scratch database',
+      ctx.docker.exec(
+        'postgres',
+        ['pg_restore', '-U', user, '-d', RESTORE_TEST_DB, '--exit-on-error', '--no-owner'],
+        { inputFile: dump },
+      ),
+    );
+    const counts = await ctx.docker.must(
+      'Checking the restored database',
+      psql(
+        "select (select count(*) from pg_tables where schemaname not in ('pg_catalog','information_schema'))" +
+          " || '|' || (select count(*) from public.tenants)" +
+          " || '|' || (select count(*) from pg_tables where schemaname = 'drizzle')",
+        RESTORE_TEST_DB,
+      ),
+    );
+    const [tables, tenants, journals] = counts.stdout.trim().split('|').map(Number) as [
+      number,
+      number,
+      number,
+    ];
+    const problems: string[] = [];
+    if (tables !== expectedTables)
+      problems.push(`${tables} tables restored, the archive has ${expectedTables}`);
+    if (!(tenants > 0)) problems.push('no tenant in the restored database');
+    if (!(journals > 0)) problems.push('no migration journal in the restored database');
+    if (problems.length)
+      throw new InstallerError(`The restore test of ${id} failed: ${problems.join('; ')}`);
+    return {
+      tables,
+      tenants,
+      migrationJournals: journals,
+      seconds: Math.round((Date.now() - started) / 1000),
+    };
+  } finally {
+    await drop();
+  }
+}
+
+export function deleteBackup(l: Layout, id: string): void {
+  rmSync(backupDir(l, id), { recursive: true, force: true });
+}
+
+/** Total bytes of a backup's files. */
+export const backupBytes = (b: BackupMeta): number =>
+  Object.values(b.files).reduce((s, f) => s + f.bytes, 0);

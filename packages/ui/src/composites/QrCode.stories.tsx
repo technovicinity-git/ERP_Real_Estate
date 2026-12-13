@@ -13,6 +13,7 @@ const copy = {
 };
 
 const URI =
+  // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret -- the public RFC 6238 example secret, test data only
   'otpauth://totp/Nexus%20ERP:salma%40demo.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Nexus+ERP&algorithm=SHA1&digits=6&period=30';
 
 export const Default: Story = {

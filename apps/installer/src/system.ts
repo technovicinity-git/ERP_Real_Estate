@@ -72,6 +72,14 @@ export async function hostChecks(runner: Runner, opts: HostCheckOptions): Promis
       ? `${os.type()} ${os.release()}`
       : `${process.platform} (client installs need Linux)`,
   });
+  // Images are published for linux/amd64 and linux/arm64 (P9-08), e.g. Oracle's Ampere servers.
+  const arch = os.arch();
+  const known = arch === 'x64' || arch === 'arm64';
+  checks.push({
+    name: 'CPU type',
+    status: known ? 'ok' : 'fail',
+    detail: known ? arch : `${arch} (images exist for x64 and arm64 only)`,
+  });
   const cpus = os.cpus().length;
   checks.push({
     name: 'CPU',

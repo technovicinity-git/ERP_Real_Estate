@@ -26,6 +26,7 @@ describe('loadConfig', () => {
         maxFailedAttempts: 5,
         lockMinutes: 15,
         loginRatePerMinute: 10,
+        apiRatePerMinute: 600,
         cookieSecure: false,
         secretKey: KEY,
         resetCodeTtlMinutes: 10,

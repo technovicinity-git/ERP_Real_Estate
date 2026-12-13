@@ -23,3 +23,27 @@ allowBuilds:
   msgpackr-extract: false
   protobufjs: false
   ssh2: false
+
+# Supply chain (P9-08): a version must be a week old before it can be added (malicious
+# releases are usually found and pulled within days; an urgent security fix that is newer goes in
+# minimumReleaseAgeExclude with the advisory id beside it); a package whose publishing trust drops (e.g. no
+# longer published from CI with provenance) is refused; dependencies of dependencies may not
+# come from git or tarball URLs.
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  # Locked before the 7-day rule (P9-01 release build, published 2026-12-08); build-time only. Remove
+  # these lines after 2026-12-15, when they are a week old.
+  - javascript-obfuscator@5.12.0
+  - bytenode@2.2.0
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+
+# Transitive dependencies replaced by local stubs (tools/stubs/README.md).
+overrides:
+  '@vercel/blob': 'link:./tools/stubs/vercel-blob'
+  # Security fixes in transitive dependencies (P9-08, pnpm audit). Drop each line once its parent
+  # ships the fixed version. unzipper: zip slip, GHSA-2756-j7rr-9464 (exceljs 4.4.0 pins ^0.10;
+  # only its streaming reader uses it, we load workbooks through JSZip). minimatch: quadratic
+  # pattern compile, GHSA-cf2h-pxjq-68xw (javascript-obfuscator, release build only).
+  'unzipper@<0.12.5': '0.12.5'
+  'minimatch@>=11.0.0 <11.0.7': '11.0.10'

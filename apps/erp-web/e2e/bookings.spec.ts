@@ -41,6 +41,7 @@ const stepHeading = (page: Page) => page.locator('#wizard-step-heading');
 async function startBooking(page: Page, code: string) {
   await page.goto('/real-estate/availability');
   await ready(page);
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- E2E test, the pattern is built from fixture codes
   await page.getByRole('gridcell', { name: new RegExp(`^${code}(?![\\d-])`) }).click();
   await page.getByRole('link', { name: 'Book unit' }).click();
   await expect(heading(page)).toHaveText(`New booking — ${code}`);
@@ -186,6 +187,7 @@ test.describe('booking wizard', () => {
     await cell.click();
     await expect(page.getByText('Held (draft booking)')).toBeVisible();
     await page.getByRole('link', { name: 'Resume booking' }).click();
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- E2E test, the pattern is built from fixture codes
     await expect(page).toHaveURL(new RegExp(`/real-estate/bookings/${id}$`));
     await expect(heading(page)).toHaveText('New booking — A-3');
   });

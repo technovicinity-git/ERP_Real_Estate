@@ -312,6 +312,34 @@ describe('login rate limit', () => {
   });
 });
 
+describe('signed-in API rate limit and security headers (P9-08)', () => {
+  it('limits each user, not the network: the user over the limit gets 429, another user does not', async () => {
+    const a = await newBrowser({ apiRatePerMinute: 12 });
+    a.ip = '198.51.100.20';
+    await a.login(SALES.username, SALES.password);
+    let last = await a.get('/probe');
+    for (let i = 0; i < 12 && last.status === 200; i++) last = await a.get('/probe');
+    expectError(last, 429, 'RATE_LIMITED');
+    expect(Number(last.headers['retry-after'])).toBeGreaterThan(0);
+    const b = await newBrowser({ apiRatePerMinute: 12 });
+    b.ip = '198.51.100.20'; // same office network
+    await b.login(ADMIN.username, ADMIN.password);
+    expect((await b.get('/auth/me')).status).not.toBe(429);
+  });
+
+  it('every API answer carries the security headers', async () => {
+    const browser = await newBrowser();
+    const res = await browser.get('/auth/me');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['content-security-policy']).toBe(
+      "default-src 'none'; frame-ancestors 'none'",
+    );
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['referrer-policy']).toBe('no-referrer');
+  });
+});
+
 describe('company context', () => {
   it('defaults to the user default company; another company id is refused', async () => {
     const browser = await newBrowser();
