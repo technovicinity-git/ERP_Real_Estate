@@ -33,6 +33,8 @@ export interface LicenseStore {
   maxSeen(): Promise<Date | null>;
   /** Stores `max(stored, at)` — the trusted clock only moves forward. */
   recordSeen(at: Date): Promise<void>;
+  /** Earliest start of a failing integrity check (05 §6), if any (optional for tools). */
+  integrityFailedSince?(): Promise<Date | null>;
 }
 
 export interface LicenseStatus {
@@ -74,6 +76,7 @@ export class RuntimeLicense {
   private problem: LicenseStatus['reasons'][number] | null = null;
   private currentFingerprint = '';
   private maxSeen: Date | null = null;
+  private integrityFailedSince: Date | null = null;
   private readonly listeners: ((s: LicenseStatus) => void)[] = [];
   private last: LicenseStatus | null = null;
   private readonly now: () => Date;
@@ -94,6 +97,15 @@ export class RuntimeLicense {
 
   get license(): LicensePayload | null {
     return this.payload;
+  }
+
+  /**
+   * The install's watermark (05 §7) for response headers, PDFs and pages: the license's, `dev`
+   * in dev mode, `unlicensed` without a valid license.
+   */
+  get watermark(): string {
+    if (this.payload) return this.payload.watermark;
+    return this.mode === 'dev' ? 'dev' : 'unlicensed';
   }
 
   /** Re-reads the agent's files and the stored clock (call on a timer, e.g. every minute). */
@@ -133,6 +145,7 @@ export class RuntimeLicense {
       domain: this.opts.domain,
     });
     this.maxSeen = await this.opts.store.maxSeen();
+    this.integrityFailedSince = (await this.opts.store.integrityFailedSince?.()) ?? null;
     const status = this.status();
     if (status.mode === 'licensed' && status.state !== 'invalid')
       await this.opts.store.recordSeen(new Date(status.at));
@@ -178,6 +191,7 @@ export class RuntimeLicense {
         fingerprint: this.currentFingerprint,
         now,
         clockRolledBack: rolledBack,
+        integrityFailedSince: this.integrityFailedSince,
       });
       status = {
         mode: 'licensed',

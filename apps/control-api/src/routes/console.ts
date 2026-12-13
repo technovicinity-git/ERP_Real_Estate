@@ -16,9 +16,14 @@ import {
   InstanceUpdateSchema,
   IssueLicenseRequestSchema,
   IssueLicenseResponseSchema,
+  IssueRegistryTokenRequestSchema,
+  IssueRegistryTokenResponseSchema,
   LicenseListResponseSchema,
   LicenseResponseSchema,
+  RegistryTokenListResponseSchema,
+  RegistryTokenResponseSchema,
   RevokeLicenseRequestSchema,
+  RevokeRegistryTokenRequestSchema,
   SelectionImpactRequestSchema,
   SelectionImpactResponseSchema,
   SigningKeysResponseSchema,
@@ -31,12 +36,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { actorOf } from '../audit.js';
-import { requirePermission } from '../auth/http.js';
+import { requireAnyPermission, requirePermission } from '../auth/http.js';
 import type { CatalogService } from '../catalog/service.js';
 import type { ClientService } from '../clients/service.js';
 import type { LicenseService } from '../licensing/service.js';
 import { validated } from '../middleware/validate.js';
 import type { MonitoringService } from '../monitoring/service.js';
+import type { RegistryTokenService } from '../registry/service.js';
 import type { ReleaseService } from '../releases/service.js';
 import type { Signer } from '../signing/keyring.js';
 import type { StudioService } from '../studio/service.js';
@@ -56,6 +62,8 @@ export interface ConsoleServices {
   /** Release registry and monitoring (P3-14). */
   releases?: ReleaseService;
   monitoring?: MonitoringService;
+  /** Pull tokens of the image registry (P9-04). */
+  registry?: RegistryTokenService;
 }
 
 export function consoleRoutes(s: ConsoleServices): Router {
@@ -287,6 +295,68 @@ export function consoleRoutes(s: ConsoleServices): Router {
       res.json(InstanceActivityResponseSchema.parse(await s.licenses.activity(params.id)));
     }),
   );
+  // ---------------------------------------------------------- registry access
+  if (s.registry) {
+    const registry = s.registry;
+    r.get(
+      '/instances/:id/registry-tokens',
+      requirePermission('cp.instance.read'),
+      validated({ params: Id }, async ({ params }, _req, res) => {
+        res.json(RegistryTokenListResponseSchema.parse({ data: await registry.list(params.id) }));
+      }),
+    );
+    r.post(
+      '/instances/:id/registry-tokens',
+      requirePermission('cp.instance.write'),
+      validated(
+        { params: Id, body: IssueRegistryTokenRequestSchema },
+        async ({ params, body }, req, res) => {
+          res
+            .status(201)
+            .json(
+              IssueRegistryTokenResponseSchema.parse(
+                await registry.issue(params.id, body.label, actorOf(req)),
+              ),
+            );
+        },
+      ),
+    );
+    r.get('/registry-tokens', requirePermission('cp.release.write'), async (_req, res) => {
+      res.json(RegistryTokenListResponseSchema.parse({ data: await registry.list(null) }));
+    });
+    r.post(
+      '/registry-tokens',
+      requirePermission('cp.release.write'),
+      validated({ body: IssueRegistryTokenRequestSchema }, async ({ body }, req, res) => {
+        res
+          .status(201)
+          .json(
+            IssueRegistryTokenResponseSchema.parse(
+              await registry.issue(null, body.label, actorOf(req)),
+            ),
+          );
+      }),
+    );
+    r.post(
+      '/registry-tokens/:id/revoke',
+      requireAnyPermission(['cp.instance.write', 'cp.release.write']),
+      validated(
+        { params: Id, body: RevokeRegistryTokenRequestSchema },
+        async ({ params, body }, req, res) => {
+          res.json(
+            RegistryTokenResponseSchema.parse({
+              registryToken: await registry.revoke(params.id, body.reason, actorOf(req), (kind) =>
+                req.vendor!.permissions.has(
+                  kind === 'publisher' ? 'cp.release.write' : 'cp.instance.write',
+                ),
+              ),
+            }),
+          );
+        },
+      ),
+    );
+  }
+
   r.get('/alerts', requirePermission('cp.monitoring.read'), async (_req, res) => {
     res.json({ data: z.array(AlertSchema).parse(await s.licenses.openAlerts()) });
   });

@@ -33,6 +33,8 @@ export const ERROR_HTTP_STATUS = {
   BUSINESS_RULE: 422,
   RATE_LIMITED: 429,
   INTERNAL: 500,
+  /** The install is being updated (the proxy answers while the app is stopped, 10 §5, P9-06). */
+  MAINTENANCE: 503,
 } as const satisfies Record<string, number>;
 
 export type ErrorCode = keyof typeof ERROR_HTTP_STATUS;

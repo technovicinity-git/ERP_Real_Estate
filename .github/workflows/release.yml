@@ -1,0 +1,119 @@
+# Release images (docs/10 §3, §6; P9-01, P9-04): on a version tag, build the four runtime images
+# with the release keys compiled in, push them to our registry, sign each digest with the
+# vendor's cosign key and check the signature the way the agent will. Unsigned images never reach
+# a client: the agent refuses them.
+#
+# Repository settings:
+#   vars.NEXUS_REGISTRY          registry host, e.g. registry.nexus-erp.example
+#   secrets.REGISTRY_PUBLISHER_TOKEN   the publisher token (console → Releases → Registry access)
+#   secrets.COSIGN_PRIVATE_KEY   contents of cosign.key (encrypted key file)
+#   secrets.COSIGN_PASSWORD      its password
+#   secrets.INTEGRITY_SIGNING_KEY  Ed25519 key signing each image's file manifest (P9-02;
+#                                  `nexus-release integrity-key`, public half in deploy/release-keys)
+name: Release images
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    name: Build, push and sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REGISTRY: ${{ vars.NEXUS_REGISTRY }}
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Release keys are present
+        run: |
+          test -s deploy/release-keys/license-keys.json
+          test -s deploy/release-keys/image-signing.pub
+          test -s deploy/release-keys/integrity.pub
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: v2.4.1
+
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ secrets.REGISTRY_PUBLISHER_TOKEN }}
+        run: echo "$TOKEN" | docker login "$REGISTRY" -u publisher --password-stdin
+
+      - name: Build and push
+        env:
+          INTEGRITY_SIGNING_KEY: ${{ secrets.INTEGRITY_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          echo '{}' > digests.json
+          for target in erp-api erp-worker erp-web agent; do
+            ref="$REGISTRY/nexus/$target:${VERSION#v}"
+            docker build -f deploy/images/Dockerfile --target "$target" --build-arg RELEASE=1 \
+              --secret id=integrity_key,env=INTEGRITY_SIGNING_KEY -t "$ref" .
+            docker push "$ref"
+            digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref" | cut -d@ -f2)
+            jq --arg t "$target" --arg d "$digest" '. + {($t): $d}' digests.json > d.tmp && mv d.tmp digests.json
+          done
+          cat digests.json
+
+      # Simple signing in the registry (no public transparency log: these are private images).
+      - name: Sign
+        env:
+          COSIGN_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for target in $(jq -r 'keys[]' digests.json); do
+            cosign sign --yes --key env://COSIGN_KEY --tlog-upload=false \
+              "$REGISTRY/nexus/$target@$(jq -r --arg t "$target" '.[$t]' digests.json)"
+          done
+
+      - name: Verify with the key the agent trusts
+        run: |
+          set -euo pipefail
+          for target in $(jq -r 'keys[]' digests.json); do
+            cosign verify --key deploy/release-keys/image-signing.pub --insecure-ignore-tlog=true \
+              "$REGISTRY/nexus/$target@$(jq -r --arg t "$target" '.[$t]' digests.json)" > /dev/null
+          done
+
+      - name: Digests for the release record
+        run: |
+          {
+            echo "### Image digests (${VERSION})"
+            echo '```json'
+            cat digests.json
+            echo '```'
+            echo 'Register them in the console (Releases → new release → image digests).'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The `nexus` server tool (P9-05): a Linux single executable with the same release keys.
+      - name: Build the server tool
+        run: |
+          set -euo pipefail
+          docker build -f deploy/images/Dockerfile --target installer --build-arg RELEASE=1 \
+            --output type=local,dest=installer-out .
+          mv installer-out/nexus "nexus-${VERSION#v}-linux-x64"
+          sha256sum "nexus-${VERSION#v}-linux-x64" > "nexus-${VERSION#v}-linux-x64.sha256"
+
+      - name: Keep the server tool
+        uses: actions/upload-artifact@v7
+        with:
+          name: nexus-installer-${{ github.ref_name }}
+          path: nexus-*-linux-x64*
+
+      - name: Keep the digests
+        uses: actions/upload-artifact@v7
+        with:
+          name: image-digests-${{ github.ref_name }}
+          path: digests.json

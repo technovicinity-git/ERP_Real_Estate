@@ -25,6 +25,8 @@ export interface ApplyPackageInput {
   overlay: unknown;
   installedBy: string;
   notes?: string;
+  /** The signed package (JWS) it came from — kept so every load re-verifies it (05 §6). */
+  signed?: string;
 }
 
 export interface ApplyPackageResult {
@@ -110,6 +112,7 @@ export async function applyPackage(
       version: overlay.packageVersion,
       hash: merged.hash,
       overlay,
+      signed: input.signed ?? null,
       requiresRuntime: overlay.requiresRuntime,
       status: 'active',
       report: { warnings: merged.warnings, ddl: ddl.map((d) => `${d.action} ${d.target}`) },

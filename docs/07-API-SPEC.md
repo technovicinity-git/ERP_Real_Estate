@@ -21,7 +21,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | Idempotency | `Idempotency-Key` header on POST actions that post money (collections, payments) |
 | Rate limit | 300 req/min/user default; login 10/min/IP |
 | Request id | Every response has `X-Request-Id` (`req_<32 hex>`), also the `requestId` in error bodies and logs. A safe incoming `X-Request-Id` (`^[A-Za-z0-9_-]{8,64}$`, e.g. from the proxy) is reused. The web client shows it as the error reference for unexpected errors (14 §6); for a non-JSON error (e.g. a proxy 502 page) it takes the header value |
-| Request body | JSON, max 1 MB. Malformed JSON → 400 `BAD_REQUEST` "Malformed JSON body"; too large → 400 `BAD_REQUEST` "Request body too large". Validation paths: body fields plain (`lines[1].amount`), others prefixed (`query.pageSize`, `params.id`) |
+| Request body | JSON, max 1 MB (control-api `POST /releases`, which carries every module manifest: 8 MB). Malformed JSON → 400 `BAD_REQUEST` "Malformed JSON body"; too large → 400 `BAD_REQUEST` "Request body too large". Validation paths: body fields plain (`lines[1].amount`), others prefixed (`query.pageSize`, `params.id`) |
 
 ## 2. Error format
 ```json
@@ -41,6 +41,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | 409 | `VERSION_CONFLICT`, `DUPLICATE`, `INVALID_STATE` (workflow), `UNIT_NOT_AVAILABLE` |
 | 422 | `BUSINESS_RULE` (with `rule` key, e.g. `period_locked`) |
 | 429 | `RATE_LIMITED` |
+| 503 | `MAINTENANCE` — the ERP is being updated; sent by the proxy with `Retry-After: 60` while the app is stopped (P9-06) |
 | 500 | `INTERNAL` |
 
 ## 3. Filter language
@@ -340,6 +341,7 @@ POST /public/crm/leads                     web lead capture (built P5-05; header
 `/healthz` and `/readyz` are served at the **root** (not under `/api/v1`), never logged in the access log, and don't depend on request headers. Check failure details go to the log, not the response. Checks today: `db`; `valkey` and `license` are added by P1-07 and P3-05.
 ```
 GET /healthz    → 200 {"status":"ok"}  liveness; no dependency checks
+GET /api/v1/build → 200 {"build":"1.0.0+wm_…"}   the build watermark (05 §7.1, P9-03); every response also carries X-Nexus-Build
 GET /readyz     → 200 {"status":"ready","checks":{"db":"ok"}}
                   503 {"status":"not_ready","checks":{"db":"fail"}}   any check failed or timed out (2 s)
                   503 {"status":"not_ready","reason":"shutting_down","checks":{}}  after SIGTERM
@@ -374,9 +376,13 @@ Separate app (`control-api`), base `/cp/v1`, vendor auth with MFA.
 | `PUT /catalog/:key {priceMonthly, active}` | `cp.catalog.write` |
 | `GET /clients/:id/subscriptions`, `GET /subscriptions/:id` | `cp.subscription.read` |
 | `POST /clients/:id/subscriptions`, `PUT /subscriptions/:id {version, subscription}` | `cp.subscription.write` |
-| `GET /instances/:id/licenses`, `GET /instances/:id/activity` (activations, heartbeats, alerts), `GET /signing/keys` | `cp.license.read` |
+| `GET /instances/:id/licenses`, `GET /instances/:id/activity` (activations, heartbeats, alerts, updates), `GET /signing/keys` | `cp.license.read` |
 | `POST /instances/:id/licenses {subscriptionId, expiresOn?, heartbeatIntervalHours?, graceExpiryDays?, graceHeartbeatDays?}` (→ `{license, activationKey}`), `POST /licenses/:id/renew {expiresOn?}`, `POST /licenses/:id/allow-reactivation` | `cp.license.issue` |
 | `POST /licenses/:id/revoke {reason}` | `cp.license.revoke` |
+| `GET /instances/:id/registry-tokens` (P9-04) | `cp.instance.read` |
+| `POST /instances/:id/registry-tokens {label}` (→ `{registryToken, token, username}`, token shown once) | `cp.instance.write` |
+| `GET /registry-tokens`, `POST /registry-tokens {label}` (CI publisher tokens) | `cp.release.write` |
+| `POST /registry-tokens/:id/revoke {reason}` | `cp.instance.write` (instance token) / `cp.release.write` (publisher token) |
 | `GET /alerts`, `POST /alerts/:id/resolve` | `cp.monitoring.read` |
 
 **Built (P3-07 / P3-12)** — Studio:
@@ -397,7 +403,7 @@ The context (`GET /studio/:instanceId`) also returns `base` (the licensed base m
 | `POST /releases {version, channel, changelog, imageDigests, minDbVersion?, manifests?}`, `POST /releases/:id/publish`, `POST /releases/:id/yank {reason}` | `cp.release.write` |
 | `GET /monitoring` (→ latest stable, counts, instances, open alerts, last run), `POST /monitoring/evaluate` | `cp.monitoring.read` |
 
-Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1; `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5.
+Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1 (optional `integrity` field, 05 §6.1); `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5; `GET /v1/releases/:instanceId/latest?current=x.y.z[&version=x.y.z]` (agent-signed) → `{version, release, changelog}` (`release` = the release-key signed manifest) or 204, `POST /v1/releases/:instanceId/status {fromVersion, toVersion, status: applied|rolled_back|failed, error?, backupId?}` (agent-signed) → 204 — 10 §5.1. Image registry token server (P9-04, 60/min/IP, served only when `REGISTRY_TOKEN_KEY_FILE` is set): `GET /v1/registry/token?service&scope=…` with Basic credentials, or `POST /v1/registry/token` (OAuth2 form `grant_type=password`) → `{token, access_token, expires_in, issued_at}` — 10 §7.1.
 
 Gate: pending `mfa` → 401 `MFA_REQUIRED` except verify/logout; `enroll` → 403 `MFA_SETUP_REQUIRED` except me/setup/enable/logout; temporary password → 403 `PASSWORD_CHANGE_REQUIRED` except me/logout/password change. Unsafe methods need `X-CSRF-Token` = `cp_csrf` (and the session's token). Optional IP allowlist → 403 `FORBIDDEN`.
 ```
@@ -700,6 +706,53 @@ Departments, designations, grades, shifts, employees, lifecycle events, holidays
 | `POST /hr/payroll/tax-slabs/standard {incomeYear}` → `{incomeYear, added}` — the standard slabs per category when missing | `hr.tax_slab.create` |
 
 P7-05: runs move through the workflow API (`POST /e/hr_payroll.payroll_run/:id/transition`): `submit` (only when computed, nothing changed since, no error or negative-net payslip, at least one employee — else 409 `INVALID_STATE`) → approval `hr.payroll_run.approve`, a second step `hr.payroll_run.approve_high` when the net is above `hr_payroll.payroll.approval_limit`; `reopen` (approved → draft, comment), `post` (approved → posted: one journal voucher), `pay` (posted → paid: the payment voucher, payslips e-mailed when asked), `cancel` (draft, comment). Loans and advances (`/e/hr_payroll.loan`, series `LN`) are paid out on approval (`wf.hr_loan.submit`, approval `hr.loan.approve`) and recovered by installments in salary runs; tax slabs and investment declarations use the entity API (`/e/hr_payroll.tax_slab`, `tax_declaration`). Payslips print through the print API (template `hr_payslip`, entity `hr_payroll.payslip`). Reports (category `hr`): `hr.salary_sheet`, `hr.pf_ledger` (feature `hr_payroll.payroll.pf`), `hr.tax_deductions`, `hr.payroll_cost`.
+
+### 4.u5 Sales — general (built P7-06)
+Price lists, quotations, invoices, credit notes and receipts use the generic entity API (`/e/sales.price_list`, `quotation`, `invoice`, `credit_note`, `receipt`) and the workflow API: quotation `send | accept | reject | invoice | cancel` (`invoice` makes a draft invoice), invoice `post | cancel` (post issues stocked lines at the warehouse's average cost and writes the voucher; cancel needs a reason and nothing received or credited — 422 `invoice_settled` / `invoice_has_credit_notes`), credit note `submit` (202, approval `sal.credit_note.approve`, posted when approved) and `cancel`, receipt `post | cancel` (a receipt posted without allocations settles the earliest due invoices first).
+
+| Route | Key |
+|---|---|
+| `GET /sales/invoices/:id/settlement` → `{invoice{id, docNo, status, customerId, customer, invoiceDate, dueDate, daysOverdue, taxable, vat, total, received, credited, outstanding, paymentStatus, cost, margin}, receipts[{id, docNo, date, method, amount, status}], creditNotes[{id, docNo, date, reason, total, applied, status}], journal[], journalProblem}` | `sal.invoice.read` |
+| `GET /sales/receipts/:id/allocations`, `GET /sales/credit-notes/:id/allocations` → `{document{kind, id, docNo, status, posted, customerId, customer, date, amount, allocated, unallocated}, allocations[{invoiceId, docNo, invoiceDate, dueDate, total, outstanding, amount, allocatedOn}], openInvoices[], journal[], journalProblem}` | `sal.receipt.read` / `sal.credit_note.read` |
+| `POST /sales/receipts/:id/allocate`, `POST /sales/credit-notes/:id/allocate {allocations?[{invoiceId, amount}]}` → the card — none = earliest due first; posted documents only (422 `not_posted`, `nothing_left`, `no_open_invoices`, `over_allocated`, `over_outstanding`) | `sal.receipt.allocate` / `sal.credit_note.allocate` |
+| `GET /sales/customers/:id/statement?from&to` → `{customer{id, code, name, nameBn, address, phone}, from, to, opening, rows[{date, kind invoice\|receipt\|credit_note, id, docNo, reference, debit, credit, balance}], closing, onAccount, aging{current, d1_30, d31_60, d61_90, over_90, total}, openInvoices[]}` — 400 when `to` is before `from` | `sal.statement.read` |
+
+Prints `sal_invoice` (A4, VAT per line) and `sal_receipt` (A5 landscape) via `/print`; reports `sal.register`, `sal.receivables_aging`, `sal.vat_output`.
+
+### 4.u6 BD compliance (built P8-01, P8-03)
+VAT rates, VDS / TDS rates (with steps), supplier tax profiles, challans and certificates use the generic entity API (`/e/bd_compliance.vat_rate`, `withholding_rate`, `tax_profile`, `tax_deposit`, `certificate`); the register `/e/bd_compliance.withholding` is read-only. Workflows: challan `post` (needs the challan number; Dr VDS / TDS payable per supplier, Cr the cash or bank account; 422 `challan_no_required`, `no_lines`, `already_deposited`) and `cancel` (reason; voucher reversed, deductions open again); certificate `issue` and `cancel`. A new challan or certificate saved without lines takes the open deductions of its kind (and supplier) in its period. Cancelling a supplier bill or running bill whose deduction is deposited or certified is refused (422 `withholding_deposited` / `withholding_certified`).
+
+| Route | Key |
+|---|---|
+| `GET /bd/overview` → `{vatRates, propertyRates, withholdingRates, profiles, propertyVat added\|none, open{vds{count, amount, oldest}, tds{…}}}` | `bd.vat_rate.read` |
+| `POST /bd/rates/load-standard` → `{vat[], withholding[]}` — the standard rates whose codes the company doesn't have (vendor data, to be checked against the law in force) | `bd.vat_rate.create` |
+
+Print `bd_certificate` (A4); reports `bd.withholding_register`, `bd.withholding_payable`. Real estate: `GET /real-estate/bookings/:id` adds `vat {pct, code, amount} | null` (property VAT on top of the price: fixed when confirmed, today's quote while open) and schedules carry `vat` dues; schedule rows entered by users (custom schedule, reschedule) can't be `vat`.
+
+### 4.u7 Online payments (built P8-04, P8-05)
+Links, transactions and settlements are read through the generic entity API (`/e/payments_sslcommerz.link`, `transaction`, `settlement`; made only by the routes below); a link is cancelled and a settlement reversed through the workflow API (`cancel`, a reason).
+
+| Route | Key |
+|---|---|
+| `GET /payments/gateway` → `{configured, mode, storeId, hasPassword, publicUrl, clearingAccountId, chargesAccountId, linkValidDays, active, testedAt, testResult, ipnUrl, cashBankAccounts[]}` — the password is never returned; a new set-up suggests the mapped clearing / charges accounts | `pay.gateway.read` |
+| `PUT /payments/gateway {mode, storeId, storePassword?, publicUrl, clearingAccountId, chargesAccountId, linkValidDays, active}` — `storePassword` absent keeps, null clears; the clearing account must be cash / bank type (400 `not_cash_bank`) | `pay.gateway.update` |
+| `POST /payments/gateway/test` → `{ok, message}` — asks SSLCommerz's transaction query with the saved credentials | `pay.gateway.update` |
+| `POST /payments/links {bookingId, amountKind due_now\|fixed, amount?, validDays?, send, locale?, note?}` → 201 `{id, url, expiresAt, amountNow, sentTo}` — the URL is shown once; 422 `gateway_not_ready`, `not_receiving`; 400 `over_outstanding`, `below_min` / `above_max` (10–500,000 per payment) | `pay.link.send` |
+| `POST /payments/transactions/:id/check` → `{status, collectionNo, message}` — asks the gateway about the tran_id; a payment it confirms makes the receipt | `pay.transaction.check` |
+| `POST /payments/settlements/preview {fileId, mapping?}` → `{fileName, headers, suggested, rows[{row, tranId, transactionId, gross, fee, net, problem}], matched, gross, fee, net, bankAccounts[]}` | `pay.settlement.import` |
+| `POST /payments/settlements {fileId, mapping{tranId, gross?, fee?, net?}, settlementDate, bankAccountId, reference?}` → 201 `{id, docNo, lines, gross, fee, net, skipped}` — 422 `nothing_matched` | `pay.settlement.import` |
+
+Public, no sign-in (`/api/v1/public/payments/*`, limited per client IP: page 60, start 10, gateway 300 a minute):
+
+| Route | |
+|---|---|
+| `GET /payments/links/:token` → `{state active\|paid\|cancelled\|expired, company, customer, project, unitCode, docNo, dues[], dueNow, amount, capped, reason, gatewayReady, sandbox, expiresAt, paidAt}` (404 unknown) | the pay page |
+| `POST /payments/links/:token/start` → `{redirectUrl}` (the SSLCommerz page) — 422 `link_paid` / `link_expired` / `link_cancelled`, `gateway_not_ready` | start a payment |
+| `POST /payments/sslcommerz/ipn` (form) → 200 `OK` | SSLCommerz IPN (register the address in the merchant panel) |
+| `POST\|GET /payments/sslcommerz/return/success\|fail\|cancel` (form) → 303 to `<publicUrl>/pay/result?t=<tran_id>` | the browser's return |
+| `GET /payments/result/:tranId` → `{status, amount, receiptNo, company, tranId}` | the result page |
+
+The IPN and the return are never trusted on their own: a VALID claim is confirmed with SSLCommerz's Order Validation API (`validator/api/validationserverAPI.php`) for the same tran_id, amount and BDT before the money receipt is made (idempotency key `pay:<tran_id>`), so a repeated IPN or return makes no second receipt.
 
 ### 4.u2 Inventory (built P6-01, P6-02, P6-05)
 | Route | Key |

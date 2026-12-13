@@ -231,8 +231,19 @@ export const DUE_TYPES = [
   'installment',
   'milestone',
   'charge',
+  /** Property VAT added on top of a price due (P8-01). */
+  'vat',
 ] as const;
 export type DueType = (typeof DUE_TYPES)[number];
+/** What a user may enter on a schedule (VAT dues are the system's). */
+export const ENTERED_DUE_TYPES = [
+  'booking_money',
+  'down_payment',
+  'installment',
+  'milestone',
+  'charge',
+] as const satisfies readonly DueType[];
+export type EnteredDueType = (typeof ENTERED_DUE_TYPES)[number];
 export const DUE_STATUSES = [
   'paid',
   'waived',
@@ -264,7 +275,7 @@ export type ScheduleLine = z.infer<typeof ScheduleLineSchema>;
 
 /** A due as the user edits it (custom schedule in the wizard, reschedule dialog). */
 export const ScheduleRowInputSchema = z.object({
-  dueType: z.enum(DUE_TYPES),
+  dueType: z.enum(ENTERED_DUE_TYPES),
   label: z.string().trim().max(120).nullish(),
   dueDate: BusinessDate.nullable(),
   milestoneKey: z.string().trim().max(60).nullish(),
@@ -385,6 +396,14 @@ export const BookingDetailSchema = z.object({
   discountReason: z.string().nullable(),
   /** Price after discount: what the schedule adds up to. */
   amount: Money,
+  /**
+   * Property VAT added on top of the price (P8-01): the rate (fixed when confirmed, today's while
+   * a draft) and the VAT on the price; each price due gets a VAT due. Null = none.
+   */
+  vat: z
+    .object({ pct: z.string(), code: z.string().nullable(), amount: Money })
+    .nullable()
+    .optional(),
   amountInWords: z.object({ en: z.string(), bn: z.string() }),
   bookingMoney: Money,
   /** Discount above this needs approval (`real_estate.discount_approval_above`). */

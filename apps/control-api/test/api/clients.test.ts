@@ -136,6 +136,9 @@ describe('catalog and subscriptions', () => {
       'inventory',
       'purchase',
       'hr_payroll',
+      'sales',
+      'bd_compliance',
+      'payments_sslcommerz',
     ]);
     const hr = body.tree.find((n) => n.key === 'hr_payroll')!;
     expect(

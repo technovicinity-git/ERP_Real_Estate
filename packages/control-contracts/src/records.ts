@@ -360,6 +360,10 @@ export const ALERT_KINDS = [
   'bad_signature',
   'replay',
   'over_user_limit',
+  // Integrity self-check failed on the runtime (05 §6, P9-02), reported in heartbeats
+  'integrity_failed',
+  // An update failed and was rolled back (10 §5, P9-06), reported by the agent
+  'update_failed',
   // Monitoring rules (04 §6, P3-14)
   'heartbeat_missing',
   'heartbeat_missing_long',
@@ -379,10 +383,23 @@ export const AlertSchema = z.object({
   resolvedAt: z.string().nullable(),
 });
 export type Alert = z.infer<typeof AlertSchema>;
+/** One update attempt of an instance, as its agent reported it (10 §5, P9-06). */
+export const InstanceUpdateRecordSchema = z.object({
+  id: z.uuid(),
+  fromVersion: z.string().nullable(),
+  toVersion: z.string(),
+  /** applied | rolled_back | failed (rolled back, and the rollback itself had problems) */
+  status: z.enum(['applied', 'rolled_back', 'failed']),
+  error: z.string().nullable(),
+  backupId: z.string().nullable(),
+  at: z.string(),
+});
+export type InstanceUpdateRecord = z.infer<typeof InstanceUpdateRecordSchema>;
 export const InstanceActivityResponseSchema = z.object({
   activations: z.array(ActivationRecordSchema),
   heartbeats: z.array(HeartbeatRecordSchema),
   alerts: z.array(AlertSchema),
+  updates: z.array(InstanceUpdateRecordSchema),
 });
 export type InstanceActivity = z.infer<typeof InstanceActivityResponseSchema>;
 
@@ -395,3 +412,36 @@ export const SigningKeySchema = z.object({
   publicKey: z.string(),
 });
 export const SigningKeysResponseSchema = z.object({ keys: z.array(SigningKeySchema) });
+
+// ------------------------------------------------------------------ registry access (P9-04)
+
+/** `instance` pulls that client's images; `publisher` (CI) pushes releases. */
+export const REGISTRY_TOKEN_KINDS = ['instance', 'publisher'] as const;
+export const RegistryTokenSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(REGISTRY_TOKEN_KINDS),
+  instanceId: z.uuid().nullable(),
+  label: z.string(),
+  /** The first characters, to tell tokens apart; the token itself is shown once. */
+  prefix: z.string(),
+  lastUsedAt: z.string().nullable(),
+  revokedAt: z.string().nullable(),
+  revokeReason: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type RegistryToken = z.infer<typeof RegistryTokenSchema>;
+export const IssueRegistryTokenRequestSchema = z.object({
+  label: z.string().trim().min(1).max(100),
+});
+/** The token is shown once (only its hash is stored); the install puts it in REGISTRY_TOKEN. */
+export const IssueRegistryTokenResponseSchema = z.object({
+  registryToken: RegistryTokenSchema,
+  token: z.string(),
+  /** The user name `docker login` takes with that token. */
+  username: z.string(),
+});
+export const RevokeRegistryTokenRequestSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+});
+export const RegistryTokenListResponseSchema = z.object({ data: z.array(RegistryTokenSchema) });
+export const RegistryTokenResponseSchema = z.object({ registryToken: RegistryTokenSchema });

@@ -563,6 +563,109 @@ export const isExtraDue = (d: { dueType: string; chargeKey: string | null }) =>
   (d.dueType === 'charge' &&
     (PENALTY_CHARGE_KEYS as readonly (string | null)[]).includes(d.chargeKey));
 
+// ---------------------------------------------------------------- property VAT (P8-01)
+
+/** The dues that carry property VAT (the price): booking money, down payment, installments, milestones. */
+export const VAT_BASE_TYPES = [
+  'booking_money',
+  'down_payment',
+  'installment',
+  'milestone',
+] as const;
+export const isVatDue = (d: { dueType: string }) => d.dueType === 'vat';
+const isVatBase = (d: { dueType: string }) =>
+  (VAT_BASE_TYPES as readonly string[]).includes(d.dueType);
+
+export interface VatSyncDue {
+  id: string;
+  dueType: string;
+  partNo: number | null;
+  partCount: number | null;
+  label: string | null;
+  dueDate: string | null;
+  milestoneKey: string | null;
+  amount: string;
+  paidAmount: string;
+  waivedAmount: string;
+  status: string;
+  vatFor: string | null;
+}
+
+/**
+ * What keeps a booking's VAT dues in step with its price dues at `pct` (null = no VAT): a VAT due
+ * per live price due (its VAT to the paisa, same date or milestone); one whose price due changed
+ * takes the new amount, never below what was already paid or waived on it; one no longer needed
+ * is removed when nothing was paid, else kept at what was paid (settled).
+ */
+export function vatDuePlan(dues: readonly VatSyncDue[], pct: string | null) {
+  const price = dues.filter((d) => isVatBase(d) && d.status !== 'cancelled');
+  const vat = dues.filter((d) => isVatDue(d) && d.status !== 'cancelled');
+  const byBase = new Map(vat.map((v) => [v.vatFor, v]));
+  const insert: {
+    vatFor: string;
+    amount: string;
+    dueDate: string | null;
+    milestoneKey: string | null;
+    partNo: number | null;
+    partCount: number | null;
+    label: string | null;
+  }[] = [];
+  const update: {
+    id: string;
+    amount: string;
+    dueDate: string | null;
+    milestoneKey: string | null;
+    status: 'open' | 'settled';
+  }[] = [];
+  const remove: string[] = [];
+  const keep = (v: VatSyncDue, amount: Decimal, base: VatSyncDue | null) => {
+    const done = D(v.paidAmount).plus(v.waivedAmount);
+    const a = Decimal.max(amount, done);
+    const next = {
+      id: v.id,
+      amount: m(a),
+      dueDate: base ? base.dueDate : v.dueDate,
+      milestoneKey: base ? base.milestoneKey : v.milestoneKey,
+      status: done.gte(a) ? ('settled' as const) : ('open' as const),
+    };
+    if (
+      next.amount !== m(D(v.amount)) ||
+      next.dueDate !== v.dueDate ||
+      next.milestoneKey !== v.milestoneKey ||
+      next.status !== v.status
+    )
+      update.push(next);
+  };
+  const seen = new Set<string>();
+  for (const p of price) {
+    const want = pct
+      ? D(p.amount).times(pct).div(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+      : new Decimal(0);
+    const v = byBase.get(p.id);
+    if (v) {
+      seen.add(v.id);
+      if (want.gt(0) || D(v.paidAmount).plus(v.waivedAmount).gt(0)) keep(v, want, p);
+      else remove.push(v.id);
+    } else if (want.gt(0)) {
+      insert.push({
+        vatFor: p.id,
+        amount: m(want),
+        dueDate: p.dueDate,
+        milestoneKey: p.milestoneKey,
+        partNo: p.partNo,
+        partCount: p.partCount,
+        label: p.label,
+      });
+    }
+  }
+  for (const v of vat) {
+    if (seen.has(v.id)) continue;
+    if (D(v.paidAmount).plus(v.waivedAmount).gt(0)) keep(v, new Decimal(0), null);
+    else remove.push(v.id);
+  }
+  return { insert, update, remove };
+}
+
 const left = (d: OpenDue) => D(d.amount).minus(d.paidAmount).minus(d.waivedAmount);
 
 /**
@@ -660,9 +763,12 @@ export function saleSummary(rows: readonly OpenDue[], today: string, pendingClea
     const open = left(r);
     paid = paid.plus(r.paidAmount);
     if (!isExtraDue(r)) {
-      total = total.plus(r.amount);
-      paidMain = paidMain.plus(r.paidAmount);
-      waived = waived.plus(r.waivedAmount);
+      // VAT dues (P8-01) are owed like the price but are not part of it.
+      if (!isVatDue(r)) {
+        total = total.plus(r.amount);
+        paidMain = paidMain.plus(r.paidAmount);
+        waived = waived.plus(r.waivedAmount);
+      }
       outstanding = outstanding.plus(open);
     }
     if (open.lte(0) || r.dueDate === null) continue;

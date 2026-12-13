@@ -351,6 +351,14 @@ export const manifest = defineModule({
   // Posting accounts the client maps per company (P4-06).
   accountMappings: [
     {
+      key: 're.vat_output',
+      label: {
+        en: 'VAT on property sales (output VAT)',
+        bn: 'সম্পত্তি বিক্রয়ে ভ্যাট (উৎপাদ কর)',
+      },
+      accountType: 'liability',
+    },
+    {
       key: 're.customer_receivable',
       label: { en: 'Installments receivable', bn: 'প্রাপ্য কিস্তি' },
       accountType: 'asset',

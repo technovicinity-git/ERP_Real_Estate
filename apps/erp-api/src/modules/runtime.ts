@@ -3,6 +3,7 @@
 // routes under /api/v1, and its public service is returned for the other modules. Only modules
 // whose code loads (licensed, active or read-only) are installed.
 import { AppError } from '@nexus/contracts';
+import { IntegrationSecretBox } from '@nexus/core-messaging';
 import type { ModuleSet } from '@nexus/core-metadata';
 import { amountInWords } from '@nexus/core-print';
 import { companies, type Database, withTenant } from '@nexus/db';
@@ -19,6 +20,7 @@ import {
   PeriodEndService,
   type RouteKit,
 } from '@nexus/module-accounting';
+import { bdHooks, bdRoutes, BdService, CERTIFICATE_PRINT } from '@nexus/module-bd-compliance';
 import { coreAdminPublic } from '@nexus/module-core-admin';
 import {
   crmHooks,
@@ -61,6 +63,13 @@ import {
   StockService,
 } from '@nexus/module-inventory';
 import {
+  type FetchLike,
+  paymentHooks,
+  paymentPublicRoutes,
+  paymentRoutes,
+  PaymentService,
+} from '@nexus/module-payments-sslcommerz';
+import {
   BillService,
   ORDER_PRINT,
   purchaseHooks,
@@ -68,6 +77,8 @@ import {
   PurchaseService,
   ReceiptService,
   RUNNING_BILL_PRINT,
+  settingsWithholding,
+  type WithholdingProvider,
   WorkOrderService,
 } from '@nexus/module-purchase';
 import {
@@ -88,6 +99,14 @@ import {
   SaleService,
   salesPrintTemplates,
 } from '@nexus/module-real-estate';
+import {
+  INVOICE_PRINT,
+  RECEIPT_PRINT,
+  salesHooks,
+  salesRoutes,
+  SalesService,
+  SettlementService,
+} from '@nexus/module-sales';
 import { eq } from 'drizzle-orm';
 import { type RequestHandler, Router } from 'express';
 
@@ -121,6 +140,10 @@ export interface ModuleRuntimeDeps {
   invitations?: InvitationService;
   /** Reads an uploaded CSV/XLSX for modules' own imports (attendance, P7-03). */
   sheets?: SheetReader;
+  /** AUTH_SECRET_KEY: payment gateway secrets are sealed under a key derived from it (P8-04). */
+  secretKey?: Buffer;
+  /** Test seam: the payment gateway's HTTP calls (SSLCommerz). */
+  paymentFetch?: FetchLike;
 }
 
 export interface ModuleRuntimes {
@@ -144,6 +167,12 @@ export interface ModuleRuntimes {
   crm: CrmService | null;
   stock: StockService | null;
   purchase: PurchaseService | null;
+  /** Sales — general (P7-06): invoices, credit notes and customer receipts. */
+  invoicing: SalesService | null;
+  /** BD compliance (P8-01, P8-03): VAT and withholding rates, challans, certificates. */
+  compliance: BdService | null;
+  /** Online payments (P8-04, P8-05): links, the gateway, settlements. */
+  payments: PaymentService | null;
 }
 
 /** Receipts' cheques go through accounting's cheque register (P5-10). */
@@ -213,6 +242,12 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
   let groupHousing: GroupHousingService | null = null;
   let stock: StockService | null = null;
   let purchase: PurchaseService | null = null;
+  let invoicing: SalesService | null = null;
+  let compliance: BdService | null = null;
+  let payments: PaymentService | null = null;
+  // Purchase's bills and running bills take their VDS / TDS from BD compliance when loaded.
+  let bills: BillService | null = null;
+  let workOrders: WorkOrderService | null = null;
   const loaded = new Set(deps.modules.loaded.map((m) => m.key));
 
   if (loaded.has('accounting')) {
@@ -437,6 +472,8 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
           ...(deps.settings ? { settings: deps.settings } : {}),
         })
       : undefined;
+    bills = receiving?.bills ?? null;
+    workOrders = work ?? null;
     const hooks = purchaseHooks(p, receiving, work);
     for (const [key, hook] of Object.entries(hooks.entityHooks))
       deps.entityHooks.register(key, hook);
@@ -450,6 +487,89 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
         inTransaction(req, deps.db, {}, (repo) => work.runningBillPrintData(repo, input.id)),
       );
     router.use(purchaseRoutes(p, routeKit(deps.db), receiving, work));
+  }
+
+  if (loaded.has('sales') && stock && accounting) {
+    // Sales — general (P7-06): price lists, quotations, invoices issuing stock at the average
+    // cost, credit notes and customer receipts allocated to invoices; posted through accounting
+    // (sales depends on it and on inventory).
+    const salesDeps = {
+      inventory: stock,
+      stock,
+      accounting,
+      parties: coreAdminPublic,
+      numbering: deps.numbering,
+      ...(deps.settings ? { settings: deps.settings } : {}),
+    };
+    const s = new SalesService(salesDeps);
+    const settlement = new SettlementService(s, salesDeps);
+    invoicing = s;
+    const hooks = salesHooks(s, settlement);
+    for (const [key, hook] of Object.entries(hooks.entityHooks))
+      deps.entityHooks.register(key, hook);
+    for (const [key, hook] of Object.entries(hooks.workflowHooks))
+      deps.workflowHooks.register(key, hook);
+    deps.printData?.register(INVOICE_PRINT, (req, input) =>
+      inTransaction(req, deps.db, {}, (repo) => settlement.invoicePrintData(repo, input.id)),
+    );
+    deps.printData?.register(RECEIPT_PRINT, (req, input) =>
+      inTransaction(req, deps.db, {}, (repo) => settlement.receiptPrintData(repo, input.id)),
+    );
+    router.use(salesRoutes(settlement, routeKit(deps.db)));
+  }
+
+  if (loaded.has('bd_compliance') && accounting) {
+    // BD compliance (P8-01, P8-03): VAT rates with property VAT, VDS / TDS rates and suppliers'
+    // tax profiles, the withholding register, treasury challans and certificates.
+    const bd = new BdService({
+      accounting,
+      parties: coreAdminPublic,
+      numbering: deps.numbering,
+      ...(deps.settings ? { settings: deps.settings } : {}),
+    });
+    compliance = bd;
+    const hooks = bdHooks(bd);
+    for (const [key, hook] of Object.entries(hooks.entityHooks))
+      deps.entityHooks.register(key, hook);
+    for (const [key, hook] of Object.entries(hooks.workflowHooks))
+      deps.workflowHooks.register(key, hook);
+    deps.printData?.register(CERTIFICATE_PRINT, (req, input) =>
+      inTransaction(req, deps.db, {}, (repo) => bd.certificatePrintData(repo, input.id)),
+    );
+    router.use(bdRoutes(bd, routeKit(deps.db)));
+    // Property VAT on top of unit prices (real estate's bookings).
+    bookings?.useVat({ propertyVat: (repo, input) => bd.propertyVat(repo, input) });
+    // VDS / TDS of supplier bills and contractors' running bills, and the register.
+    const provider: WithholdingProvider = {
+      rates: (repo, input) =>
+        bd.withholdingRates(repo, input, (i) => settingsWithholding.rates(repo, i)),
+      recorded: (repo, doc) => bd.recordWithheld(repo, doc),
+      withdrawn: (repo, source) => bd.withdrawWithheld(repo, source),
+    };
+    bills?.useWithholding(provider);
+    workOrders?.useWithholding(provider);
+  }
+
+  if (loaded.has('payments_sslcommerz') && accounting && collections && deps.secretKey) {
+    // Online payments by SSLCommerz (P8-04, P8-05): payment links for a sale's dues, the public
+    // pay page, the IPN confirmed with the gateway before the money receipt is made, and
+    // settlements imported from the gateway's report.
+    const p = new PaymentService({
+      collections,
+      accounting,
+      numbering: deps.numbering,
+      secrets: new IntegrationSecretBox(deps.secretKey),
+      ...(deps.messages ? { messages: deps.messages } : {}),
+      ...(deps.paymentFetch ? { fetch: deps.paymentFetch } : {}),
+    });
+    payments = p;
+    const hooks = paymentHooks(p);
+    for (const [key, hook] of Object.entries(hooks.entityHooks))
+      deps.entityHooks.register(key, hook);
+    for (const [key, hook] of Object.entries(hooks.workflowHooks))
+      deps.workflowHooks.register(key, hook);
+    router.use(paymentRoutes(p, routeKit(deps.db), deps.sheets));
+    if (deps.publicKit) publicRouter.use(paymentPublicRoutes(p, deps.publicKit));
   }
 
   if (loaded.has('group_housing')) {
@@ -529,5 +649,8 @@ export function installModuleRuntimes(deps: ModuleRuntimeDeps): ModuleRuntimes {
     crm,
     stock,
     purchase,
+    invoicing,
+    compliance,
+    payments,
   };
 }

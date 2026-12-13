@@ -1,0 +1,31 @@
+{
+  "name": "@nexus/release-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Release build (docs/05 §2, P9-01): esbuild bundles per app, obfuscation profiles, V8 bytecode, no source maps. Runs in CI and in image builds, never on client machines.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "nexus-release": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "bytenode": "2.2.0",
+    "esbuild": "0.28.2",
+    "javascript-obfuscator": "5.12.0"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}

@@ -21,7 +21,7 @@ import {
   type ScheduleLine,
   type ScheduleRowInput,
 } from '@nexus/contracts';
-import { formatDate, formatDateTime, type MessageKey } from '@nexus/i18n';
+import { formatDate, formatDateTime, formatNumber, type MessageKey } from '@nexus/i18n';
 import { useI18n } from '@nexus/i18n/react';
 import {
   BackLink,
@@ -227,6 +227,16 @@ function BookingView({ b }: { b: BookingDetail }) {
             <MoneyText amount={b.amount} locale={locale} />
           </dd>
         </div>
+        {b.vat ? (
+          <div>
+            <dt className="text-muted-foreground">
+              {t('re.wizard.vat', { pct: formatNumber(Number(b.vat.pct), { locale }) })}
+            </dt>
+            <dd>
+              <MoneyText amount={b.vat.amount} locale={locale} />
+            </dd>
+          </div>
+        ) : null}
         {new Decimal(b.discountAmount).gt(0) ? (
           <div>
             <dt className="text-muted-foreground">{t('re.wizard.discount')}</dt>
@@ -324,14 +334,21 @@ export function RescheduleDialog({
 }) {
   const { t, locale } = useI18n();
   const reschedule = useReschedule(bookingId);
+  // VAT dues follow their price dues (P8-01): only the price dues are edited.
   const [rows, setRows] = useState<ScheduleRowInput[]>(
-    schedule.map((r) => ({
-      dueType: r.dueType,
-      label: r.label,
-      dueDate: r.dueDate,
-      milestoneKey: r.milestoneKey,
-      amount: r.amount,
-    })),
+    schedule.flatMap((r) =>
+      r.dueType === 'vat'
+        ? []
+        : [
+            {
+              dueType: r.dueType,
+              label: r.label,
+              dueDate: r.dueDate,
+              milestoneKey: r.milestoneKey,
+              amount: r.amount,
+            },
+          ],
+    ),
   );
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);

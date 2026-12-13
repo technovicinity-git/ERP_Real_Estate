@@ -57,6 +57,10 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     A('1112', 'Bank — collection account', 'ব্যাংক — আদায় হিসাব', 'asset', '1110', {
       cashBank: 'bank',
     }),
+    // Online payments wait here until the gateway settles them into the bank (P8-04).
+    A('1113', 'Payment gateway clearing', 'পেমেন্ট গেটওয়ে ক্লিয়ারিং', 'asset', '1110', {
+      cashBank: 'bank',
+    }),
     G('1120', 'Receivables', 'প্রাপ্য', 'asset', '1100'),
     A('1121', 'Customer receivables', 'গ্রাহকের কাছে প্রাপ্য', 'asset', '1120', {
       control: 'receivable',
@@ -184,6 +188,7 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     }),
     A('4104', 'Car parking sales', 'কার পার্কিং বিক্রয়', 'income', '4100', { costCenter: true }),
     A('4105', 'Land unit sales', 'জমির ইউনিট বিক্রয়', 'income', '4100', { costCenter: true }),
+    A('4106', 'Sales of goods and services', 'পণ্য ও সেবা বিক্রয়', 'income', '4100'),
     G('4200', 'Other income', 'অন্যান্য আয়', 'income', '4000'),
     A('4201', 'Rental income', 'ভাড়া আয়', 'income', '4200'),
     A('4202', 'Late payment fees', 'বিলম্ব ফি', 'income', '4200'),
@@ -212,6 +217,9 @@ export const REAL_ESTATE_BD: CoaTemplate = {
       costCenter: true,
     }),
     A('5108', 'Stock shortage and excess', 'মজুদের ঘাটতি ও বাড়তি', 'expense', '5100', {
+      costCenter: true,
+    }),
+    A('5109', 'Cost of goods sold', 'বিক্রীত পণ্যের ক্রয়মূল্য', 'expense', '5100', {
       costCenter: true,
     }),
     G('5200', 'Administrative expenses', 'প্রশাসনিক ব্যয়', 'expense', '5000'),
@@ -277,6 +285,9 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     're.rent_income': '4201',
     're.service_charge_income': '4208',
     're.security_deposit_held': '2107',
+    're.vat_output': '2121',
+    'pay.gateway_clearing': '1113',
+    'pay.gateway_charges': '5401',
     'inv.stock': '1141',
     'inv.project_wip': '1142',
     'inv.stock_adjustment': '5108',
@@ -302,6 +313,14 @@ export const REAL_ESTATE_BD: CoaTemplate = {
     'hr.pf_expense': '5211',
     'hr.pf_payable': '2133',
     'hr.staff_advances': '1134',
+    'sal.receivable': '1121',
+    'sal.revenue': '4106',
+    'sal.vat_output': '2121',
+    'bd.vds_payable': '2123',
+    'bd.tds_payable': '2122',
+    'sal.cogs': '5109',
+    'sal.vds_receivable': '1137',
+    'sal.ait_receivable': '1136',
   },
 };
 

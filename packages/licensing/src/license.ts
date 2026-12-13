@@ -74,6 +74,15 @@ export const HeartbeatRequestSchema = z.object({
   errors24h: z.number().int().min(0).optional(),
   /** Result of the last backup run by the agent, when it runs backups. */
   lastBackup: z.object({ at: z.iso.datetime(), ok: z.boolean() }).optional(),
+  /** Integrity self-checks of the runtime (05 §6, P9-02): files of each app, metadata. */
+  integrity: z
+    .object({
+      status: z.enum(['ok', 'failed']),
+      failedSince: z.iso.datetime().nullable(),
+      /** `erp-api: modified: server.jsc` … */
+      problems: z.array(z.string().max(300)).max(50),
+    })
+    .optional(),
   nonce: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
   ts: z.iso.datetime(),
 });

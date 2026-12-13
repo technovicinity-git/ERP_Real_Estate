@@ -22,6 +22,7 @@ import {
 import type { VendorAuthService } from './auth/service.js';
 import { agentRoutes } from './routes/agent.js';
 import { consoleRoutes, type ConsoleServices } from './routes/console.js';
+import { registryTokenRoutes } from './routes/registry.js';
 
 export const API_BASE = '/cp/v1';
 
@@ -57,6 +58,9 @@ export function createApp(deps: ControlAppDeps): Express {
 
   const api = Router();
   api.use(ipAllowlist(deps.ipAllowlist ?? []));
+  // A release registration carries every module's manifest (over 1 MB with ten modules); only
+  // that route gets the larger limit — it's vendor-only and needs `cp.release.write`.
+  api.post('/releases', express.json({ limit: '8mb' }));
   api.use(express.json({ limit: '1mb' }));
   api.use(RATE_LIMITED_ROUTES, signInRateLimit(deps.counters, deps.auth.config.loginRatePerMinute));
   api.use(authenticate(deps.auth));
@@ -67,7 +71,16 @@ export function createApp(deps: ControlAppDeps): Express {
   app.use(API_BASE, api);
   // License server for installers and agents (05 §4): /v1/activate, /v1/heartbeat.
   if (deps.services)
-    app.use('/v1', agentRoutes(deps.services.licenses, deps.counters, deps.services.studio));
+    app.use(
+      '/v1',
+      agentRoutes(deps.services.licenses, deps.counters, {
+        studio: deps.services.studio,
+        releases: deps.services.releases,
+      }),
+    );
+  // Token server of our image registry (P9-04): /v1/registry/token.
+  if (deps.services?.registry?.enabled)
+    app.use('/v1', registryTokenRoutes(deps.services.registry, deps.counters));
 
   app.use(notFound());
   app.use(errorHandler());

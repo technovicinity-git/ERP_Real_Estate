@@ -3,6 +3,7 @@
 // revoke; replay, clock skew and bad signatures refused.
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 
+import type { Alert } from '@nexus/control-contracts';
 import { resolveModules } from '@nexus/core-metadata';
 import {
   canonicalJson,
@@ -272,6 +273,39 @@ describe('licenses (P3-04)', () => {
     expect((await heartbeat(LID, {}, stranger)).status).toBe(401);
     const inst = await owner.get(`/instances/${instanceId}`);
     expect(inst.body).toMatchObject({ instance: { runtimeVersion: '1.0.0', packageVersion: 3 } });
+  });
+
+  it('a failed integrity check in a heartbeat opens one critical alert; a clean one resolves it', async () => {
+    const LID = (
+      (await owner.get(`/instances/${instanceId}/licenses`)).body as { data: { lid: string }[] }
+    ).data[0]!.lid;
+    const integrityAlerts = async () =>
+      ((await owner.get('/alerts')).body as { data: Alert[] }).data.filter(
+        (a) => a.kind === 'integrity_failed' && a.instanceId === instanceId,
+      );
+    const failed = {
+      status: 'failed',
+      failedSince: '2026-12-01T00:00:00.000Z',
+      problems: ['erp-api: modified: main.jsc'],
+    } as const;
+    world.clock.advanceMinutes(10);
+    expect(
+      (await heartbeat(LID, { integrity: { ...failed, problems: [...failed.problems] } })).status,
+    ).toBe(200);
+    world.clock.advanceMinutes(10);
+    expect(
+      (await heartbeat(LID, { integrity: { ...failed, problems: [...failed.problems] } })).status,
+    ).toBe(200);
+    const open = await integrityAlerts();
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({
+      severity: 'critical',
+      details: { failedSince: failed.failedSince, problems: failed.problems },
+    });
+    world.clock.advanceMinutes(10);
+    const clean = { status: 'ok' as const, failedSince: null, problems: [] };
+    expect((await heartbeat(LID, { integrity: clean })).status).toBe(200);
+    expect(await integrityAlerts()).toHaveLength(0);
   });
 
   it('the same license from a second machine raises a duplicate-fingerprint alert', async () => {

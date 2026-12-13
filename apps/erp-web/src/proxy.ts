@@ -12,6 +12,8 @@ const PUBLIC_PATHS = new Set(['/login', '/forgot-password', '/portal/invite']);
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   if (PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+  // Customers' pay pages (P8-04): reached from an SMS, no sign-in.
+  if (pathname.startsWith('/pay/')) return NextResponse.next();
   if (request.cookies.has(SESSION_COOKIE)) return NextResponse.next();
   return NextResponse.redirect(new URL(loginUrl(`${pathname}${search}`), request.url));
 }

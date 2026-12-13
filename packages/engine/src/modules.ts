@@ -15,6 +15,10 @@ import {
   migrationsFolder as accountingMigrations,
 } from '@nexus/module-accounting';
 import {
+  manifest as bdCompliance,
+  migrationsFolder as bdComplianceMigrations,
+} from '@nexus/module-bd-compliance';
+import {
   manifest as coreAdmin,
   migrationsFolder as coreAdminMigrations,
 } from '@nexus/module-core-admin';
@@ -32,6 +36,10 @@ import {
   migrationsFolder as inventoryMigrations,
 } from '@nexus/module-inventory';
 import {
+  manifest as payments,
+  migrationsFolder as paymentsMigrations,
+} from '@nexus/module-payments-sslcommerz';
+import {
   manifest as purchase,
   migrationsFolder as purchaseMigrations,
 } from '@nexus/module-purchase';
@@ -40,6 +48,7 @@ import {
   migrationsFolder as realEstateMigrations,
 } from '@nexus/module-real-estate';
 import { manifest as reports } from '@nexus/module-reports';
+import { manifest as sales, migrationsFolder as salesMigrations } from '@nexus/module-sales';
 
 export interface ShippedModule {
   manifest: ModuleManifest;
@@ -57,6 +66,9 @@ export const SHIPPED_MODULES: readonly ShippedModule[] = [
   { manifest: inventory, migrationsFolder: inventoryMigrations },
   { manifest: purchase, migrationsFolder: purchaseMigrations },
   { manifest: hrPayroll, migrationsFolder: hrPayrollMigrations },
+  { manifest: sales, migrationsFolder: salesMigrations },
+  { manifest: bdCompliance, migrationsFolder: bdComplianceMigrations },
+  { manifest: payments, migrationsFolder: paymentsMigrations },
 ];
 
 export const MODULE_MANIFESTS: readonly ModuleManifest[] = SHIPPED_MODULES.map((m) => m.manifest);

@@ -47,6 +47,7 @@ import {
   checkRefundPlan,
   endOfPreviousMonth,
   isExtraDue,
+  isVatDue,
   lateFeeForDue,
   type LateFeeMethod,
   type LateFeePolicy,
@@ -230,7 +231,8 @@ export class AfterSaleService {
       )
       .orderBy(asc(reSchedules.bookingId), asc(reSchedules.seq))
       .for('update', { of: reSchedules });
-    const dues = rows.map((r) => r.s).filter((d) => !isExtraDue(d));
+    // No late fee on late fees and charges, nor on VAT (P8-01).
+    const dues = rows.map((r) => r.s).filter((d) => !isExtraDue(d) && !isVatDue(d));
     if (!dues.length) return { charged: 0, total: '0.00' };
     const pays = await repo.tx
       .select({

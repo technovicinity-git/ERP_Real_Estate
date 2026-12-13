@@ -4,6 +4,7 @@
 // A newly installed package (agent/CLI, owner connection) is noticed within `checkIntervalMs`:
 // each check is one indexed read of the active package row.
 import {
+  canonicalJson,
   type CatalogMessageTemplate,
   type EffectiveMetadata,
   type MergeIssue,
@@ -11,9 +12,10 @@ import {
   metadataHash,
   type ModuleSet,
   type OverlayPackage,
+  OverlayPackageSchema,
 } from '@nexus/core-metadata';
 import { type Database, metaPackages, withTenant } from '@nexus/db';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 
 export interface LoadedMetadata {
@@ -62,12 +64,28 @@ export interface MetadataStoreDeps {
   now?: () => number;
   /** Called when a tenant's effective metadata changed (new permission catalog…). */
   onChange?: (tenantId: string, loaded: LoadedMetadata) => Promise<void> | void;
+  /**
+   * Re-verifies an installed package (05 §6, P9-02): `null` = no check (dev mode), else the
+   * overlay from the verified signed token or why it was refused. A refused package is skipped
+   * for the newest older one that verifies (or the base metadata).
+   */
+  verify?: (row: {
+    version: number;
+    signed: string | null;
+  }) => { ok: true; overlay: unknown } | { ok: false; reason: string } | null;
+  /** The metadata check's outcome (ok, or the problems found) — recorded as `metadata`. */
+  onIntegrity?: (ok: boolean, problems: string[]) => Promise<void> | void;
 }
 
 interface Entry {
   value: LoadedMetadata;
+  /** The active package's version when loaded (the value may come from an older one). */
+  activeVersion: number | null;
   checkedAt: number;
 }
+
+/** How many installed packages to try, newest first, when the active one is refused. */
+const FALLBACK_DEPTH = 5;
 
 export class MetadataStore {
   private readonly entries = new Map<string, Entry>();
@@ -109,12 +127,16 @@ export class MetadataStore {
         .limit(1);
       return row ?? null;
     });
-    if (entry && entry.value.packageVersion === (active?.version ?? null)) {
+    if (entry && entry.activeVersion === (active?.version ?? null)) {
       entry.checkedAt = this.now();
       return entry.value;
     }
     const value = await this.load(tenantId, active);
-    this.entries.set(tenantId, { value, checkedAt: this.now() });
+    this.entries.set(tenantId, {
+      value,
+      activeVersion: active?.version ?? null,
+      checkedAt: this.now(),
+    });
     await this.deps.onChange?.(tenantId, value);
     return value;
   }
@@ -123,6 +145,7 @@ export class MetadataStore {
     tenantId: string,
     active: { version: number; hash: string } | null,
   ): Promise<LoadedMetadata> {
+    if (active && this.deps.verify) return this.loadVerified(tenantId);
     const cacheKey = active ? `meta:${tenantId}:${active.hash}` : null;
     if (cacheKey && this.deps.cache) {
       const hit = await this.deps.cache.get(cacheKey);
@@ -143,6 +166,54 @@ export class MetadataStore {
     const value = await mergeEffective(this.deps.modules, overlay);
     if (cacheKey && this.deps.cache) await this.deps.cache.set(cacheKey, JSON.stringify(value));
     return value;
+  }
+
+  /**
+   * Licensed installs (05 §6): the overlay comes from each package's verified signed token, never
+   * from the database column alone. An edited column is reported; a package whose token doesn't
+   * verify is refused and the newest older one that does is used (or the base metadata).
+   */
+  private async loadVerified(tenantId: string): Promise<LoadedMetadata> {
+    const rows = await withTenant({ db: this.deps.db, tenantId }, (tx) =>
+      tx
+        .select({
+          version: metaPackages.version,
+          overlay: metaPackages.overlay,
+          signed: metaPackages.signed,
+          status: metaPackages.status,
+        })
+        .from(metaPackages)
+        .where(and(eq(metaPackages.tenantId, tenantId), ne(metaPackages.status, 'failed')))
+        .orderBy(sql`${metaPackages.status} = 'active' desc`, desc(metaPackages.version))
+        .limit(FALLBACK_DEPTH),
+    );
+    // The active package first, then the others newest first.
+    const problems: string[] = [];
+    let overlay: OverlayPackage | null = null;
+    for (const row of rows) {
+      const verdict = this.deps.verify!(row);
+      if (verdict === null) {
+        overlay = row.overlay as OverlayPackage;
+        break;
+      }
+      if (!verdict.ok) {
+        problems.push(verdict.reason);
+        continue;
+      }
+      const parsed = OverlayPackageSchema.safeParse(verdict.overlay);
+      if (!parsed.success) {
+        problems.push(`package v${row.version}: the signed overlay is malformed`);
+        continue;
+      }
+      if (canonicalJson(parsed.data) !== canonicalJson(row.overlay))
+        problems.push(
+          `package v${row.version}: overlay changed in the database (signed copy used)`,
+        );
+      overlay = parsed.data;
+      break;
+    }
+    await this.deps.onIntegrity?.(problems.length === 0, problems);
+    return mergeEffective(this.deps.modules, overlay);
   }
 }
 

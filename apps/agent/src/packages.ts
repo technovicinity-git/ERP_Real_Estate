@@ -81,6 +81,8 @@ export async function pollPackagesOnce(deps: PackageDeps): Promise<PollResult> {
         tenantId: tenant,
         overlay: pkg.overlay,
         installedBy: 'agent',
+        // Kept so erp-api and the worker re-verify it on every load (05 §6, P9-02).
+        signed: offer.package,
         ...(pkg.notes ? { notes: pkg.notes } : {}),
       },
     );

@@ -13,8 +13,11 @@ import {
   InstanceResponseSchema,
   InstanceSchema,
   IssueLicenseResponseSchema,
+  IssueRegistryTokenResponseSchema,
   LicenseListResponseSchema,
   LicenseResponseSchema,
+  RegistryTokenListResponseSchema,
+  RegistryTokenResponseSchema,
   SelectionImpactResponseSchema,
   type SubscriptionInput,
   SubscriptionListResponseSchema,
@@ -35,6 +38,9 @@ export const cpKeys = {
   activity: (instanceId: string) => ['cp', 'instance', instanceId, 'activity'] as const,
   catalog: () => ['cp', 'catalog'] as const,
   alerts: () => ['cp', 'alerts'] as const,
+  /** Registry tokens of an instance, or the publisher tokens (`null`). */
+  registryTokens: (instanceId: string | null) =>
+    ['cp', 'registry-tokens', instanceId ?? 'publisher'] as const,
 };
 
 // ------------------------------------------------------------------ clients
@@ -320,5 +326,51 @@ export function useResolveAlert() {
     mutationFn: (id: string) =>
       http.post(`/alerts/${id}/resolve`, { schema: z.object({ alert: AlertSchema }) }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['cp'] }),
+  });
+}
+
+// ------------------------------------------------------------------ registry access (P9-04)
+
+/** Pull tokens of an instance, or (`null`) the CI publisher tokens. */
+export function useRegistryTokens(instanceId: string | null, enabled = true) {
+  const http = useHttp();
+  return useQuery({
+    enabled,
+    queryKey: cpKeys.registryTokens(instanceId),
+    queryFn: ({ signal }) =>
+      http
+        .get(instanceId ? `/instances/${instanceId}/registry-tokens` : '/registry-tokens', {
+          schema: RegistryTokenListResponseSchema,
+          signal,
+        })
+        .then((r) => r.data),
+  });
+}
+
+export function useIssueRegistryToken(instanceId: string | null) {
+  const http = useHttp();
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: (label: string) =>
+      http.post(instanceId ? `/instances/${instanceId}/registry-tokens` : '/registry-tokens', {
+        body: { label },
+        schema: IssueRegistryTokenResponseSchema,
+      }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: cpKeys.registryTokens(instanceId) }),
+  });
+}
+
+export function useRevokeRegistryToken(instanceId: string | null) {
+  const http = useHttp();
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      http.post(`/registry-tokens/${id}/revoke`, {
+        body: { reason },
+        schema: RegistryTokenResponseSchema,
+      }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: cpKeys.registryTokens(instanceId) }),
   });
 }

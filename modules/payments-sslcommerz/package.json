@@ -2,7 +2,7 @@
   "name": "@nexus/module-payments-sslcommerz",
   "version": "0.0.0",
   "private": true,
-  "description": "Module: Payments — SSLCommerz (payments_sslcommerz)",
+  "description": "Module: Payments — SSLCommerz (payments_sslcommerz): gateway set-up, payment links for sale dues, the public pay page, IPN with server-side validation, automatic money receipts and settlement import (docs/08-MODULES/reports-bd-payments.md C)",
   "type": "module",
   "exports": {
     ".": {
@@ -16,5 +16,17 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/core-metadata": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "express": "5.3.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "vitest": "5.1.2"
   }
 }

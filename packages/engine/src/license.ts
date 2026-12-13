@@ -2,17 +2,25 @@
 // database half of the license store (identity + trusted clock via SECURITY DEFINER functions,
 // migration 0019), loading the license from the agent's state folder, the module set it allows,
 // and the repository write guard.
+import path from 'node:path';
+
 import { type EnabledFeatures, type ModuleSet } from '@nexus/core-metadata';
+import type { PdfInfo } from '@nexus/core-print';
 import { type Database, setWriteGuard } from '@nexus/db';
 import {
+  checkIntegrity,
+  integrityKeys,
+  type IntegrityResult,
   licenseKeys,
   type LicenseStore,
   type PublicKeySet,
   RuntimeLicense,
+  verifyInstalledPackage,
 } from '@nexus/licensing';
 import { sql } from 'drizzle-orm';
 
 import { devLicense, loadModules } from './modules.js';
+import { RUNTIME_VERSION } from './version.js';
 
 export function databaseLicenseStore(db: Database): LicenseStore {
   const read = async () => {
@@ -31,6 +39,170 @@ export function databaseLicenseStore(db: Database): LicenseStore {
     recordSeen: async (at) => {
       await db.execute(sql`select public.nexus_license_seen(${at.toISOString()}::timestamptz)`);
     },
+    integrityFailedSince: async () => {
+      const failed = (await integrityState(db)).filter((r) => r.status === 'failed');
+      const times = failed.map((r) => r.firstFailedAt?.getTime() ?? Date.now());
+      return times.length ? new Date(Math.min(...times)) : null;
+    },
+  };
+}
+
+// ------------------------------------------------------------------ integrity (05 §6, P9-02)
+
+export type IntegrityComponent = 'erp-api' | 'erp-worker' | 'agent' | 'metadata';
+
+export interface IntegrityRow {
+  component: string;
+  status: 'ok' | 'failed';
+  problems: string[];
+  firstFailedAt: Date | null;
+  checkedAt: Date;
+}
+
+/** Records a component's check (the first failure time is kept until it passes again). */
+export async function reportIntegrity(
+  db: Database,
+  component: IntegrityComponent,
+  ok: boolean,
+  problems: readonly string[],
+): Promise<void> {
+  await db.execute(
+    sql`select public.nexus_integrity_report(${component}, ${ok}, ${JSON.stringify(problems.slice(0, 50))}::jsonb)`,
+  );
+}
+
+export async function integrityState(db: Database): Promise<IntegrityRow[]> {
+  const { rows } = await db.execute<{
+    component: string;
+    status: 'ok' | 'failed';
+    problems: string[] | null;
+    first_failed_at: string | Date | null;
+    checked_at: string | Date;
+  }>(sql`select * from public.nexus_integrity_state()`);
+  return rows.map((r) => ({
+    component: r.component,
+    status: r.status,
+    problems: r.problems ?? [],
+    firstFailedAt: r.first_failed_at ? new Date(r.first_failed_at) : null,
+    checkedAt: new Date(r.checked_at),
+  }));
+}
+
+/** Summary for the heartbeat (05 §4/§6): failed if any component fails. */
+export async function integritySummary(db: Database): Promise<{
+  status: 'ok' | 'failed';
+  failedSince: string | null;
+  problems: string[];
+}> {
+  const failed = (await integrityState(db)).filter((r) => r.status === 'failed');
+  const since = failed
+    .map((r) => r.firstFailedAt?.getTime())
+    .filter((t): t is number => t !== undefined);
+  return {
+    status: failed.length ? 'failed' : 'ok',
+    failedSince: since.length ? new Date(Math.min(...since)).toISOString() : null,
+    problems: failed
+      .flatMap((r) => r.problems.map((p) => `${r.component}: ${p}`.slice(0, 300)))
+      .slice(0, 50),
+  };
+}
+
+/** The folder of the running bundle (release images: `/app`). */
+export const bundleDir = (): string => path.dirname(path.resolve(process.argv[1] ?? '.'));
+
+export interface IntegrityCheckConfig {
+  db: Database;
+  component: Exclude<IntegrityComponent, 'metadata'>;
+  production: boolean;
+  /** Default: the running bundle's folder. */
+  dir?: string;
+  keys?: PublicKeySet;
+  /** Re-check period; default 6 h. */
+  intervalMs?: number;
+  onResult?: (result: IntegrityResult) => void;
+}
+
+/**
+ * Checks this process's own files now and every `intervalMs`, and records the result (skipped
+ * in development runs without a manifest). Never throws: a failure is reported, not fatal.
+ */
+export async function startIntegrityChecks(
+  config: IntegrityCheckConfig,
+): Promise<{ first: IntegrityResult; stop: () => void }> {
+  const run = async (): Promise<IntegrityResult> => {
+    let result: IntegrityResult;
+    try {
+      result = checkIntegrity({
+        dir: config.dir ?? bundleDir(),
+        keys: config.keys ?? integrityKeys(config.production),
+        production: config.production,
+      });
+    } catch (error) {
+      result = {
+        status: 'failed',
+        problems: [`check: ${error instanceof Error ? error.message : String(error)}`],
+        app: null,
+        checkedAt: new Date().toISOString(),
+      };
+    }
+    if (result.status !== 'skipped') {
+      await reportIntegrity(
+        config.db,
+        config.component,
+        result.status === 'ok',
+        result.problems,
+      ).catch(() => undefined);
+    }
+    config.onResult?.(result);
+    return result;
+  };
+  const first = await run();
+  const timer = setInterval(() => void run(), config.intervalMs ?? 6 * 3_600_000);
+  timer.unref();
+  return { first, stop: () => clearInterval(timer) };
+}
+
+/**
+ * `X-Nexus-Build` / PDF / page watermark (05 §7): runtime version + the license's watermark.
+ */
+export const buildTag = (license: RuntimeLicense): string =>
+  `${RUNTIME_VERSION}+${license.watermark}`;
+
+/** Document information of every printed PDF (05 §7, P9-03). */
+export function pdfInfo(license: RuntimeLicense): PdfInfo {
+  const tag = buildTag(license);
+  return {
+    creator: 'Nexus ERP',
+    producer: `Nexus ERP ${RUNTIME_VERSION} (Chromium)`,
+    keywords: `nexus-build:${tag}`,
+    custom: { NexusBuild: tag },
+  };
+}
+
+/**
+ * Verifier of installed config packages for the metadata store (05 §6): licensed installs only
+ * use packages whose stored signed token verifies for this instance; dev mode trusts the rows.
+ */
+export function installedPackageVerifier(license: RuntimeLicense, keys: PublicKeySet) {
+  return (row: {
+    version: number;
+    signed: string | null;
+  }): { ok: true; overlay: unknown } | { ok: false; reason: string } | null => {
+    const lic = license.license;
+    if (license.mode === 'dev' || !lic) return null;
+    if (!row.signed) return { ok: false, reason: `package v${row.version}: not signed` };
+    try {
+      const p = verifyInstalledPackage(row.signed, keys, {
+        instanceId: lic.instanceId,
+        version: row.version,
+      });
+      return { ok: true, overlay: p.overlay };
+    } catch (error) {
+      return {
+        ok: false,
+        reason: `package v${row.version}: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
   };
 }
 

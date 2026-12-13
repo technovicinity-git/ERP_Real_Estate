@@ -2,7 +2,7 @@
   "name": "@nexus/module-bd-compliance",
   "version": "0.0.0",
   "private": true,
-  "description": "Module: Bangladesh Compliance (bd_compliance)",
+  "description": "Module: Bangladesh Compliance (bd_compliance): VAT rates incl. property VAT slabs, VDS/TDS rates, the withholding register, challan deposits and certificates (docs/08-MODULES/reports-bd-payments.md B)",
   "type": "module",
   "exports": {
     ".": {
@@ -16,5 +16,17 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/core-metadata": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "express": "5.3.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "vitest": "5.1.2"
   }
 }

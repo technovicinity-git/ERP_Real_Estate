@@ -45,6 +45,11 @@ export const metaPackages = pgTable(
     /** SHA-256 of the resulting effective metadata (cache key, ETag). */
     hash: text('hash').notNull(),
     overlay: jsonb('overlay').notNull(),
+    /**
+     * The signed package (JWS) as the control plane sent it (05 §6, P9-02): on load the runtime
+     * re-verifies it and uses ITS overlay; null for unsigned dev installs (`meta:apply`).
+     */
+    signed: text('signed'),
     requiresRuntime: text('requires_runtime').notNull(),
     status: text('status').$type<MetaPackageStatus>().notNull(),
     /** Merge warnings (skipped unlicensed operations…) and DDL summary. */
@@ -156,3 +161,22 @@ export const licenseClock = pgTable('license_clock', {
   dbIdentity: text('db_identity').notNull(),
   maxSeen: timestamp('max_seen', { withTimezone: true }),
 }).enableRLS();
+
+/**
+ * Integrity self-checks (docs/05 §6, P9-02): one row per component (`erp-api`, `erp-worker`,
+ * `agent`, `metadata`). The app role can't touch the table: it reports through
+ * `nexus_integrity_report(component, ok, problems)` (keeps the first failure time until the
+ * check passes again) and reads `nexus_integrity_state()` — SECURITY DEFINER, migration 0022.
+ */
+export const integrityState = pgTable(
+  'integrity_state',
+  {
+    component: text('component').primaryKey(),
+    /** ok | failed */
+    status: text('status').notNull(),
+    problems: jsonb('problems').$type<string[]>().notNull().default([]),
+    firstFailedAt: timestamp('first_failed_at', { withTimezone: true }),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [check('integrity_state_status_check', sql`${t.status} in ('ok', 'failed')`)],
+).enableRLS();

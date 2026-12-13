@@ -70,6 +70,7 @@ const DUE_TYPE_OPTIONS = opts(
   ['installment', 'Installment', 'কিস্তি'],
   ['milestone', 'Milestone due', 'মাইলফলক কিস্তি'],
   ['charge', 'Charge', 'চার্জ'],
+  ['vat', 'VAT', 'ভ্যাট'],
 );
 
 export const sale = {
@@ -309,7 +310,7 @@ const half = (copy: string) => `
   <table class="lines">
     <thead><tr><th>{{t "against"}}</th><th>{{t "due_date"}}</th><th class="num">{{t "amount"}}</th></tr></thead>
     <tbody>
-      {{#each allocations}}{{#unless reversed_at}}<tr><td>{{#ifEq due_type "booking_money"}}{{t "booking_money"}}{{/ifEq}}{{#ifEq due_type "down_payment"}}{{t "down_payment"}}{{/ifEq}}{{#ifEq due_type "installment"}}{{t "installment"}} {{number part_no}}/{{number part_count}}{{/ifEq}}{{#ifEq due_type "milestone"}}{{t "milestone"}}{{/ifEq}}{{#ifEq due_type "charge"}}{{t "charge"}}{{/ifEq}}</td><td>{{date due_date}}</td><td class="num">{{money amount}}</td></tr>{{/unless}}{{/each}}
+      {{#each allocations}}{{#unless reversed_at}}<tr><td>{{#ifEq due_type "booking_money"}}{{t "booking_money"}}{{/ifEq}}{{#ifEq due_type "down_payment"}}{{t "down_payment"}}{{/ifEq}}{{#ifEq due_type "installment"}}{{t "installment"}} {{number part_no}}/{{number part_count}}{{/ifEq}}{{#ifEq due_type "milestone"}}{{t "milestone"}}{{/ifEq}}{{#ifEq due_type "charge"}}{{t "charge"}}{{/ifEq}}{{#ifEq due_type "vat"}}{{t "vat"}}{{/ifEq}}</td><td>{{date due_date}}</td><td class="num">{{money amount}}</td></tr>{{/unless}}{{/each}}
       {{#ifEq record.advance_amount "0.00"}}{{else}}<tr><td colspan="2">{{t "advance"}}</td><td class="num">{{money record.advance_amount}}</td></tr>{{/ifEq}}
     </tbody>
   </table>
@@ -372,6 +373,7 @@ const RECEIPT_TEXT: Record<string, [string, string]> = {
   installment: ['Installment', 'কিস্তি'],
   milestone: ['Milestone due', 'মাইলফলক কিস্তি'],
   charge: ['Charge', 'চার্জ'],
+  vat: ['VAT', 'ভ্যাট'],
   advance: ['Held as advance', 'অগ্রিম হিসেবে জমা'],
   cheque_note: ['Subject to the cheque being cleared.', 'চেক নগদায়নের সাপেক্ষে।'],
   received_by: ['Received by', 'গ্রহণকারী'],

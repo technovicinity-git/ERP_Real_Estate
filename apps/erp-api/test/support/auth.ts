@@ -16,7 +16,7 @@ import {
   userCompanyAccess,
   users,
 } from '@nexus/db';
-import { ActionRunner, effectiveMessageTemplates } from '@nexus/engine';
+import { ActionRunner, buildTag, effectiveMessageTemplates } from '@nexus/engine';
 import type { RuntimeLicense } from '@nexus/licensing';
 import type {
   AccountingService,
@@ -24,6 +24,7 @@ import type {
   PeriodEndService,
 } from '@nexus/module-accounting';
 import type { GroupHousingService } from '@nexus/module-group-housing';
+import type { FetchLike } from '@nexus/module-payments-sslcommerz';
 import type {
   AfterSaleService,
   CollectionService,
@@ -198,6 +199,8 @@ export async function buildAuthApp(
     runtimeLicense?: RuntimeLicense;
     /** File storage of imports (P2-17). */
     storage?: StorageDriver;
+    /** The payment gateway's HTTP calls (P8-04): tests answer for SSLCommerz. */
+    paymentFetch?: FetchLike;
   } = {},
 ): Promise<{
   app: Express;
@@ -285,6 +288,8 @@ export async function buildAuthApp(
           sheets: (req, fileId) => readImportSheet(req, world.app.db, options.storage!, fileId),
         }
       : {}),
+    secretKey: AUTH_CONFIG.secretKey,
+    ...(options.paymentFetch ? { paymentFetch: options.paymentFetch } : {}),
     publicKit: {
       inTenant: (fn) => service.inTenant(fn),
       hit: async (key, windowSeconds) => (await counters.hit(key, windowSeconds)).count,
@@ -329,7 +334,9 @@ export async function buildAuthApp(
   });
   const reportService = new ReportService(entities);
   const app = createApp({
-    ...(options.runtimeLicense ? { license: options.runtimeLicense } : {}),
+    ...(options.runtimeLicense
+      ? { license: options.runtimeLicense, build: () => buildTag(options.runtimeLicense!) }
+      : {}),
     logger,
     readiness: new Readiness(),
     modules,

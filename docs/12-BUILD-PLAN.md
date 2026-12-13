@@ -192,32 +192,38 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 | P7-03 | Attendance import + rules | M | Built |
 | P7-04 | Salary structures, components with formulas | M | Built |
 | P7-05 | Payroll run, tax (slabs, projection), PF, loans, bonus, posting, bank advice, payslips | L | Built |
-| P7-06 | Sales (general) invoices, receipts, credit notes | M | |
+| P7-06 | Sales (general) invoices, receipts, credit notes | M | Built |
 
 **Decisions (P7-01, P7-02, 2026-12-09):** Departments, designations, grades, shifts, employees, events and holidays are module core; leave types, balances and applications are the feature `hr_payroll.leave` (the accrual job and `/hr/leave*` routes with it). Job fields (department, designation, grade, posting, status) are locked after creation and change only through approved events, which keep the "from" values — the service record is the event list plus joining; gross salary stays editable for payroll set-up but an increment sets it. The employee's ID comes from the `EMP` series when left empty. Each employee gets a party of type `employee` through core-admin's public service, so salary payable and advances (P7-05) post against it. Sensitive fields use the existing role field access (keyed by `hr.employee`), not new permission keys; photo and documents use record attachments since the generic form has no file widget. Approval uses the workflow engine (`pendingState`), so self-approval is refused generically. Leave days are counted from holidays and the weekly-off setting (default Friday) unless the type counts calendar days (maternity); an application stays within one year; pending applications are reserved against the balance; balances are recomputed idempotently from the type (yearly pro-rated, monthly, per days worked — calendar days until attendance in P7-03) plus last year's carry-forward, so one daily job covers yearly and monthly accrual. Lunar holidays move every year and are entered by hand; the fixed-date list is a client-editable setting. The leave calendar is the leave list view (no calendar renderer yet). Employees run server rules on save (series, party, locked job fields), so the generic file import refuses them (`import_not_supported`, as for every entity with hooks); bulk employee import waits for a hook-aware import. Existing companies: add the `hr.employee` (EMP), `hr.event` (HRE) and `hr.leave` (LV) number series and grant the new keys.
 
 **Decisions (P7-03, P7-04, 2026-12-09):** Attendance is the feature `hr_payroll.attendance`; salary components, structures and employees' salaries belong to `hr_payroll.payroll`. Imports are synchronous (≤ 62 days, ≤ 50,000 rows, the import reader's limit) and read the file through erp-api's import reader passed to the module as a port (the module can't depend on the engine); XLSX date-time cells now keep their time (" HH:MM"; a time-only cell reads HH:MM). Days are one row per employee and date, rewritten by each import except those an approved correction fixed (`adjusted`), so a re-import is the way to fix a bad file; imported days are changed only through a correction with approval, hand-entered days directly. Statuses come from the employee's shift as it is now (shift history waits for a need). Work on a holiday or weekly off is present with all of it overtime; whether it earns a substitute day off is left to the payroll policy. Late days turn into absence per the `lates_per_absent` setting (0 = off) — what payroll deducts (P7-05) reads `AttendanceService.summary`. Earned leave uses attendance once a year has any. Salary formulas are JSONLogic evaluated in decimals; a structure is checked as a whole after save (the lines are a child table) and every employee salary keeps its own breakdown lines, so later component edits don't change past salaries; components in use keep their kind and role. Run-time components (tax, loan) and run figures (overtime hours, absent days) are 0 in a salary's breakdown — the payroll run works them out. The employee's gross stays the field payroll reads, kept in step by approved salaries and increments; once one is approved it can't be edited by hand. Existing companies: add the `hr.attendance_adjustment` (ATA) and `hr.salary` (SAL) number series and grant the new keys.
+
+**Decisions (P7-06, 2026-12-09):** Sales lives in its own module `sales` (depends on core-admin, accounting, inventory); quotations are the feature `sales.quotations`. Customers are core-admin parties of type customer or other. Revenue always posts to the mapped account `sal.revenue` (4106); a per-line revenue account waits for an account lookup the accounting service can validate. Stocked lines are issued at the warehouse's moving average when posting, and that cost is kept on the line so credit notes return stock at the same cost. Allocations are rows of their own (receipt or credit note → invoice) and the invoice's received/credited/outstanding are recomputed from live rows, so cancelling a receipt reopens the invoice. VDS/AIT withheld by the customer settle the invoice like money and post to the tax receivable accounts (certificates are P8). Aging is by due date as of the statement's end date. A new receipt or credit note opened from an invoice is blank (the generic form has no prefill yet); a receipt posted without allocations settles the earliest due invoices first.
 
 **Decisions (P7-05, 2026-12-09):** Payroll runs, payslips, loans, tax slabs and declarations belong to `hr_payroll.payroll`; the PF ledger to `hr_payroll.payroll.pf`. Computing runs on erp-worker through the outbox event `hr_payroll.payroll.compute_requested` and keeps its progress on the run (no core job table); one transaction per employee so one bad record doesn't stop the run; a recompute started meanwhile wins (the older one doesn't finish). The tax rules (projection, exemption, rebate, minimum) are pure functions with known-value tests; the standard slabs follow the Finance Act 2025 and are loaded per income year into `hr_tax_slabs`, editable by the client — **to be checked against each year's Finance Act before go-live**. Pro-rating is by calendar days; only lines that don't read run figures are pro-rated and projected for tax. Approval above `hr_payroll.payroll.approval_limit` adds a management step (workflow condition). Employees without a bank account are paid in cash and listed on the cash sheet (open question 1); payslips are e-mailed on Mark paid with an opt-out (question 3) — as a summary message, the PDF prints from the run (attaching PDFs per employee waits for the messaging attachment support). Bank advice is a generic CSV per bank written by the browser; bank-specific formats stay a plugin. Known values: gross 50,000 → tax 417, net 46,583; gross 150,000 with 10 h overtime and 2 days absent → tax 10,778, net 132,875.85; bonus 18,000 tax on the difference.
 
 ## Phase 8 — BD Compliance & Payments
 | ID | Task | Size | AC |
 |---|---|---|---|
-| P8-01 | VAT rate tables (incl. apartment slabs), VAT on transactions | M | |
+| P8-01 | VAT rate tables (incl. apartment slabs), VAT on transactions | M | Built |
 | P8-02 | Mushak 6.3, 6.6, 6.1/6.2 templates & registers; 9.1 working export | L | Verified against current NBR formats |
-| P8-03 | VDS/TDS certificates and payables | M | |
-| P8-04 | SSLCommerz adapter (sandbox), payment links, public pay page, IPN + validation API, auto-collection | L | Sandbox E2E; duplicate IPN idempotent |
-| P8-05 | Gateway settlement import | S | |
+| P8-03 | VDS/TDS certificates and payables | M | Built |
+| P8-04 | SSLCommerz adapter (sandbox), payment links, public pay page, IPN + validation API, auto-collection | L | Sandbox E2E; duplicate IPN idempotent — Built (duplicate IPN idempotent tested; live sandbox run waits for the sandbox store credentials) |
+| P8-05 | Gateway settlement import | S | Built |
+
+**Decisions (P8-01, P8-03, 2026-12-09):** BD compliance is its own module `bd_compliance` (depends on core-admin and accounting); real estate takes the property VAT rate and purchase the VDS / TDS rates through ports erp-api wires to its service, so neither depends on it. Property VAT is **added on top of the price on price dues only** (business decision 2026-12-09; setting `added` | `none`, "included" not built): VAT dues are schedule rows of type `vat` linked to their price due, so allocation, overdue, statements and prints work unchanged; the VAT part leaves the customer's account when it is allocated (like penalties), which keeps the advance, revenue and refunds VAT-free. VAT is accounted as received (cash basis) — to be confirmed with the client's VAT adviser; VAT paid is not refunded on cancellation. The withholding register is written synchronously by the provider in the bill's transaction (exact, no worker lag) rather than from the outbox events, which stay for other consumers; a deposited or certified deduction blocks cancelling its bill. Standard rates are vendor data loaded on request and must be checked against the law in force before go-live. Mushak forms (6.3, 6.6, 6.1/6.2, 9.1) are P8-02.
+
+**Decisions (P8-04, P8-05, 2026-12-10):** P8-02 (Mushak forms) is deferred by the user until the official current NBR forms are available; P8-04 / P8-05 came first. Online payments are the module `payments_sslcommerz` (depends on real estate, accounting, core-admin); real estate's collections give it the dues (`payable`) and make the receipt (`receive`, idempotency key `pay:<tran_id>`) through a port. The gateway set-up is a company record, not settings, because the store password is a secret (sealed like SMTP/SMS secrets, decided P1-10) — editable by the client's admin. Links keep only a token hash and are shown once. Nothing posted by the gateway or the browser is trusted: the validation API confirms each payment (the undocumented `verify_sign` is not relied on); a mismatch or high risk goes to review, never to a receipt. One payment is capped at SSLCommerz's 500,000 taka; "what is due" links pay up to the cap. Receipts go into a bank-type clearing account (1113) until the settlement report moves them to the bank less charges (5401). Payment attempts run inside the request (the gateway session call is short); a "Check with the gateway" button covers a lost IPN (no background poller yet). Group-housing member portal payments remain to do.
 
 ## Phase 9 — Hardening, protection, deployment
 | ID | Task | Size | AC |
 |---|---|---|---|
-| P9-01 | Release build pipeline: esbuild bundles, obfuscation profiles, bytenode, no source maps | L | Image contains no `.ts`/readable source of licensing |
-| P9-02 | Integrity manifest + self-check + metadata hash verification | M | Modified file detected → reported + delayed readonly |
-| P9-03 | Watermarking per instance | S | Watermark visible in PDF metadata/header |
-| P9-04 | Distroless images, cosign signing, private registry with instance tokens | M | Unsigned image refused by agent |
-| P9-05 | Installer CLI (install/status/update/backup/restore/doctor/support-token) | L | Fresh Ubuntu VM install in < 15 min |
-| P9-06 | Update flow with backup + auto rollback | L | Failed health check rolls back |
+| P9-01 | Release build pipeline: esbuild bundles, obfuscation profiles, bytenode, no source maps | L | Image contains no `.ts`/readable source of licensing — Built (the image build runs the release check and fails on it) |
+| P9-02 | Integrity manifest + self-check + metadata hash verification | M | Modified file detected → reported + delayed readonly — Built (failure recorded, reported in the heartbeat as an alert, read-only after the heartbeat grace days; edited metadata replaced by the signed copy) |
+| P9-03 | Watermarking per instance | S | Watermark visible in PDF metadata/header — Built (`X-Nexus-Build` header, PDF document information, page meta tag) |
+| P9-04 | Distroless images, cosign signing, private registry with instance tokens | M | Unsigned image refused by agent — Built (verified with a real registry and cosign: signed passes, unsigned and wrong-key refused) |
+| P9-05 | Installer CLI (install/status/update/backup/restore/doctor/support-token) | L | Fresh Ubuntu VM install in < 15 min — Built (install, status, update, backup/restore, doctor, support-token, uninstall; single binary from the release workflow; real Docker install verified on a PC; the timed Ubuntu VM run waits for the first published release) |
+| P9-06 | Update flow with backup + auto rollback | L | Failed health check rolls back — Built (verified with Docker: an unhealthy new version is rolled back to the previous images with the database restored from the pre-update backup, and reported to the control plane) |
 | P9-07 | Backup scheduling, retention, restore test | M | |
 | P9-08 | Security pass: Semgrep, Trivy, headers, rate limits, pen-test fixes | M | No high findings |
 | P9-09 | Performance pass with demo dataset (k6), indexes, PgBouncer option | M | NFRs in 01 §7 met |
@@ -225,6 +231,34 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 | P9-11 | User docs (EN/BN) + admin guide + implementation playbook | M | |
 | P9-12 | UX hardening pass: run §12 checklist across all screens, fix gaps; axe + Lighthouse budgets; BN copy review by native speaker | L | 14 | All screens pass checklists; LCP/INP/CLS within budget |
 | P9-13 | Usability testing with 5 users per persona; fix findings; in-app feedback, onboarding checklist, what's-new panel | M | 14 §10, §14 | Task success ≥ 90%; receive payment < 30 s |
+
+**Decisions (P9-01, P9-04, 2026-12-13):**
+- **Registry and signing key.** The registry is **self-hosted** Distribution v3 on the Control Plane VPS. control-api is its token server, and issues and revokes a pull token per instance. The cosign key is an **encrypted key file** held in CI secrets or on the vendor build machine; its public key is compiled into the agent. Both are free.
+- **Registry trust uses a JWKS file, not a certificate.** It is generated by `registry:key` with Node only, so no openssl or CA steps are needed.
+- **Release bundles.**
+  - Bundles are CommonJS, one per entry.
+  - Obfuscation runs per workspace file before bundling, which keeps third-party code fast.
+  - Bytecode is compiled on each image's own Node (distroless is Node 24.14).
+  - Entry files use `async main()` (no top-level `await` in CJS).
+  - Next.js server chunks are not obfuscated (05 §2.4).
+- **Runtime images.** erp-worker stays on Node slim + Chromium (Playwright's `--no-sandbox` default), user `node`, read-only root.
+- **Runtime compose.** `deploy/runtime/compose.yaml` defaults to dev mode, so any PC with Docker can run the product for tests and demos. Production values come from `.env` (the installer writes it in P9-05).
+
+**Decisions (P9-02, P9-03, 2026-12-13):**
+- **Integrity key.** A separate Ed25519 integrity key signs the manifests (not the license or package key), so it can live with the image build. It is a CI secret passed to the build as a BuildKit secret. In-house code, free.
+- **The read-only delay is the license's heartbeat grace** (default 14 days). No new license field is needed, and the vendor sees the alert from the first heartbeat.
+- **Metadata.** The signed token is kept with each installed package, and licensed runtimes use the overlay **from the token**, so a database edit can't change behaviour. Packages installed before P9-02 must be published once more.
+- **No HMAC of database license state and no `meta_effective` table** (05 §6.1 gives the reasons).
+- **Watermark.** The watermark goes in the API header, the PDF document information (in-house incremental update, no PDF library) and a page meta tag. No per-client JS bundles: images are shared and signed once.
+
+
+**Decisions (P9-05, P9-06, 2026-12-13):**
+- **Updates run on the host, not in the agent.** The `nexus` tool does the Docker work from a systemd timer; the agent only checks the signed offer and reports. Giving a container the Docker socket would make it root on the host.
+- **Core schema before activation.** The license fingerprint needs the database identity, which the core migration creates. So install runs the core migration, activates, then migrates the licensed modules.
+- **Back up after stopping.** The pre-update backup is taken after the app is stopped, so a rollback loses nothing. A rollback always restores the database, because a failed migration may have changed it half-way.
+- **Images by digest, checked by the tool.** The installer checks cosign signatures itself (licensing `RegistryClient` + compiled-in key) before anything is pulled, and `.env` holds digests, never tags.
+- **Single executable with Node SEA**, built in the Dockerfile on the release Node. postject (Node.js project, MIT) is used only at build time. Free.
+- **support-token = a redacted local bundle and a code.** There is no upload service: the client sends the file. This costs nothing to run.
 
 ---
 

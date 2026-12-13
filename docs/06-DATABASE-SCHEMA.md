@@ -109,9 +109,10 @@ Constraints beyond the columns:
 api_keys(id, tenant_id, name, key_hash, scopes text[], expires_at, last_used_at)
 
 -- metadata
-meta_packages(id, version int, hash, signature, overlay jsonb, installed_at, installed_by, status)
+meta_packages(id, version int, hash, signature, overlay jsonb, signed text, installed_at, installed_by, status)   -- signed: the package JWS as installed; licensed runtimes use its overlay (P9-02)
 meta_effective(id, version_hash, payload jsonb, signature_ref, created_at, active bool)
 meta_ddl_log(id, package_version, statement text, executed_at, success, error)   -- instance-wide: RLS on, no grants (owner only)
+integrity_state(component pk, status ok|failed, problems jsonb, first_failed_at, checked_at)   -- P9-02: owner only; the app calls nexus_integrity_report(component, ok, problems) / nexus_integrity_state() (SECURITY DEFINER)
 license_clock(id = 1, db_identity, max_seen)   -- P3-05: instance-wide, owner only; the app calls nexus_license_state() / nexus_license_seen(ts) (SECURITY DEFINER)
 user_views(id, user_id, view_key, entity, config jsonb, is_default)
 
@@ -214,10 +215,10 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 | CRM | `crm_leads`, `crm_activities`, `crm_site_visits`, `crm_sources` |
 | Purchase | `pur_requisitions`, `pur_requisition_lines`, `pur_quotations`, `pur_orders`, `pur_order_lines`, `pur_grns`, `pur_grn_lines`, `pur_bills`, `pur_bill_lines` — built P6-03: `pur_requisitions`, `pur_requisition_lines`, `pur_quotations`, `pur_quotation_lines`, `pur_comparisons`, `pur_comparison_lines`, `pur_orders`, `pur_order_lines`; built P6-04: `pur_grns`, `pur_grn_lines`, `pur_bills`, `pur_bill_lines`; built P6-06: `pur_work_orders`, `pur_work_order_lines`, `pur_contractor_advances`, `pur_running_bills`, `pur_running_bill_lines` |
 | Inventory | `inv_uoms`, `inv_item_categories`, `inv_items`, `inv_item_uoms`, `inv_warehouses`, `inv_stock_moves`, `inv_stock_balances`, `inv_stock_openings`, `inv_stock_opening_lines` (built P6-01, P6-02); `inv_stock_issues`, `inv_stock_transfers`, `inv_stock_adjustments`, `inv_stock_counts` with their `_lines` (built P6-05) |
-| Sales (general) | `sal_invoices`, `sal_invoice_lines`, `sal_receipts` |
+| Sales (general) | `sal_price_lists`, `sal_price_list_items`, `sal_quotations`, `sal_quotation_lines`, `sal_invoices`, `sal_invoice_lines`, `sal_credit_notes`, `sal_credit_note_lines`, `sal_receipts`, `sal_receipt_allocations`, `sal_credit_allocations` (built P7-06) |
 | HR & Payroll | `hr_departments`, `hr_designations`, `hr_grades`, `hr_shifts`, `hr_employees`, `hr_employee_events`, `hr_holidays`, `hr_leave_types`, `hr_leave_balances`, `hr_leaves` (built P7-01, P7-02); `hr_attendance`, `hr_attendance_imports`, `hr_attendance_adjustments` (built P7-03); `hr_salary_components`, `hr_salary_structures`, `hr_salary_structure_lines`, `hr_employee_salaries`, `hr_employee_salary_lines` (built P7-04); `hr_payroll_runs`, `hr_payslips`, `hr_payslip_lines`, `hr_pay_adjustments`, `hr_loans`, `hr_tax_slabs`, `hr_tax_declarations` (built P7-05) |
-| BD Compliance | `bd_vat_registrations`, `bd_mushak_returns`, `bd_vds_certificates`, `bd_tds_certificates` |
-| Payments | `pay_gateways`, `pay_transactions`, `pay_links` |
+| BD Compliance | `bd_vat_rates`, `bd_withholding_rates`, `bd_withholding_slabs`, `bd_party_tax_profiles`, `bd_withholdings`, `bd_tax_deposits`, `bd_tax_deposit_lines`, `bd_certificates`, `bd_certificate_lines` (built P8-01, P8-03); Mushak returns come with P8-02. The company's BIN / TIN are on `companies` |
+| Payments | `pay_gateways`, `pay_links`, `pay_transactions`, `pay_settlements`, `pay_settlement_lines` (built P8-04, P8-05) |
 
 `modules/purchase/migrations/0000_purchase_core.sql` (P6-03; company-scoped, standard columns, RLS):
 - `pur_requisitions` (series `pur.requisition` `PR`, `requisition_date`, warehouse/site, `required_by` ≥ date, `priority normal | urgent`, `purpose`, `status draft | pending_approval | approved | closed | cancelled`, `order_status none | partial | ordered`, `line_count`, `estimated_total`, `approved_on`) with `pur_requisition_lines` (item, unit, `qty` > 0, `base_qty`, `est_rate`, `est_amount`, `ordered_qty` ≤ `base_qty`, kept by the service).
@@ -374,6 +375,35 @@ Defined in each module spec (`08-MODULES/*.md`), which is **authoritative**. Thi
 - `crm_leads` (name, phone, `phone_normalized` set by trigger `crm_lead_phone` = the last 10 digits, so `+8801711-000000` and `01711000000` are the same, email, source, project, unit type, budget range `numeric(18,2)`, preferences, salesperson (party), `status new | contacted | site_visit_scheduled | visited | negotiating | won | lost`, lost reason + note, `next_follow_up`, `party_id` after conversion, `booking_id` when won); **unique index** `crm_leads_phone_uq (company_id, phone_normalized) where deleted_at is null` — one lead per phone.
 - `crm_activities` (lead, `activity_type call | sms | email | meeting | whatsapp | note | web`, `happened_at`, `summary`, `outcome`, `next_follow_up`), `crm_site_visits` (lead, project, `scheduled_at`, `status scheduled | done | no_show | cancelled`, feedback).
 - `crm_capture_keys` (label, source, `key_prefix`, `key_hash` sha-256 — unique; the key itself is shown once and never stored, `active`, `last_used_at`, `use_count`).
+
+### 3.9 Sales — general (built P7-06)
+`modules/sales/migrations/0000_sales_core.sql` (standard columns, RLS):
+- `sal_price_lists` (code, name, customer `party_id` — none = for everyone, `valid_from`/`valid_to`, `is_default`, `active`, `item_count`) + `sal_price_list_items` (item, UoM, `rate numeric(18,2)`, `vat_pct`); an item once per list; one default list; overlapping live lists for the same customer refused.
+- `sal_quotations` (doc no. `QT`, customer, date, `valid_until`, totals, `status draft | sent | accepted | rejected | invoiced | cancelled`, `invoice_id`) + `sal_quotation_lines`.
+- `sal_invoices` (doc no. `INV`, `invoice_date`, `due_date` (from the `sales.payment_terms_days` setting when empty), customer, quotation, price list, warehouse, cost centre, reference, `line_count`, `discount_total`, `taxable_total`, `vat_total`, `total`, `cost_total`, `received`, `credited`, `outstanding`, `payment_status unpaid | partial | paid`, `status draft | posted | cancelled`, `voucher_id`, `posted_on`, `cancelled_on`, `cancel_reason`) + `sal_invoice_lines` (stocked item or free-text description, UoM, `qty`/`base_qty numeric(18,4)`, rate, `discount_pct`, `vat_pct`, `discount`, `taxable`, `vat`, `amount`, cost centre, `unit_cost`, `cost` (at posting), `credited_qty`).
+- `sal_credit_notes` (doc no. `SCN`, `credit_date`, invoice, customer, reason, `return_to_stock`, warehouse, totals, `cost_total` (back to stock), `applied`, `unapplied`, `status draft | pending_approval | posted | cancelled`, voucher, posted/cancelled on) + `sal_credit_note_lines` (invoice line, qty ≤ what is left uncredited, rate — default the line's net rate, VAT, cost).
+- `sal_receipts` (doc no. `SR`, `receipt_date`, customer, `method cash | bank_transfer | cheque | mobile`, `deposit_account_id` (a cash/bank account), `reference_no`, `amount` received, `vds_amount`, `ait_amount` withheld by the customer, `settled` = amount + VDS + AIT, `allocated`, `unallocated`, `status draft | posted | cancelled`, voucher) + `sal_receipt_allocations` (receipt, invoice, `amount > 0`).
+- `sal_credit_allocations` (credit note, invoice, `amount > 0`). An invoice's `received`/`credited` are the sums of the allocations of posted, not cancelled receipts and credit notes.
+- Report views (`security_invoker`): `rpt_sal_register` (posted invoices, credit notes as negative rows), `rpt_sal_aging` (posted invoices still owing, by days past due as of today: `not_due`, `d1_30`, `d31_60`, `d61_90`, `over_90`), `rpt_sal_vat_output` (VAT per line by rate, with the customer's BIN; credit notes negative).
+
+### 3.10 BD compliance (built P8-01, P8-03)
+`modules/bd-compliance/migrations/0000_bd_compliance.sql` (standard columns, RLS):
+- `bd_vat_rates` (code unique per company, name, `kind standard | reduced | zero | exempt | property`, `rate` %, for property rates `property_kind apartment | plot | commercial | parking`, `area_from` / `area_to` sft (inclusive, empty = open), `districts` (comma separated, empty = anywhere), `valid_from` / `valid_to`, `active`).
+- `bd_withholding_rates` (`kind vds | tds`, code unique per kind — service code or ITA section, name, `applies_to goods | services | both`, `is_default` (one active default per kind and use), `rate`, `rate_no_tin`, `min_amount`, validity, `slab_count`) + `bd_withholding_slabs` (rate, `amount_from`, `amount_to` (empty = no limit), `rate`).
+- `bd_party_tax_profiles` (party unique per company, `vds_rate_id`, `tds_rate_id`, `vds_exempt`, `tds_exempt`).
+- `bd_withholdings` — the register (`kind`, party, `source_entity` `purchase.bill` | `purchase.running_bill`, `source_id`, `source_doc_no`, `source_date`, `base_amount` (before VAT), `rate`, `amount > 0`, `status open | deposited | cancelled`, `deposit_id`, `certificate_id`, `cancelled_on`); one live row per source and kind (unique index); written in the transaction that posts or cancels the bill.
+- `bd_tax_deposits` (doc no. `TCH`, `kind`, `deposit_date`, period, `challan_no` (needed to post), `challan_date`, `bank_name`, `account_id` (cash / bank), `amount`, `line_count`, `status draft | posted | cancelled`, voucher, posted / cancelled on, reason) + `bd_tax_deposit_lines` (deduction, party, document, amount).
+- `bd_certificates` (doc no. `WHC`, `kind`, party, `issue_date`, period, `base_amount`, `amount`, `status draft | issued | cancelled`, issued / cancelled on) + `bd_certificate_lines` (deduction, document, date, base, amount).
+- Views `rpt_bd_withholdings` (the register with supplier TIN / BIN, challan and certificate) and `rpt_bd_withholdings_open` (not yet deposited).
+
+`modules/real-estate/migrations/0006_real_estate_property_vat.sql` (P8-01): `re_schedules.due_type` adds `vat`; `vat_for` (the price due a VAT due belongs to; set exactly on `vat` dues); a VAT due of a milestone may wait without a date; `re_bookings.vat_pct` / `vat_code` (the property VAT fixed when the booking is confirmed).
+
+### 3.11 Online payments (built P8-04, P8-05)
+`modules/payments-sslcommerz/migrations/0000_payments_sslcommerz.sql` (standard columns, RLS):
+- `pay_gateways` (one per company and gateway `sslcommerz`; `mode sandbox | live`, `store_id`, `secrets_enc` — the store password sealed with the integration secret box (AES-256-GCM, tenant and row bound; never returned), `public_url` (this ERP's address for links and callbacks), `clearing_account_id` (a cash / bank-type account), `charges_account_id`, `link_valid_days` 1–90, `active`, `tested_at`, `test_result`).
+- `pay_links` (booking, sale, party, `doc_no`, `unit_code`, `amount_kind due_now | fixed`, `amount` (fixed only), `token_hash` (SHA-256 of a 32-byte random token; unique — the token itself is shown once), `expires_at`, `status active | cancelled`, `sent_to` / `sent_at`, `paid_amount`, `paid_at` (paid = a payment went through), `cancel_reason`).
+- `pay_transactions` (link, gateway, booking, party, `tran_id` unique (24 characters), `mode`, `amount`, `currency` BDT, `status initiated | valid | failed | cancelled | expired | review`, `session_key`, the gateway's `val_id`, `bank_tran_id`, `card_type`, `card_brand`, `store_amount`, `risk_level` / `risk_title`, `tran_date`, `validated_at`, `ipn_count`, `collection_id` / `collection_no` (the money receipt), `settlement_id`, `fee`, `error`, `raw` — the validation answer).
+- `pay_settlements` (doc no. `GS`, `settlement_date`, `bank_account_id`, `file_name`, `reference`, `gross`, `fee`, `net`, `line_count`, `status posted | cancelled`, voucher, cancelled on / reason) + `pay_settlement_lines` (transaction, `tran_id`, `gross`, `fee`, `net`; fee + net = gross).
 
 ## 4. Ledger design (core of financial integrity)
 - `acc_vouchers` (header) + `acc_voucher_lines` (Dr/Cr lines). Posting creates `acc_ledger_entries` (one per line, denormalized with account, party, cost_center, project, date, amounts in transaction & base currency).

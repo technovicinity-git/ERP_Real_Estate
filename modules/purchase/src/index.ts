@@ -9,6 +9,7 @@ export {
   type BillInput,
   BillService,
   settingsWithholding,
+  type WithheldDocument,
   type WithholdingProvider,
 } from './bill-service.js';
 export { BILL_AGGREGATE, billCancelled, billPosted } from './events.js';

@@ -23,6 +23,7 @@ const CORE_TABLES = [
   'delegations',
   'files',
   'integration_providers',
+  'integrity_state',
   'job_runs',
   'license_clock',
   'message_log',
@@ -58,7 +59,7 @@ const CORE_TABLES = [
 ];
 
 /** Instance-wide tables: RLS on, no policy, no grants — the app role can't touch them. */
-const INSTANCE_TABLES = ['license_clock', 'meta_ddl_log'];
+const INSTANCE_TABLES = ['integrity_state', 'license_clock', 'meta_ddl_log'];
 
 let db: TestDatabase;
 let client: pg.Client;

@@ -31,6 +31,7 @@ import { useState } from 'react';
 
 import { useVendorPermissions } from '../auth/hooks';
 import { ErrorAlert, QueryBlock } from '../console/common';
+import { RegistryTokensSection } from '../instances/RegistryTokensSection';
 import { Prop } from '../studio/kit';
 import { useCreateRelease, useReleaseAction, useReleases } from './hooks';
 
@@ -159,6 +160,7 @@ export function ReleasesPage() {
           </div>
         )}
       </QueryBlock>
+      <RegistryTokensSection instanceId={null} />
       <NewReleaseDialog open={creating} onOpenChange={setCreating} />
       <Dialog open={yanking !== null} onOpenChange={(o) => !o && setYanking(null)}>
         <DialogContent closeLabel={t('cp.cancel')}>

@@ -43,6 +43,15 @@ Pipeline in CI (never on client machines):
 - Next.js `output: 'standalone'`, `productionBrowserSourceMaps: false`, minified; server chunks obfuscated (medium).
 - The UI without the licensed API is useless.
 
+### 2.4 Built (P9-01 / P9-04)
+- **`packages/release-tools`** (`nexus-release`, build-time only): `bundle <apps>` bundles each app's `tsc` output with esbuild into one minified CommonJS file per entry (erp-api: `server`, `db-migrate`, `db-seed`; erp-worker: `worker`; agent: `agent`), with no source maps and no comments. Our own files (apps, packages, modules) are obfuscated **file by file before bundling**: the **high** profile covers `packages/licensing`, the metadata merger (`core-metadata/merge`) and the package/overlay apply (`engine/metadata-apply`); the **medium** profile covers the rest. Third-party libraries are only minified. Native or optional packages (`@node-rs/argon2`, the Playwright driver) stay external: a generated `package.json` pins their exact versions and the image build installs them.
+- Bytecode: `bytecode <dir>` compiles every entry to `.jsc`. The `.js` left behind is a two-line loader. Bytecode only runs on the Node that compiled it, so each image compiles **on its own runtime base**: distroless images compile on the matching `debug` variant (distroless ships Node 24.14; the repository pins 24.23 for development).
+- `check <dir> --bytecode` is the AC check, and the image build fails on it. It fails on any of: `.ts` or `.d.ts` files, `.map` files, `sourceMappingURL` comments, an entry without `.jsc`, an entry still shipping source, or any function or class name of `packages/licensing` readable in a shipped file.
+- Entry files can't use top-level `await`, because CommonJS bytecode has none. They run an `async main()` instead.
+- **Release keys** (§3.1): `bundle --keys-dir deploy/release-keys --require-keys` compiles the license public keys (`license-keys.json`: the `license`, `package` and `release` keys; the release key verifies update offers, P9-06) and the cosign public key(s) (`image-signing.pub`) into `EMBEDDED_LICENSE_KEYS` / `EMBEDDED_IMAGE_SIGNING_KEYS`. Production trusts only those. CI builds with `RELEASE=1`, so a release without either key fails.
+- **Image signatures**: `verifyImageSignature` in `packages/licensing` checks cosign "simple signing" signatures. It reads the `sha256-<digest>.sig` artifact in the same repository: the payload must name the image's digest, and the ECDSA P-256 signature must verify with a compiled-in key. The agent's `RegistryClient` fetches them through the registry's token flow; `agent verify-image <ref@sha256:…>` refuses an unsigned image or one signed with another key. This was verified against a real Distribution v3 registry and cosign v2.4.1.
+- **erp-web:** Next.js standalone output with no browser source maps, minified. Its server chunks are **not obfuscated**. They hold no business rules or licence logic (the renderer only calls the API, §2.2), and rewriting Next's chunks risks breaking the framework. This is a deliberate deviation from "server chunks obfuscated (medium)" above.
+
 ### 2.3 Database
 - Business data belongs to the client — do **not** encrypt their data to lock them in (legal and ethical risk). They must always be able to export their data.
 - Protect **your IP** in the DB: system metadata tables contain the effective metadata which is derived from signed packages; tampering is detected (§6).
@@ -117,7 +126,7 @@ Agent (every 24h) ──POST /v1/heartbeat {lid, installId, fingerprint, version
 - **Issue / renew / revoke** (`src/licensing/service.ts`): issued from an **active** subscription of the instance's client whose selection still resolves; expires at the end of the chosen day in Asia/Dhaka (default: the subscription end); an **activation key** `NX-XXXXX-…` is returned once (only its SHA-256 is stored). Issuing supersedes the instance's live licenses; a renewal keeps the install binding (no re-activation). Revoke needs a reason. "Allow re-activation" lets one activation from a new fingerprint through.
 - **Activation** `POST /v1/activate {licenseKey, installId, fingerprint, domain, agentPublicKey}`: unknown key → 404; revoked/superseded/expired → 403; bound to another fingerprint without approval → 409 + `fingerprint_mismatch` alert; else the license is re-signed with installId, fingerprint and agent key, the instance becomes `active`, every attempt is recorded.
 - **Heartbeat** `POST /v1/heartbeat` (body §4, header `X-Agent-Signature` = Ed25519 over `canonicalJson(body)` with the bound agent key): bad signature → 401 + alert; `ts` more than 15 min off → 400; a nonce seen before → 409 + `replay` alert. Answer `{answer: <JWS nexus-heartbeat+jws>}` with `status` `ok | renewed (newLicense) | revoked | reactivate`, the request's `nonce` and `serverTime`. The same license from another fingerprint → `reactivate` and a **`duplicate_fingerprint`** alert when the bound machine heartbeated within 72 h (else `fingerprint_mismatch`); named users over the limit → `over_user_limit`. Alerts: `GET /cp/v1/alerts`, resolve with `POST /cp/v1/alerts/:id/resolve`.
-- Heartbeats may also carry `dbSizeMb`, `diskFreeMb`, `diskTotalMb` (the agent reads the data disk with `statfs`), `errors24h` and `lastBackup {at, ok}` — all optional; they feed the monitoring rules (04 §6, P3-14).
+- Heartbeats may also carry `dbSizeMb`, `diskFreeMb`, `diskTotalMb` (the agent reads the data disk with `statfs`), `errors24h` and `lastBackup {at, ok}` — all optional; they feed the monitoring rules (04 §6, P3-14). Since P9-02 they also carry `integrity {status: ok|failed, failedSince, problems}` (§6.1), which opens or resolves an `integrity_failed` alert.
 - Not yet: the registry pull token at activation (P3-12/P3-14), offline activation files.
 
 ### 4.2 Built (P3-05 / P3-06)
@@ -137,9 +146,43 @@ Agent (every 24h) ──POST /v1/heartbeat {lid, installId, fingerprint, version
 - License state cached in DB is HMAC'd with a key derived from license + install id.
 - Detection events are reported in heartbeat (`integrity: failed`) rather than crashing immediately (avoid giving attackers a clear signal), and lead to read-only after a delay.
 
+### 6.1 Built (P9-02)
+- **Integrity manifest.** The image build writes `integrity.jws` in each app folder after the bytecode step (`nexus-release integrity <dirs> --key …`, Dockerfile). It lists the SHA-256 of every file and is signed with the **integrity key** (EdDSA, kid `integrity-<12 hex>`, `typ nexus-integrity+jws`). Without a key the build writes an unsigned `integrity.json` (development builds). `RELEASE=1` requires the key, and the release check (`check --integrity`) fails without a manifest.
+- **Self-check.** erp-api, erp-worker and the agent (`agent run`) check their own folder at start and every 6 hours (`startIntegrityChecks` in `@nexus/engine`). A check reports:
+  - code files (`.js .cjs .mjs .jsc .node .json`) that are modified, missing or added;
+  - a manifest whose signature doesn't verify with the compiled-in key (`EMBEDDED_INTEGRITY_KEYS`; development: `INTEGRITY_PUBLIC_KEYS_FILE`).
+
+  In production a missing or unsigned manifest is a failure. A development run without a manifest is `skipped` and records nothing.
+- **Recorded, not crashed.** Results go to `integrity_state`, one row per component (`erp-api | erp-worker | agent | metadata`). The app role reaches it only through `nexus_integrity_report()` and `nexus_integrity_state()` (SECURITY DEFINER, core migration 0022). The first failure time is kept until a clean check.
+- **Delayed read-only.** `evaluateLicense` adds the reason `integrity_failed` and turns read-only `grace.heartbeatDays` (default 14) after the first failure. Nothing is shown before that, so an attacker gets no clear signal. A clean check brings the license back.
+- **Reported to the vendor.** The heartbeat carries `integrity {status, failedSince, problems ≤ 50}`. control-api keeps one open **critical** `integrity_failed` alert per instance, resolved by the first heartbeat that reports clean (control migration 0006).
+- **Metadata verification.** `meta_packages.signed` keeps the package JWS the agent installed. In a licensed install, erp-api and the worker re-verify the stored token on every load (package key, instance, version) and **use the overlay from the token**:
+  - an overlay edited in the database is reported (component `metadata`) and ignored;
+  - a package whose token doesn't verify is refused, and the newest older package that verifies is used (up to 5 back), else the base metadata.
+
+  Dev mode trusts the rows. This path skips the Valkey metadata cache.
+- **Upgrade note.** Packages installed before P9-02 have no `signed` copy and are refused in a licensed install. Publish once more from the Studio after upgrading.
+- **Deviations from the list above.**
+  - No `meta_effective` table: effective metadata is merged in memory from the verified package.
+  - No HMAC of license state in the database: the license state lives in signed files in the agent's state folder, and the database holds only the identity and the max-seen time behind SECURITY DEFINER functions. An HMAC key the runtime itself holds would add nothing against someone who controls the runtime.
+  - erp-web has no integrity manifest (Next.js server chunks, §2.4). Its files are covered by the image signature (P9-04).
+
 ## 7. Watermarking (L6)
 - Each client build/license carries a unique `watermark`. The runtime embeds it in: HTTP response header hash (`X-Nexus-Build`), generated PDFs metadata, HTML meta tag, and in subtle, stable form in the JS bundle served to that client (per-instance build hash).
 - If a copy appears elsewhere, the watermark identifies the source client → contract enforcement.
+
+### 7.1 Built (P9-03)
+- **Build tag** = `<runtime version>+<watermark>`. The watermark is the license's `watermark` (`wm_<16 hex>`, generated per license by the control plane). It reads `dev` in dev mode and `unlicensed` without a valid license.
+- **API:** `X-Nexus-Build` on every erp-api response, and `GET /api/v1/build` → `{build}` (no session).
+- **PDFs:** every PDF the worker prints (print templates, report PDFs, scheduled reports) gets these document information entries:
+  - Creator `Nexus ERP`;
+  - Producer `Nexus ERP <version> (Chromium)`;
+  - Keywords `nexus-build:<tag>`;
+  - a custom `/NexusBuild` entry.
+
+  They are written as a PDF incremental update by `stampPdfInfo` in `@nexus/core-print` (in-house, no dependency). The original bytes, the title and the dates are kept.
+- **Pages:** erp-web renders `<meta name="nexus-build" content="<tag>">` on every page. The root layout reads it server-side from erp-api (`ERP_API_URL`), caches it for 10 minutes, and renders without it when the API doesn't answer within 1.5 s.
+- **Deviation:** no per-instance hash inside the JS bundle. All clients run the same signed images (P9-04); a per-client bundle would need a per-client image build and signature. The header, PDF entries and meta tag carry the watermark instead.
 
 ## 8. Server-side dependence (L7)
 Services that live only on vendor cloud and are called by runtime (optional but recommended):

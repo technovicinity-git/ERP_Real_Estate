@@ -90,6 +90,11 @@ function ApiProviders({ children }: { children: ReactNode }) {
           toast.error(tr('errors.network'), { id: 'network-error' });
           return;
         }
+        // An update is running (10 §5): the proxy answers MAINTENANCE until it is done.
+        if (isApiError(error) && error.code === 'MAINTENANCE') {
+          toast.info(tr('errors.maintenance'), { id: 'maintenance' });
+          return;
+        }
         const ref = isApiError(error) ? error.requestId : undefined;
         toast.error(ref ? tr('errors.unexpected', { ref }) : tr('errors.unexpectedNoRef'), {
           id: 'unexpected-error',
@@ -109,7 +114,7 @@ function ApiProviders({ children }: { children: ReactNode }) {
       // navigation, so nothing of the previous session stays in memory.
       onSessionExpired: (error) => {
         const { pathname, search } = window.location;
-        if (SIGN_IN_PATHS.has(pathname)) return;
+        if (SIGN_IN_PATHS.has(pathname) || pathname.startsWith('/pay/')) return;
         const here = `${pathname}${search}`;
         // Password accepted, code still due (P1-03): back to the code step, not sign-in.
         if (isApiError(error) && error.code === 'MFA_REQUIRED') {

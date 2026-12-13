@@ -11,6 +11,7 @@ import { loadConfig } from './config.js';
 import { createControlDb } from './db/client.js';
 import { LicenseService } from './licensing/service.js';
 import { MonitoringService } from './monitoring/service.js';
+import { registryAuthFromFiles, RegistryTokenService } from './registry/service.js';
 import { ReleaseService } from './releases/service.js';
 import { LocalFileKeyProvider, Signer } from './signing/keyring.js';
 import { StudioService } from './studio/service.js';
@@ -40,6 +41,7 @@ const releases = new ReleaseService(database.db, signer);
 await releases.ensureCurrent();
 const studio = new StudioService(database.db, clients, catalog, signer, undefined, releases);
 const monitoring = new MonitoringService(database.db, releases);
+const registry = new RegistryTokenService(database.db, registryAuthFromFiles(config.registry));
 const app = createApp({
   logger,
   readiness,
@@ -47,7 +49,7 @@ const app = createApp({
   counters,
   trustProxy: config.trustProxy,
   ipAllowlist: config.ipAllowlist,
-  services: { clients, catalog, licenses, signer, studio, releases, monitoring },
+  services: { clients, catalog, licenses, signer, studio, releases, monitoring, registry },
 });
 
 // Monitoring rules (04 §6): every 10 minutes; one instance at a time is enough for a fleet.

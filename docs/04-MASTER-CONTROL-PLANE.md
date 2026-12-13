@@ -202,6 +202,8 @@ Rollback = publish a previous package content as a new version.
 
 **Built (P3-14)** — `releases` (version, channel, changelog, image digests, min DB version, **module manifests snapshot** + hash, status draft → published → yanked, release-key signed manifest `nexus-release+jws`, audit). The running build registers itself at start (draft); CI registers other builds with their manifests (`POST /releases {…, manifests}`). Console **Releases** lists versions with instance counts; publish/yank need `cp.release.write`. Rollout to instances (image pull, migrations, health checks) comes with the installer/agent update work.
 
+**Built (P9-06)** — instances pull their next release: `ReleaseService.offerFor` offers only **published** releases newer than the running version, on the instance's channel (beta instances also get stable), reachable from the running version by `minDbVersion` (otherwise the intermediate release is offered first), newest first; an explicit `--version` must still be newer (no downgrades). The runtime reports each attempt (`instance_updates`: from, to, applied | rolled_back | failed, error, backup id, IP); a failure opens a critical `update_failed` alert, an applied update closes it and sets the instance's runtime version. The instance page lists the updates (EN/BN). Pushing an update to chosen instances immediately (instead of the nightly check) is not built; the client can run `nexus update` at once.
+
 ## 6. Monitoring rules (alerts)
 - No heartbeat for 48h → warning; 7 days → contact client.
 - Same license fingerprint mismatch / two instances using one license → alert (possible copy).

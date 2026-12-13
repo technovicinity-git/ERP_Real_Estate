@@ -33,6 +33,7 @@ describe('error codes (07 §2)', () => {
     [422, ['BUSINESS_RULE']],
     [429, ['RATE_LIMITED']],
     [500, ['INTERNAL']],
+    [503, ['MAINTENANCE']],
   ] as const)('HTTP %i ← %j', (status, codes) => {
     for (const code of codes) {
       expect(ERROR_HTTP_STATUS[code]).toBe(status);
@@ -41,7 +42,7 @@ describe('error codes (07 §2)', () => {
   });
 
   it('lists exactly the 07 §2 codes', () => {
-    expect(ERROR_CODES).toHaveLength(23);
+    expect(ERROR_CODES).toHaveLength(24);
   });
 });
 

@@ -1,0 +1,30 @@
+# Nexus image registry (docs/10 §6, P9-04) — CNCF Distribution v3 on the Control Plane VPS.
+# Pulls and pushes need a token from control-api (`/v1/registry/token`): each client install has its
+# own pull token (revocable in the console), CI has the publisher token. The registry checks those
+# JWTs with control-api's public key in jwks.json (`pnpm --filter @nexus/control-api registry:key`).
+# REGISTRY_AUTH_TOKEN_REALM (compose) sets the realm to the public control-api URL.
+version: 0.1
+log:
+  level: info
+  formatter: json
+storage:
+  filesystem:
+    rootdirectory: /var/lib/registry
+  delete:
+    enabled: true
+  maintenance:
+    uploadpurging:
+      enabled: true
+      age: 168h
+      interval: 24h
+      dryrun: false
+http:
+  addr: :5000
+  headers:
+    X-Content-Type-Options: [nosniff]
+auth:
+  token:
+    realm: https://control.example.com/v1/registry/token
+    service: nexus-registry
+    issuer: nexus-control
+    jwks: /etc/distribution/jwks.json

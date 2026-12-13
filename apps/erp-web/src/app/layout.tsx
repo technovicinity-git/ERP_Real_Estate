@@ -6,6 +6,7 @@ import { Inter, Noto_Sans_Bengali } from 'next/font/google';
 import type { ReactNode } from 'react';
 
 import { getBrandCss } from '../lib/branding';
+import { getBuildTag } from '../lib/build';
 import { getRequestLocale } from '../lib/locale';
 import { getRequestPreferences } from '../lib/preferences';
 import { Providers } from './providers';
@@ -19,8 +20,12 @@ const bengali = Noto_Sans_Bengali({
 });
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslator(await getRequestLocale());
-  return { title: t('app.name') };
+  const [t, build] = await Promise.all([
+    getRequestLocale().then((locale) => getTranslator(locale)),
+    getBuildTag(),
+  ]);
+  // The instance build watermark (05 §7, P9-03): <meta name="nexus-build">.
+  return { title: t('app.name'), ...(build ? { other: { 'nexus-build': build } } : {}) };
 }
 
 export const viewport: Viewport = {

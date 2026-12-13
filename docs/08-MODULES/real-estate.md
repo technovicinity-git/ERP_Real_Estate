@@ -71,6 +71,9 @@ The flagship module. Depends on: `core_admin`, `accounting`, `crm` (optional), `
 - **Print templates** (EN/BN, editable in Studio): allotment letter (booking; "draft" banner until confirmed), agreement for sale (parties with NID, nominees, property, price in words, schedule, standard clauses, signatures and witnesses), customer statement (ledger of dues and receipts by date with a running balance, cheques not cleared marked, money held in advance as a negative balance, coming installments, totals), handover letter (checklist, dues open if any, signatures). Print buttons on Sale 360 (agreement, statement), the booking page and the handover card.
 - Not yet: SMS opt-out per customer, a reminder log on the Sale 360 timeline, rent receipts print.
 
+## 1.8 Built (P8-01: property VAT)
+- With BD compliance and its setting at `added`, a confirmed booking fixes its unit's property VAT rate (`vat_pct`, `vat_code`) and each price due gets a `vat` due (`vat_for`) right after it; reschedules move the VAT with its due (paid VAT is never taken back). The wizard, booking page and schedule show the VAT (total, VAT on the price, total with VAT). Allocation to a VAT due posts Dr the customer's account / Cr `re.vat_output`; VAT is not part of the price, the Sale 360° total or revenue, and carries no late fee. See reports-bd-payments.md B "Built".
+
 ## 2. Master data
 ### 2.1 Project (`re_projects`)
 `delivery_model[developer|group]` (default `developer`): `group` projects are run by the Group Housing module (`08-MODULES/group-housing.md`); everything below applies to both.

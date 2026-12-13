@@ -294,6 +294,30 @@ export const licenseActivations = pgTable(
   (t) => [index('license_activations_license_idx').on(t.licenseId, t.at)],
 );
 
+/**
+ * Update attempts reported by an instance's agent (docs/10 §5, P9-06): one row per attempt, from
+ * the version it ran to the one it tried; rolled back attempts carry the error.
+ */
+export const instanceUpdates = pgTable(
+  'instance_updates',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    instanceId: uuid('instance_id')
+      .notNull()
+      .references(() => instances.id),
+    licenseId: uuid('license_id').references(() => licenses.id),
+    fromVersion: text('from_version'),
+    toVersion: text('to_version').notNull(),
+    /** applied | rolled_back | failed */
+    status: text('status').notNull(),
+    error: text('error'),
+    backupId: text('backup_id'),
+    ip: inet('ip'),
+    at: tz('at').notNull(),
+  },
+  (t) => [index('instance_updates_instance_idx').on(t.instanceId, t.at)],
+);
+
 export const heartbeats = pgTable(
   'heartbeats',
   {
@@ -338,7 +362,7 @@ export const licenseAlerts = pgTable(
     licenseId: uuid('license_id').references(() => licenses.id),
     /**
      * License: duplicate_fingerprint | fingerprint_mismatch | revoked_license_used | bad_signature |
-     * replay | over_user_limit. Monitoring rules (P3-14): heartbeat_missing |
+     * replay | over_user_limit | integrity_failed (P9-02) | update_failed (P9-06). Monitoring rules (P3-14): heartbeat_missing |
      * heartbeat_missing_long | version_drift | disk_low | backup_failed.
      */
     kind: text('kind').notNull(),
@@ -355,7 +379,7 @@ export const licenseAlerts = pgTable(
     uniqueIndex('license_alerts_open_rule_key')
       .on(t.instanceId, t.kind)
       .where(
-        sql`${t.resolvedAt} is null and ${t.kind} in ('heartbeat_missing','heartbeat_missing_long','version_drift','disk_low','backup_failed','over_user_limit')`,
+        sql`${t.resolvedAt} is null and ${t.kind} in ('heartbeat_missing','heartbeat_missing_long','version_drift','disk_low','backup_failed','over_user_limit','integrity_failed','update_failed')`,
       ),
   ],
 );
@@ -458,3 +482,31 @@ export const monitoringRuns = pgTable('monitoring_runs', {
   opened: integer('opened').notNull(),
   resolved: integer('resolved').notNull(),
 });
+
+/**
+ * Private registry pull / push tokens (docs/05 §1, 10 §4; P9-04). An instance token lets one
+ * client install pull the release images (revoked when the client stops paying or leaks it); a
+ * publisher token lets the release pipeline push. Only the SHA-256 of the token is kept.
+ */
+export const registryTokens = pgTable(
+  'registry_tokens',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    /** instance | publisher */
+    kind: text('kind').notNull(),
+    instanceId: uuid('instance_id').references(() => instances.id),
+    label: text('label').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    /** The first characters, to tell tokens apart in lists. */
+    prefix: text('prefix').notNull(),
+    lastUsedAt: tz('last_used_at'),
+    revokedAt: tz('revoked_at'),
+    revokedBy: uuid('revoked_by'),
+    revokeReason: text('revoke_reason'),
+    ...audited(),
+  },
+  (t) => [
+    uniqueIndex('registry_tokens_hash_key').on(t.tokenHash),
+    index('registry_tokens_instance_idx').on(t.instanceId),
+  ],
+);

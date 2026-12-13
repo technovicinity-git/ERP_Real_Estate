@@ -16,7 +16,8 @@
     "db:check": "drizzle-kit check",
     "db:migrate": "node --env-file-if-exists=../../.env dist/cli/db-migrate.js",
     "vendor:create-owner": "node --env-file-if-exists=../../.env dist/cli/create-owner.js",
-    "signing:new-key": "node --env-file-if-exists=../../.env dist/cli/signing-new-key.js"
+    "signing:new-key": "node --env-file-if-exists=../../.env dist/cli/signing-new-key.js",
+    "registry:key": "node dist/cli/registry-key.js"
   },
   "dependencies": {
     "@nexus/contracts": "workspace:*",
@@ -28,14 +29,17 @@
     "@nexus/db": "workspace:*",
     "@nexus/licensing": "workspace:*",
     "@nexus/module-accounting": "workspace:*",
+    "@nexus/module-bd-compliance": "workspace:*",
     "@nexus/module-core-admin": "workspace:*",
     "@nexus/module-crm": "workspace:*",
     "@nexus/module-group-housing": "workspace:*",
     "@nexus/module-hr-payroll": "workspace:*",
     "@nexus/module-inventory": "workspace:*",
+    "@nexus/module-payments-sslcommerz": "workspace:*",
     "@nexus/module-purchase": "workspace:*",
     "@nexus/module-real-estate": "workspace:*",
     "@nexus/module-reports": "workspace:*",
+    "@nexus/module-sales": "workspace:*",
     "@nexus/server-kit": "workspace:*",
     "drizzle-orm": "0.45.4",
     "express": "5.3.0",

@@ -32,11 +32,13 @@ import {
   generateSchedule,
   holdExpiry,
   isExtraDue,
+  isVatDue,
   type PlanDef,
   PlanError,
   type PlanFrequency,
   type PlanItem,
   type ScheduleLine as PlanLine,
+  vatDuePlan,
 } from './rules.js';
 import {
   coreParties,
@@ -70,6 +72,17 @@ export interface NumberIssuer {
     tx: Transaction,
     input: { companyId: string; docType: string; date?: string },
   ): Promise<{ number: string }>;
+}
+
+/**
+ * BD compliance's property VAT (P8-01, structural): the VAT % a unit sale carries on top of its
+ * price by kind, size and district, or null when the company doesn't charge it.
+ */
+export interface PropertyVatPort {
+  propertyVat(
+    repo: RepoContext,
+    input: { unitType: string; sizeSft: string | null; district: string | null; date: string },
+  ): Promise<{ code: string; pct: string } | null>;
 }
 
 export interface BookingDeps {
@@ -131,6 +144,138 @@ export class BookingService {
     private readonly deps: BookingDeps,
   ) {
     this.now = deps.now ?? (() => new Date());
+  }
+
+  private vat: PropertyVatPort | null = null;
+
+  /** Property VAT on top of the price (BD compliance, P8-01). */
+  useVat(port: PropertyVatPort) {
+    this.vat = port;
+  }
+
+  /** The VAT a booking's unit carries on `date` (null: none or no BD compliance). */
+  async vatQuote(repo: RepoContext, b: { unitId: string; projectId: string }, date: string) {
+    if (!this.vat) return null;
+    const [unit] = await repo.tx
+      .select({ unitType: reUnits.unitType, sizeSft: reUnits.sizeSft })
+      .from(reUnits)
+      .where(eq(reUnits.id, b.unitId));
+    if (!unit) return null;
+    const project = await this.re.project(repo, b.projectId);
+    return this.vat.propertyVat(repo, {
+      unitType: unit.unitType,
+      sizeSft: unit.sizeSft,
+      district: project.district,
+      date,
+    });
+  }
+
+  /** The detail's VAT: the rate fixed when confirmed, else today's quote while still open. */
+  private async vatOf(
+    repo: RepoContext,
+    b: {
+      unitId: string;
+      projectId: string;
+      amount: string;
+      vatPct: string | null;
+      vatCode: string | null;
+    },
+    open: boolean,
+  ) {
+    const rate = open
+      ? await this.vatQuote(repo, b, todayIn(DHAKA))
+      : b.vatPct
+        ? { pct: b.vatPct, code: b.vatCode }
+        : null;
+    if (!rate) return null;
+    return {
+      pct: new Decimal(rate.pct).toString(),
+      code: rate.code,
+      amount: new Decimal(b.amount)
+        .times(rate.pct)
+        .div(100)
+        .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+        .toFixed(2),
+    };
+  }
+
+  /**
+   * Keeps the booking's VAT dues in step with its price dues at the rate it was confirmed at
+   * (one per price due, same date or milestone; paid VAT is never taken back).
+   */
+  async syncVat(repo: RepoContext, bookingId: string) {
+    const [b] = await repo.tx
+      .select({ vatPct: reBookings.vatPct, projectId: reBookings.projectId })
+      .from(reBookings)
+      .where(eq(reBookings.id, bookingId));
+    if (!b) return;
+    const rows = await repo.tx
+      .select()
+      .from(reSchedules)
+      .where(and(eq(reSchedules.bookingId, bookingId), isNull(reSchedules.deletedAt)))
+      .orderBy(asc(reSchedules.seq))
+      .for('update');
+    const plan = vatDuePlan(rows, b.vatPct);
+    const now = this.now();
+    if (plan.remove.length)
+      await repo.tx
+        .update(reSchedules)
+        .set({ deletedAt: now, updatedAt: now, updatedBy: repo.userId })
+        .where(inArray(reSchedules.id, plan.remove));
+    for (const u of plan.update)
+      await repo.tx
+        .update(reSchedules)
+        .set({
+          amount: u.amount,
+          dueDate: u.dueDate,
+          milestoneKey: u.milestoneKey,
+          status: u.status,
+          updatedAt: now,
+          updatedBy: repo.userId,
+        })
+        .where(eq(reSchedules.id, u.id));
+    if (plan.insert.length) {
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      let seq = rows.reduce((max, r) => Math.max(max, r.seq), 0);
+      await repo.tx.insert(reSchedules).values(
+        plan.insert.map((v) => ({
+          ...this.re.stamp(repo),
+          bookingId,
+          saleId: byId.get(v.vatFor)?.saleId ?? null,
+          projectId: b.projectId,
+          seq: ++seq,
+          dueType: 'vat',
+          partNo: v.partNo ?? 1,
+          partCount: v.partCount ?? 1,
+          label: v.label,
+          dueDate: v.dueDate,
+          milestoneKey: v.milestoneKey,
+          amount: v.amount,
+          vatFor: v.vatFor,
+        })),
+      );
+    }
+    // VAT dues come after the other dues, in their price dues' order (a reschedule renumbers the
+    // price dues; on the same date the price is allocated before its VAT).
+    const live = await repo.tx
+      .select({
+        id: reSchedules.id,
+        seq: reSchedules.seq,
+        dueType: reSchedules.dueType,
+        vatFor: reSchedules.vatFor,
+      })
+      .from(reSchedules)
+      .where(and(eq(reSchedules.bookingId, bookingId), isNull(reSchedules.deletedAt)));
+    const seqOf = new Map(live.map((r) => [r.id, r.seq]));
+    const others = live.filter((r) => !isVatDue(r));
+    const vatRows = live
+      .filter((r) => isVatDue(r))
+      .sort((a, c) => (seqOf.get(a.vatFor ?? '') ?? a.seq) - (seqOf.get(c.vatFor ?? '') ?? c.seq));
+    let next = others.reduce((max, r) => Math.max(max, r.seq), 0);
+    const firstVat = Math.min(...vatRows.map((r) => r.seq));
+    if (vatRows.length && firstVat <= next)
+      for (const r of vatRows)
+        await repo.tx.update(reSchedules).set({ seq: ++next }).where(eq(reSchedules.id, r.id));
   }
 
   private async approvalSettings(tenantId: string) {
@@ -746,6 +891,7 @@ export class BookingService {
       discountAmount: m2(b.discountAmount),
       discountReason: b.discountReason,
       amount: m2(b.amount),
+      vat: await this.vatOf(repo, b, open),
       amountInWords: {
         en: words ? words(b.amount, 'en') : '',
         bn: words ? words(b.amount, 'bn') : '',
@@ -857,6 +1003,7 @@ export class BookingService {
     ).number;
     await this.writeSchedule(repo, b, preview.lines);
     await this.addRevision(repo, b.id, 'generated', null, b.amount, preview.lines);
+    const vat = await this.vatQuote(repo, b, b.bookingDate);
     const now = this.now();
     await repo.tx
       .update(reBookings)
@@ -865,9 +1012,12 @@ export class BookingService {
         confirmedAt: now,
         confirmedBy: repo.userId,
         bookingMoney: preview.lines.find((l) => l.dueType === 'booking_money')?.amount ?? '0',
+        vatPct: vat?.pct ?? null,
+        vatCode: vat?.code ?? null,
         updatedAt: now,
       })
       .where(eq(reBookings.id, b.id));
+    await this.syncVat(repo, b.id);
     await this.re.audit(repo, 'transition', BOOKING_ENTITY, b.id, {
       to: 'confirmed',
       docNo,
@@ -1044,7 +1194,7 @@ export class BookingService {
         .from(reSchedules)
         .where(and(eq(reSchedules.bookingId, bookingId), isNull(reSchedules.deletedAt)))
         .orderBy(asc(reSchedules.seq))
-    ).filter((r) => !isExtraDue(r) && r.status !== 'cancelled');
+    ).filter((r) => !isExtraDue(r) && !isVatDue(r) && r.status !== 'cancelled');
     const paid = input.rows.map((_, i) => ({
       paidAmount: old[i]?.paidAmount ?? '0',
       waivedAmount: old[i]?.waivedAmount ?? '0',
@@ -1089,7 +1239,13 @@ export class BookingService {
         .update(reCollectionAllocations)
         .set({ scheduleId: to.id, updatedAt: now, updatedBy: repo.userId })
         .where(eq(reCollectionAllocations.scheduleId, o.id));
+      // The VAT due follows its price due (P8-01).
+      await repo.tx
+        .update(reSchedules)
+        .set({ vatFor: to.id, updatedAt: now, updatedBy: repo.userId })
+        .where(and(eq(reSchedules.vatFor, o.id), isNull(reSchedules.deletedAt)));
     }
+    await this.syncVat(repo, bookingId);
     await this.addRevision(
       repo,
       bookingId,

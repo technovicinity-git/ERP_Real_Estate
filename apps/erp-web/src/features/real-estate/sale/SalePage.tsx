@@ -142,6 +142,8 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
   const canTransfer = useCan('re.transfer.create');
   const canCancel = useCan('re.cancellation.create');
   const canRemind = useCan('re.sale.remind');
+  // Online payment links (P8-04) when the payments module is there and the user may send them.
+  const canPayLink = useCan('pay.link.send');
   const [rescheduling, setRescheduling] = useState(false);
   const [reminding, setReminding] = useState(false);
   const [dialog, setDialog] = useState<'transfer' | 'cancel' | null>(null);
@@ -206,6 +208,13 @@ function SaleView({ s, refetch }: { s: SaleDetail; refetch: () => void }) {
               </Button>
             ) : null}
             <PrintMenu entityKey="real_estate.sale" id={s.id} />
+            {canPayLink && active ? (
+              <Button asChild variant="outline">
+                <Link href={`/payments/links/new?q=${encodeURIComponent(s.docNo)}`}>
+                  {t('pay.link.fromSale')}
+                </Link>
+              </Button>
+            ) : null}
             {canReschedule && active ? (
               <Button type="button" variant="outline" onClick={() => setRescheduling(true)}>
                 {t('re.booking.reschedule')}

@@ -23,6 +23,7 @@ export {
   useSwitchDefaultCompany,
   useVerifyMfa,
 } from './hooks/auth/index.js';
+export * from './hooks/bd/index.js';
 export * from './hooks/crm/index.js';
 export { type CreateRecordOptions, useCreateRecord } from './hooks/entity/useCreateRecord.js';
 export { useEntityList } from './hooks/entity/useEntityList.js';
@@ -37,10 +38,12 @@ export * from './hooks/messaging/index.js';
 export * from './hooks/meta/index.js';
 export * from './hooks/notifications/index.js';
 export * from './hooks/numbering/index.js';
+export * from './hooks/payments/index.js';
 export * from './hooks/print/index.js';
 export * from './hooks/purchase/index.js';
 export * from './hooks/real-estate/index.js';
 export * from './hooks/reports/index.js';
+export * from './hooks/sales/index.js';
 export * from './hooks/workflow/index.js';
 export * from './http.js';
 export * from './idempotency.js';
