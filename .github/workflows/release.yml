@@ -97,6 +97,21 @@ jobs:
             echo 'Register them in the console (Releases → new release → image digests).'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The `nexus` server tool (P9-05): a Linux single executable with the same release keys.
+      - name: Build the server tool
+        run: |
+          set -euo pipefail
+          docker build -f deploy/images/Dockerfile --target installer --build-arg RELEASE=1 \
+            --output type=local,dest=installer-out .
+          mv installer-out/nexus "nexus-${VERSION#v}-linux-x64"
+          sha256sum "nexus-${VERSION#v}-linux-x64" > "nexus-${VERSION#v}-linux-x64.sha256"
+
+      - name: Keep the server tool
+        uses: actions/upload-artifact@v7
+        with:
+          name: nexus-installer-${{ github.ref_name }}
+          path: nexus-*-linux-x64*
+
       - name: Keep the digests
         uses: actions/upload-artifact@v7
         with:

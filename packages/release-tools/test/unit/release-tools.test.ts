@@ -84,20 +84,22 @@ describe('release keys', () => {
     const dir = tmp();
     const lic = pem();
     const pkg = pem();
+    const rel = pem();
     writeFileSync(
       path.join(dir, 'license-keys.json'),
       JSON.stringify({
         keys: [
           { purpose: 'license', kid: 'license-1', publicKey: lic },
           { purpose: 'package', kid: 'package-1', publicKey: pkg },
-          { purpose: 'release', kid: 'release-1', publicKey: pem() },
+          { purpose: 'release', kid: 'release-1', publicKey: rel },
+          { purpose: 'plugin', kid: 'plugin-1', publicKey: pem() },
         ],
       }),
     );
     writeFileSync(path.join(dir, 'image-signing.pub'), `${pem()}\n${pem()}`);
     writeFileSync(path.join(dir, 'integrity.pub'), pem());
     const keys = readReleaseKeys(dir);
-    expect(keys.license).toEqual({ 'license-1': lic, 'package-1': pkg });
+    expect(keys.license).toEqual({ 'license-1': lic, 'package-1': pkg, 'release-1': rel });
     expect(keys.image).toHaveLength(2);
     expect(keys.integrity).toHaveLength(1);
     expect(missingKeys(keys)).toEqual([]);
@@ -108,6 +110,7 @@ describe('release keys', () => {
     ]);
     expect(missingKeys({ license: { 'license-1': lic }, image: ['x'], integrity: ['y'] })).toEqual([
       'no package public key',
+      'no release public key',
     ]);
   });
 

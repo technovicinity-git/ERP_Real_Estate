@@ -60,7 +60,7 @@ All containers: non-root, read-only rootfs (except volumes), restart unless-stop
   ```
 
   Add `--build-arg RELEASE=1` for a release: it needs `deploy/release-keys`.
-- **Runtime compose:** `deploy/runtime/compose.yaml` (the installer will generate it in P9-05). It runs:
+- **Runtime compose:** `deploy/runtime/compose.yaml`; the installer embeds it and writes it to the install folder (P9-05). Images come from `NEXUS_IMAGE_ERP_API|ERP_WORKER|ERP_WEB|AGENT` (client installs: pinned by digest; default `nexus/<image>:local`). `compose.build.yaml` adds the build sections for a PC that builds from this repository. It runs:
   - postgres, valkey and caddy;
   - one-shot `migrate` and `seed` jobs from the erp-api image;
   - api, worker and web;
@@ -71,7 +71,7 @@ All containers: non-root, read-only rootfs (except volumes), restart unless-stop
 
   ```
   cp deploy/runtime/.env.example deploy/runtime/.env
-  docker compose -f deploy/runtime/compose.yaml up -d --build
+  docker compose -f deploy/runtime/compose.yaml -f deploy/runtime/compose.build.yaml up -d --build
   ```
 
   Then open http://localhost:8080 and sign in as `admin` with `SEED_ADMIN_PASSWORD`. You must change it at first login. Without a license the stack runs in **dev mode** (`NEXUS_ENV=development`, every module on). For a real install set `NEXUS_ENV=production`, real secrets, `SITE_ADDRESS=erp.client.com` (Caddy gets the TLS certificate) and the license. Verified: migrate and seed exit 0, api `/readyz` is ready, sign-in through the proxy works, and Chromium renders a PDF in the read-only worker.
@@ -88,6 +88,28 @@ nexus uninstall (keeps data unless --purge with confirmation)
 ```
 Install steps: check OS/resources → install Docker if missing → activate license (online) → login to private registry with instance token → write compose + `.env` (generated secrets) → pull images (verify cosign signatures) → start postgres/redis → run migrations → create super admin (prints one-time password) → download & apply latest config package → start all → health check → print URL.
 
+### 4.0 Built (P9-05): the `nexus` server tool
+- **What it is:** `apps/installer`, a single Linux binary. The release workflow builds it with the Dockerfile `installer` target: an esbuild CommonJS bundle, obfuscated, with the release keys compiled in, made into a Node single executable (SEA, blob injected with postject at build time). It is uploaded as `nexus-<version>-linux-x64` + `.sha256`. The compose file, Caddyfile and PostgreSQL init script are **embedded** (`pnpm --filter @nexus/installer assets` regenerates `src/assets.generated.ts`; a unit test fails when they drift from `deploy/runtime`).
+- **Install folder** (default `/opt/nexus`, `--dir`): `compose.yaml`, `Caddyfile`, `postgres-init/`, `.env` (0600, generated secrets), `compose.override.yaml` (host `/etc/machine-id` into api and agent), `installer.json` (version, mode, images, update history), `backups/`, `support/`.
+- **`nexus install`** (`--license-key --domain --email --company --company-code --registry-user --registry-token`; the token can also come from `NEXUS_REGISTRY_TOKEN`). The steps:
+  1. Host checks: OS, CPU, memory, disk, Docker 24+, compose 2.20+, both proxy ports free. Docker is installed with get.docker.com when it is missing.
+  2. `docker login --password-stdin` with the instance's pull token.
+  3. Each image's tag is resolved to a digest and its cosign signature checked with the compiled-in key. Nothing unsigned is written.
+  4. The stack files and `.env` are written, and the images pulled.
+  5. PostgreSQL and Valkey start; `db-migrate --core-only` runs, then `agent activate <key>` (the fingerprint needs the database identity), then the full migration for the licensed modules.
+  6. Seed: tenant, company and super admin. Names are passed to the job and never stored; the one-time password is printed once.
+  7. `agent sync` (first heartbeat and the latest config package), then everything starts and must be healthy (`up --wait`).
+  8. `installer.json` is written and the update timer installed; the address and password are printed.
+- **Development install:** `--dev --images-tag <tag>` uses locally built images, plain http, no license or agent. `--project` sets the compose project (default `nexus`) so a second install (staging, tests) can run on one host.
+- **Other commands:**
+  - `status [--json]`: version, services, license and integrity (through `agent status`), the latest backup and update.
+  - `doctor`: host checks, every service healthy, disk free, DNS, TLS days left, license, integrity, backup age. It exits 1 on a failure.
+  - `backup now [label] | list | restore <id>`: see §6. `restore` asks for confirmation (`--yes`), checks the archives' SHA-256, stops the app, restores the database and files, and starts again.
+  - `support-token`: writes `support/NX-SUP-XXXXXXXX.txt` (status, doctor, installer.json, the last 500 log lines of each service) with every secret of `.env` replaced by `***`, and prints the code to give support.
+  - `uninstall`: compose down, data kept. `--purge` deletes volumes and the folder after the operator types the domain.
+- **Output:** secrets of `.env` are masked in everything the tool prints. Exit codes: 0 ok, 1 doctor failure or a rolled-back update, 2 an operator-fixable error (with a hint), 3 an unexpected error.
+- **Verified:** unit tests with a scripted Docker; a real development install, update and rollback with Docker on a PC (§5.1). The AC "fresh Ubuntu VM in < 15 min" needs a published release and a VM: run it with the first release.
+
 ## 4.1 License and agent (P3-05 / P3-06)
 erp-api, erp-worker and the agent share the license state folder `LICENSE_STATE_DIR` (a volume in production; locally use an absolute path if you run them from different folders) and `PRIMARY_DOMAIN`. Production verifies licenses only with the keys built into the release; development can use `LICENSE_PUBLIC_KEYS_FILE`. Without a license file outside production the runtime runs in dev mode. Agent (`apps/agent`, its own container): `CONTROL_PLANE_URL`, `DATABASE_URL` (usage counts), `MIGRATION_DATABASE_URL` (package installs), `ERP_TENANT_CODE`; commands `pnpm --filter @nexus/agent activate -- <KEY>`, `heartbeat`, `start` (= `run`). The installer bind-mounts the host's `/etc/machine-id` into api and agent (`MACHINE_ID_FILE`).
 
@@ -101,10 +123,29 @@ Agent checks control plane daily (or on admin click / push):
 6. Failure → restore previous images; if migration ran, restore DB from pre-update backup; report to control plane.
 Migrations must be **backward compatible for one version** (expand/contract pattern) to make rollback safe.
 
+### 5.1 Built (P9-06): update with backup and automatic rollback
+- **Who does what.** Updates run **on the host**, by `nexus update`. A systemd timer runs `nexus update --auto` every night at 03:30 Asia/Dhaka with a random delay of up to 45 min; `NEXUS_AUTO_UPDATE=false` in `.env` turns timer runs off. The agent container never gets the Docker socket. Instead `agent release-check --current <v> [--version <v>]` asks the control plane (`GET /v1/releases/:instanceId/latest`, agent-signed). It accepts an offer only when the license is active or in grace, the manifest verifies with the compiled-in **release key** (`nexus-release+jws`), all four images are pinned by digest, and the version is newer. It prints the answer as a `@@nexus-result <json>` line.
+- **Steps:**
+  1. Lock: one update or restore at a time.
+  2. Check each offered digest's cosign signature, then pull by digest.
+  3. Stop api, worker, web and agent. The proxy keeps running and answers with a maintenance page (EN/BN, refresh 30 s); `/api` answers 503 `MAINTENANCE` with `Retry-After`.
+  4. Back up (§6) **while nothing writes**. No backup, no update: the app starts again unchanged.
+  5. Switch `NEXUS_IMAGE_*` and `NEXUS_VERSION` in `.env`, migrate, start and wait up to 2 minutes for every health check.
+  6. On a failed migration or health check: previous images back, database dropped and restored from the pre-update backup (`pg_restore --create`), and start again. The result is `rolled_back`, or `failed` when even the rollback is unhealthy.
+  7. Report: `agent release-report <version> applied|rolled_back|failed --from --backup [--error]` → `POST /v1/releases/:instanceId/status`. The control plane keeps `instance_updates` and opens a critical `update_failed` alert, which an applied update closes. The console shows the update history on the instance page.
+- **Verified** on Docker: a development install updated to working images (applied), then to an image that never becomes healthy. It rolled back to the previous images with the database restored, and data written before the update was still there.
+
 ## 6. Backups
 - Nightly `pg_dump -Fc` + files tar, retention 14 daily / 8 weekly / 12 monthly (setting).
 - Optional offsite: client's S3-compatible bucket or vendor backup service (encrypted with client-held key).
 - Weekly automated restore test into a temp DB (`nexus doctor --verify-backup`).
+- **Built (P9-05):** `nexus backup now [label]` writes `backups/<YYYYMMDD-HHMMSS[-label]>/` (0700). It contains:
+  - `db.dump`: `pg_dump -Fc`, checked readable with `pg_restore --list`;
+  - `files.tar.gz` and `license.tar.gz`: the files and license-state volumes;
+  - a copy of `.env` (0600) and `installer.json`;
+  - `meta.json` with the size and SHA-256 of every file.
+
+  Updates take one before switching (`pre-update-<version>`). Scheduling, retention, offsite copies and the restore test come with P9-07.
 
 ## 7. CI/CD (GitHub Actions)
 On PR: install → lint → typecheck → unit tests → API tests (Postgres service) → build → E2E (Playwright, against compose) → Semgrep → Trivy.

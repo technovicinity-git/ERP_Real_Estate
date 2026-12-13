@@ -61,6 +61,15 @@ export const APPS: Record<string, AppSpec> = {
     migrations: true,
     assets: [],
   },
+  // The server tool (P9-05): one file, no packages outside it — the Dockerfile `installer` target
+  // turns it into a Linux single executable (Node SEA).
+  installer: {
+    dir: 'apps/installer',
+    entries: { nexus: 'dist/cli.js' },
+    external: [],
+    migrations: false,
+    assets: [],
+  },
 };
 
 /**

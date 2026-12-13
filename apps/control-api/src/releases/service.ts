@@ -9,15 +9,16 @@ import { createHash } from 'node:crypto';
 import { AppError } from '@nexus/contracts';
 import type { Release } from '@nexus/control-contracts';
 import { canonicalJson, type ModuleManifest, ModuleManifestSchema } from '@nexus/core-metadata';
+import { compareVersions, RELEASE_JWS_TYPE } from '@nexus/licensing';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 
 import { type Actor, audit, duplicateOn, notFound } from '../audit.js';
 import { CATALOG_MANIFESTS, CATALOG_RUNTIME_VERSION } from '../catalog/manifests.js';
 import type { ControlDb } from '../db/client.js';
-import { instances, releases } from '../db/schema.js';
+import { instances, instanceUpdates, licenseAlerts, releases } from '../db/schema.js';
 import type { Signer } from '../signing/keyring.js';
 
-export const RELEASE_JWS_TYPE = 'nexus-release+jws';
+export { RELEASE_JWS_TYPE } from '@nexus/licensing';
 
 type ReleaseRow = typeof releases.$inferSelect;
 
@@ -33,16 +34,7 @@ export interface CreateReleaseInput {
 
 const hashOf = (value: unknown) => createHash('sha256').update(canonicalJson(value)).digest('hex');
 
-/** Compares `1.10.0` > `1.9.3` numerically. */
-export function compareVersions(a: string, b: string): number {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < 3; i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (d) return d;
-  }
-  return 0;
-}
+export { compareVersions } from '@nexus/licensing';
 
 export class ReleaseService {
   private readonly cache = new Map<string, readonly ModuleManifest[]>();
@@ -243,6 +235,107 @@ export class ReleaseService {
         this.now(),
       );
       return this.view(row!, (await this.counts()).get(row!.releaseVersion) ?? 0);
+    });
+  }
+
+  // ---------------------------------------------------------- rollout (10 §5, P9-06)
+
+  /**
+   * The release an instance's agent should install next: the newest published release of the
+   * instance's channel (beta instances also get stable) newer than `current` — or exactly
+   * `wanted` when the client's admin asks for a (newer) version; never a downgrade — going back is
+   * the updater's local rollback. A release whose `minDbVersion` is above
+   * `current` can't be reached in one step: the newest one that can is offered first.
+   */
+  async offerFor(
+    instanceId: string,
+    current: string,
+    wanted?: string,
+  ): Promise<{ version: string; release: string; changelog: string } | null> {
+    const [inst] = await this.db
+      .select({ channel: instances.channel, status: instances.status })
+      .from(instances)
+      .where(eq(instances.id, instanceId));
+    if (!inst || inst.status !== 'active') return null;
+    const channels = inst.channel === 'beta' ? ['stable', 'beta'] : ['stable'];
+    const rows = await this.db
+      .select()
+      .from(releases)
+      .where(and(eq(releases.status, 'published'), isNull(releases.deletedAt)));
+    const reachable = (r: ReleaseRow) =>
+      !r.minDbVersion || compareVersions(current, r.minDbVersion) >= 0;
+    const candidates = rows
+      .filter((r) => r.token && channels.includes(r.channel))
+      .filter((r) => compareVersions(r.releaseVersion, current) > 0)
+      .filter((r) => (wanted ? r.releaseVersion === wanted : reachable(r)))
+      .sort((a, b) => compareVersions(b.releaseVersion, a.releaseVersion));
+    const pick = candidates[0];
+    if (!pick) return null;
+    return { version: pick.releaseVersion, release: pick.token!, changelog: pick.changelog };
+  }
+
+  /**
+   * An update attempt as the agent reports it: recorded; a rolled back or failed attempt opens
+   * one critical `update_failed` alert, a later successful update resolves it.
+   */
+  async reportUpdate(
+    instanceId: string,
+    licenseId: string | null,
+    report: {
+      fromVersion: string | null;
+      version: string;
+      status: 'applied' | 'rolled_back' | 'failed';
+      error?: string | undefined;
+      backupId?: string | undefined;
+    },
+    ip: string | null,
+  ): Promise<void> {
+    const at = this.now();
+    await this.db.transaction(async (tx) => {
+      await tx.insert(instanceUpdates).values({
+        instanceId,
+        licenseId,
+        fromVersion: report.fromVersion,
+        toVersion: report.version,
+        status: report.status,
+        error: report.error ?? null,
+        backupId: report.backupId ?? null,
+        ip,
+        at,
+      });
+      if (report.status === 'applied') {
+        await tx
+          .update(licenseAlerts)
+          .set({ resolvedAt: at })
+          .where(
+            and(
+              eq(licenseAlerts.instanceId, instanceId),
+              eq(licenseAlerts.kind, 'update_failed'),
+              isNull(licenseAlerts.resolvedAt),
+            ),
+          );
+        await tx
+          .update(instances)
+          .set({ runtimeVersion: report.version })
+          .where(eq(instances.id, instanceId));
+      } else {
+        await tx
+          .insert(licenseAlerts)
+          .values({
+            kind: 'update_failed',
+            instanceId,
+            licenseId,
+            severity: 'critical',
+            details: {
+              fromVersion: report.fromVersion,
+              toVersion: report.version,
+              status: report.status,
+              error: report.error ?? null,
+            },
+            createdAt: at,
+          })
+          .onConflictDoNothing();
+      }
     });
   }
 

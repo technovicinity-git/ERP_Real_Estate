@@ -362,6 +362,8 @@ export const ALERT_KINDS = [
   'over_user_limit',
   // Integrity self-check failed on the runtime (05 §6, P9-02), reported in heartbeats
   'integrity_failed',
+  // An update failed and was rolled back (10 §5, P9-06), reported by the agent
+  'update_failed',
   // Monitoring rules (04 §6, P3-14)
   'heartbeat_missing',
   'heartbeat_missing_long',
@@ -381,10 +383,23 @@ export const AlertSchema = z.object({
   resolvedAt: z.string().nullable(),
 });
 export type Alert = z.infer<typeof AlertSchema>;
+/** One update attempt of an instance, as its agent reported it (10 §5, P9-06). */
+export const InstanceUpdateRecordSchema = z.object({
+  id: z.uuid(),
+  fromVersion: z.string().nullable(),
+  toVersion: z.string(),
+  /** applied | rolled_back | failed (rolled back, and the rollback itself had problems) */
+  status: z.enum(['applied', 'rolled_back', 'failed']),
+  error: z.string().nullable(),
+  backupId: z.string().nullable(),
+  at: z.string(),
+});
+export type InstanceUpdateRecord = z.infer<typeof InstanceUpdateRecordSchema>;
 export const InstanceActivityResponseSchema = z.object({
   activations: z.array(ActivationRecordSchema),
   heartbeats: z.array(HeartbeatRecordSchema),
   alerts: z.array(AlertSchema),
+  updates: z.array(InstanceUpdateRecordSchema),
 });
 export type InstanceActivity = z.infer<typeof InstanceActivityResponseSchema>;
 

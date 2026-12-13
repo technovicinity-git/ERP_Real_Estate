@@ -31,6 +31,7 @@ import {
   clients,
   heartbeats,
   instances,
+  instanceUpdates,
   licenseActivations,
   licenseAlerts,
   licenses,
@@ -354,7 +355,7 @@ export class LicenseService {
 
   async activity(instanceId: string) {
     await this.clients.instanceRow(this.db, instanceId);
-    const [acts, beats, alerts] = await Promise.all([
+    const [acts, beats, alerts, updates] = await Promise.all([
       this.db
         .select({ a: licenseActivations })
         .from(licenseActivations)
@@ -373,6 +374,12 @@ export class LicenseService {
         .from(licenseAlerts)
         .where(eq(licenseAlerts.instanceId, instanceId))
         .orderBy(desc(licenseAlerts.createdAt))
+        .limit(50),
+      this.db
+        .select()
+        .from(instanceUpdates)
+        .where(eq(instanceUpdates.instanceId, instanceId))
+        .orderBy(desc(instanceUpdates.at), desc(instanceUpdates.id))
         .limit(50),
     ]);
     return {
@@ -399,6 +406,15 @@ export class LicenseService {
         signatureOk: h.signatureOk,
       })),
       alerts: alerts.map(alertView),
+      updates: updates.map((u) => ({
+        id: u.id,
+        fromVersion: u.fromVersion,
+        toVersion: u.toVersion,
+        status: u.status as 'applied',
+        error: u.error,
+        backupId: u.backupId,
+        at: u.at.toISOString(),
+      })),
     };
   }
 
@@ -439,9 +455,15 @@ export class LicenseService {
 
   /** The bound agent key of a live, activated license of this instance (agent request auth). */
   async agentKeyFor(instanceId: string, lid: string): Promise<string | null> {
+    return (await this.agentLicense(instanceId, lid))?.key ?? null;
+  }
+
+  /** The bound license (id + agent key) behind an agent request, or null. */
+  async agentLicense(instanceId: string, lid: string): Promise<{ id: string; key: string } | null> {
     if (!lid) return null;
     const [row] = await this.db
       .select({
+        id: licenses.id,
         key: licenses.agentPublicKey,
         status: licenses.status,
         instanceId: licenses.instanceId,
@@ -449,7 +471,7 @@ export class LicenseService {
       .from(licenses)
       .where(eq(licenses.lid, lid));
     if (!row?.key || row.instanceId !== instanceId || row.status === 'revoked') return null;
-    return row.key;
+    return { id: row.id, key: row.key };
   }
 
   /** The service's clock (agent request freshness). */

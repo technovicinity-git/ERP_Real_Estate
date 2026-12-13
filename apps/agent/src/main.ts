@@ -4,6 +4,12 @@
 //   agent verify-image <ref>       refuse an image without the vendor's signature (P9-04)
 //   agent run                      heartbeats every license interval (retry sooner when offline)
 //                                  and config-package polling
+//   agent sync                     one heartbeat and one package poll (installer, P9-05)
+//   agent status                   license and integrity state as JSON (`nexus status/doctor`)
+//   agent release-check [--current x.y.z] [--version x.y.z]
+//                                  the next release, verified (`nexus update`, P9-06)
+//   agent release-report <version> <applied|rolled_back|failed> [--from x] [--error m] [--backup id]
+// Machine commands print one line `@@nexus-result <json>` for the installer to read.
 import { createDb } from '@nexus/db';
 import {
   integritySummary,
@@ -11,7 +17,7 @@ import {
   RUNTIME_VERSION,
   startIntegrityChecks,
 } from '@nexus/engine';
-import { imageSigningKeys, licenseKeys } from '@nexus/licensing';
+import { imageSigningKeys, licenseKeys, RegistryClient } from '@nexus/licensing';
 import { pino } from 'pino';
 
 import { activate } from './activate.js';
@@ -19,7 +25,7 @@ import { loadAgentConfig } from './config.js';
 import { ControlPlaneClient } from './control-plane.js';
 import { heartbeatOnce } from './heartbeat.js';
 import { pollPackagesOnce } from './packages.js';
-import { RegistryClient } from './registry.js';
+import { checkRelease, reportRelease } from './releases.js';
 import { AgentState } from './state.js';
 import { readDisk, readUsage } from './usage.js';
 
@@ -84,8 +90,19 @@ async function packages() {
   if (result.error) logger.error({ error: result.error }, 'Config package install failed');
 }
 
+/** The line the installer reads (logs may come before it). */
+const result = (value: unknown) =>
+  process.stdout.write(`@@nexus-result ${JSON.stringify(value)}\n`);
+
 async function main() {
-  const [command, arg] = process.argv.slice(2).filter((a) => a !== '--');
+  const argv = process.argv.slice(2).filter((a) => a !== '--');
+  const [command, ...rest] = argv;
+  const flag = (name: string) => {
+    const i = rest.indexOf(`--${name}`);
+    return i >= 0 ? rest[i + 1] : undefined;
+  };
+  const positional = rest.filter((a, i) => !a.startsWith('--') && !rest[i - 1]?.startsWith('--'));
+  const arg = positional[0];
   if (command === 'activate') {
     if (!arg) throw new Error('Usage: agent activate <LICENSE-KEY>');
     const { fingerprint } = await currentFingerprint();
@@ -115,6 +132,54 @@ async function main() {
       );
       process.exitCode = 1;
     }
+    return;
+  }
+  if (command === 'sync') {
+    const outcome = await beat();
+    if (outcome.ok) await packages();
+    result({ heartbeat: outcome.ok ? outcome.answer.status : outcome.reason });
+    if (!outcome.ok) process.exitCode = 1;
+    return;
+  }
+  if (command === 'status') {
+    const { license } = await currentFingerprint();
+    result({
+      version: RUNTIME_VERSION,
+      license: license.status(),
+      watermark: license.watermark,
+      packageVersion: state.packageVersion() || null,
+      integrity: await integritySummary(app.db),
+    });
+    return;
+  }
+  if (command === 'release-check') {
+    const { license } = await currentFingerprint();
+    const check = await checkRelease(
+      { client, keys, license, current: flag('current') ?? RUNTIME_VERSION },
+      flag('version'),
+    );
+    result(check);
+    if (check.status === 'refused') process.exitCode = 1;
+    return;
+  }
+  if (command === 'release-report') {
+    const status = positional[1];
+    if (!arg || (status !== 'applied' && status !== 'rolled_back' && status !== 'failed'))
+      throw new Error(
+        'Usage: agent release-report <version> <applied|rolled_back|failed> [--from x.y.z] [--error text] [--backup id]',
+      );
+    const { license } = await currentFingerprint();
+    await reportRelease(
+      { client, license },
+      {
+        fromVersion: flag('from') ?? null,
+        version: arg,
+        status,
+        error: flag('error'),
+        backupId: flag('backup'),
+      },
+    );
+    result({ reported: true });
     return;
   }
   if (command === 'heartbeat') {
@@ -172,7 +237,7 @@ async function main() {
     return;
   }
   throw new Error(
-    'Usage: agent activate <LICENSE-KEY> | heartbeat | run | verify-image <image@digest>',
+    'Usage: agent activate <LICENSE-KEY> | heartbeat | sync | status | run | verify-image <image@digest> | release-check | release-report',
   );
 }
 

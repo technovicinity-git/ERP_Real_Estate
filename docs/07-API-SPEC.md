@@ -41,6 +41,7 @@ Base URL: `/api/v1`. JSON only. All schemas defined with Zod in `packages/contra
 | 409 | `VERSION_CONFLICT`, `DUPLICATE`, `INVALID_STATE` (workflow), `UNIT_NOT_AVAILABLE` |
 | 422 | `BUSINESS_RULE` (with `rule` key, e.g. `period_locked`) |
 | 429 | `RATE_LIMITED` |
+| 503 | `MAINTENANCE` — the ERP is being updated; sent by the proxy with `Retry-After: 60` while the app is stopped (P9-06) |
 | 500 | `INTERNAL` |
 
 ## 3. Filter language
@@ -375,7 +376,7 @@ Separate app (`control-api`), base `/cp/v1`, vendor auth with MFA.
 | `PUT /catalog/:key {priceMonthly, active}` | `cp.catalog.write` |
 | `GET /clients/:id/subscriptions`, `GET /subscriptions/:id` | `cp.subscription.read` |
 | `POST /clients/:id/subscriptions`, `PUT /subscriptions/:id {version, subscription}` | `cp.subscription.write` |
-| `GET /instances/:id/licenses`, `GET /instances/:id/activity` (activations, heartbeats, alerts), `GET /signing/keys` | `cp.license.read` |
+| `GET /instances/:id/licenses`, `GET /instances/:id/activity` (activations, heartbeats, alerts, updates), `GET /signing/keys` | `cp.license.read` |
 | `POST /instances/:id/licenses {subscriptionId, expiresOn?, heartbeatIntervalHours?, graceExpiryDays?, graceHeartbeatDays?}` (→ `{license, activationKey}`), `POST /licenses/:id/renew {expiresOn?}`, `POST /licenses/:id/allow-reactivation` | `cp.license.issue` |
 | `POST /licenses/:id/revoke {reason}` | `cp.license.revoke` |
 | `GET /instances/:id/registry-tokens` (P9-04) | `cp.instance.read` |
@@ -402,7 +403,7 @@ The context (`GET /studio/:instanceId`) also returns `base` (the licensed base m
 | `POST /releases {version, channel, changelog, imageDigests, minDbVersion?, manifests?}`, `POST /releases/:id/publish`, `POST /releases/:id/yank {reason}` | `cp.release.write` |
 | `GET /monitoring` (→ latest stable, counts, instances, open alerts, last run), `POST /monitoring/evaluate` | `cp.monitoring.read` |
 
-Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1 (optional `integrity` field, 05 §6.1); `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5. Image registry token server (P9-04, 60/min/IP, served only when `REGISTRY_TOKEN_KEY_FILE` is set): `GET /v1/registry/token?service&scope=…` with Basic credentials, or `POST /v1/registry/token` (OAuth2 form `grant_type=password`) → `{token, access_token, expires_in, issued_at}` — 10 §7.1.
+Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1 (optional `integrity` field, 05 §6.1); `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5; `GET /v1/releases/:instanceId/latest?current=x.y.z[&version=x.y.z]` (agent-signed) → `{version, release, changelog}` (`release` = the release-key signed manifest) or 204, `POST /v1/releases/:instanceId/status {fromVersion, toVersion, status: applied|rolled_back|failed, error?, backupId?}` (agent-signed) → 204 — 10 §5.1. Image registry token server (P9-04, 60/min/IP, served only when `REGISTRY_TOKEN_KEY_FILE` is set): `GET /v1/registry/token?service&scope=…` with Basic credentials, or `POST /v1/registry/token` (OAuth2 form `grant_type=password`) → `{token, access_token, expires_in, issued_at}` — 10 §7.1.
 
 Gate: pending `mfa` → 401 `MFA_REQUIRED` except verify/logout; `enroll` → 403 `MFA_SETUP_REQUIRED` except me/setup/enable/logout; temporary password → 403 `PASSWORD_CHANGE_REQUIRED` except me/logout/password change. Unsafe methods need `X-CSRF-Token` = `cp_csrf` (and the session's token). Optional IP allowlist → 403 `FORBIDDEN`.
 ```

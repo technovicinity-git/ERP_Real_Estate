@@ -68,6 +68,28 @@ RUN for app in erp-api agent erp-worker; do \
       node packages/release-tools/dist/cli.js check /checked/$app --bytecode --integrity || exit 1; \
     done
 
+# ---------------------------------------------------------------- the `nexus` server tool (P9-05)
+# One obfuscated CommonJS file with the release keys compiled in, made into a Linux single
+# executable (Node SEA) on the build image's Node. Export it with
+#   docker build -f deploy/images/Dockerfile --target installer --output type=local,dest=out .
+FROM build AS installer-build
+ARG RELEASE=0
+RUN pnpm exec turbo run build --filter=@nexus/installer... \
+ && node packages/release-tools/dist/cli.js bundle installer --out /release \
+      --keys-dir deploy/release-keys $( [ "$RELEASE" = 1 ] && echo --require-keys ) \
+ && node packages/release-tools/dist/cli.js check /release/installer
+WORKDIR /sea
+# postject (Node.js project, MIT) injects the blob; build-time only, version pinned.
+RUN printf '{"main":"/release/installer/nexus.js","output":"nexus.blob","disableExperimentalSEAWarning":true,"useCodeCache":true}' > sea.json \
+ && node --experimental-sea-config sea.json \
+ && cp "$(command -v node)" nexus \
+ && npx --yes postject@1.0.0-alpha.6 nexus NODE_SEA_BLOB nexus.blob \
+      --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2 \
+ && ./nexus version
+
+FROM scratch AS installer
+COPY --from=installer-build /sea/nexus /nexus
+
 # ---------------------------------------------------------------- erp-api (distroless, bytecode)
 FROM ${DISTROLESS} AS erp-api
 WORKDIR /app

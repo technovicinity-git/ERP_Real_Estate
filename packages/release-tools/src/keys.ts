@@ -15,12 +15,15 @@ export interface ReleaseKeys {
   integrity?: string[];
 }
 
-/** Key purposes the runtime verifies with the license key set (licenses, heartbeats, packages). */
-const RUNTIME_PURPOSES = new Set(['license', 'package']);
+/**
+ * Key purposes the runtime verifies with the license key set: licenses and heartbeats, config
+ * packages, release manifests (the agent's update offers, P9-06).
+ */
+const RUNTIME_PURPOSES = new Set(['license', 'package', 'release']);
 
 const PEM = /-----BEGIN PUBLIC KEY-----[\s\S]+?-----END PUBLIC KEY-----/g;
 
-/** Parses `{kid: pem}` or `{keys: [{purpose, kid, publicKey}]}` (license and package keys). */
+/** Parses `{kid: pem}` or `{keys: [{purpose, kid, publicKey}]}` (license, package, release). */
 export function parseLicenseKeys(text: string): Record<string, string> {
   const json = JSON.parse(text) as unknown;
   const out: Record<string, string> = {};
@@ -56,8 +59,11 @@ export function readReleaseKeys(dir: string): ReleaseKeys {
 export function missingKeys(keys: ReleaseKeys): string[] {
   const out: string[] = [];
   if (!keys.license || !Object.keys(keys.license).length) out.push('no license public key');
-  else if (!Object.keys(keys.license).some((kid) => kid.startsWith('package-')))
-    out.push('no package public key');
+  else {
+    const kids = Object.keys(keys.license);
+    if (!kids.some((kid) => kid.startsWith('package-'))) out.push('no package public key');
+    if (!kids.some((kid) => kid.startsWith('release-'))) out.push('no release public key');
+  }
   if (!keys.image?.length) out.push('no image signing public key');
   if (!keys.integrity?.length) out.push('no integrity public key');
   return out;

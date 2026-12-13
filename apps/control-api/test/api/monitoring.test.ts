@@ -5,7 +5,7 @@
 // and Studio validating against the snapshot of the instance's runtime version.
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 
-import { canonicalJson, type HeartbeatRequest } from '@nexus/licensing';
+import { canonicalJson, type HeartbeatRequest, verifyRelease } from '@nexus/licensing';
 import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -250,5 +250,121 @@ describe('release registry', () => {
     expect(ctx.runtimeVersion).toBe('1.1.0');
     expect(ctx.requiresRuntime).toBe('>=1.1.0 <2.0.0');
     expect(ctx.baseEntities.some((e) => e.key.startsWith('hr_payroll.'))).toBe(false);
+  });
+});
+
+describe('runtime updates (P9-06)', () => {
+  const digests = {
+    'erp-api': `sha256:${'1'.repeat(64)}`,
+    'erp-worker': `sha256:${'2'.repeat(64)}`,
+    'erp-web': `sha256:${'3'.repeat(64)}`,
+    agent: `sha256:${'4'.repeat(64)}`,
+  };
+  const publish = async (version: string, extra: Record<string, unknown> = {}) => {
+    const created = await owner.post('/releases', {
+      version,
+      channel: 'stable',
+      changelog: `Release ${version}`,
+      imageDigests: digests,
+      manifests: CATALOG_MANIFESTS,
+      ...extra,
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = (created.body as { release: { id: string } }).release.id;
+    expect((await owner.post(`/releases/${id}/publish`, {})).status).toBe(200);
+  };
+  /** A GET signed by the agent, like ControlPlaneClient does. */
+  const offer = (query: string, key = agentKeys.privateKey) => {
+    const path = `/v1/releases/${instanceId}/latest?${query}`;
+    const ts = world.clock.now.toISOString();
+    const nonce = randomBytes(12).toString('base64url');
+    const proof = canonicalJson({ method: 'GET', path, lid, ts, nonce });
+    return request(built.app)
+      .get(path)
+      .set({
+        'X-Agent-Lid': lid,
+        'X-Agent-Ts': ts,
+        'X-Agent-Nonce': nonce,
+        'X-Agent-Signature': sign(null, Buffer.from(proof), key).toString('base64url'),
+      });
+  };
+  const report = (body: Record<string, unknown>) => {
+    const full = {
+      lid,
+      nonce: randomBytes(12).toString('base64url'),
+      ts: world.clock.now.toISOString(),
+      ...body,
+    };
+    return request(built.app)
+      .post(`/v1/releases/${instanceId}/status`)
+      .set({
+        'X-Agent-Signature': sign(
+          null,
+          Buffer.from(canonicalJson(full)),
+          agentKeys.privateKey,
+        ).toString('base64url'),
+      })
+      .send(full);
+  };
+
+  it('offers the newest reachable release of the channel, signed with the release key', async () => {
+    await publish('1.4.0');
+    await publish('1.5.0', { minDbVersion: '1.4.0' });
+    await publish('1.6.0', { channel: 'beta' });
+    // 1.5.0 needs 1.4.0 first; 1.3.0 was yanked; 1.6.0 is beta.
+    const first = await offer('current=1.2.0');
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const body = first.body as { version: string; release: string; changelog: string };
+    expect(body).toMatchObject({ version: '1.4.0', changelog: 'Release 1.4.0' });
+    expect(verifyRelease(body.release, built.services.signer.publicKeys('release'))).toMatchObject({
+      version: '1.4.0',
+      imageDigests: digests,
+    });
+    expect((await offer('current=1.4.0')).body).toMatchObject({ version: '1.5.0' });
+    expect((await offer('current=1.5.0')).status).toBe(204);
+    // An explicit version must be newer and on the channel.
+    expect((await offer('current=1.2.0&version=1.5.0')).body).toMatchObject({ version: '1.5.0' });
+    expect((await offer('current=1.5.0&version=1.4.0')).status).toBe(204);
+    expect((await offer('current=1.5.0&version=1.6.0')).status).toBe(204);
+    // Only this install's agent may ask.
+    expect((await offer('current=1.2.0', generateKeyPairSync('ed25519').privateKey)).status).toBe(
+      401,
+    );
+  });
+
+  it('a rolled back update opens one critical alert; the next applied update resolves it', async () => {
+    const failed = {
+      fromVersion: '1.2.0',
+      version: '1.4.0',
+      status: 'rolled_back',
+      error: 'erp-api did not become healthy within 120 s',
+      backupId: 'pre-update-1',
+    };
+    expect((await report(failed)).status).toBe(204);
+    expect((await report({ ...failed, backupId: 'pre-update-2' })).status).toBe(204);
+    const open = (await overview()).alerts.filter((a) => a.kind === 'update_failed');
+    expect(open).toEqual([expect.objectContaining({ severity: 'critical' })]);
+    expect(
+      (await report({ fromVersion: '1.2.0', version: '1.4.0', status: 'applied' })).status,
+    ).toBe(204);
+    expect((await overview()).alerts.filter((a) => a.kind === 'update_failed')).toEqual([]);
+    const activity = (await owner.get(`/instances/${instanceId}/activity`)).body as {
+      updates: { toVersion: string; status: string; error: string | null }[];
+    };
+    expect(activity.updates.map((u) => u.status)).toEqual([
+      'applied',
+      'rolled_back',
+      'rolled_back',
+    ]);
+    expect(activity.updates[1]!.error).toBe('erp-api did not become healthy within 120 s');
+    const inst = (await owner.get(`/instances/${instanceId}`)).body as {
+      instance: { runtimeVersion: string };
+    };
+    expect(inst.instance.runtimeVersion).toBe('1.4.0');
+    // Unsigned reports are refused.
+    const bad = await request(built.app)
+      .post(`/v1/releases/${instanceId}/status`)
+      .send({ lid, ...failed, nonce: 'x', ts: world.clock.now.toISOString() });
+    expect(bad.status).toBe(401);
   });
 });

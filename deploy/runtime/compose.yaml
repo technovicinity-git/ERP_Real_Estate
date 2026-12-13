@@ -1,10 +1,12 @@
-# Runtime stack of the client ERP (docs/10 §3; P9-04): Caddy, the web app, erp-api, erp-worker,
-# the agent (licensed installs), PostgreSQL 16 and Valkey 8.1. App containers run as non-root
-# with a read-only root filesystem; data lives in volumes. Images are built from this repository
-# (`--build`) or, for client installs, pulled from the private registry by the installer.
+# Runtime stack of the client ERP (docs/10 §3; P9-04/P9-05): Caddy, the web app, erp-api,
+# erp-worker, the agent (licensed installs), PostgreSQL 16 and Valkey 8.1. App containers run as
+# non-root with a read-only root filesystem; data lives in volumes.
 #
+# Client installs: the installer (`nexus install`) writes this file, .env and compose.override.yaml
+# (host machine-id) to /opt/nexus and pins every image by digest (NEXUS_IMAGE_*).
+# Test/demo PC, images built from this repository:
 #   cp deploy/runtime/.env.example deploy/runtime/.env      # then edit
-#   docker compose -f deploy/runtime/compose.yaml up -d --build
+#   docker compose -f deploy/runtime/compose.yaml -f deploy/runtime/compose.build.yaml up -d --build
 #   open http://localhost:8080                              (admin / SEED_ADMIN_PASSWORD)
 name: nexus
 
@@ -33,10 +35,6 @@ x-env: &env
   SMTP_USER: ${SMTP_USER:-}
   SMTP_PASS: ${SMTP_PASS:-}
   MAIL_FROM: ${MAIL_FROM:-ERP <no-reply@example.com>}
-
-x-build: &build
-  context: ../..
-  dockerfile: deploy/images/Dockerfile
 
 services:
   postgres:
@@ -87,8 +85,7 @@ services:
   # One-shot: the schema of core and every module, then (first start) tenant, company, admin.
   migrate:
     <<: *app
-    image: nexus/erp-api:${NEXUS_VERSION:-local}
-    build: { <<: *build, target: erp-api }
+    image: ${NEXUS_IMAGE_ERP_API:-nexus/erp-api:local}
     restart: 'no'
     command: ['db-migrate.js']
     environment:
@@ -101,7 +98,7 @@ services:
 
   seed:
     <<: *app
-    image: nexus/erp-api:${NEXUS_VERSION:-local}
+    image: ${NEXUS_IMAGE_ERP_API:-nexus/erp-api:local}
     restart: 'no'
     command: ['db-seed.js']
     environment:
@@ -120,7 +117,7 @@ services:
 
   api:
     <<: *app
-    image: nexus/erp-api:${NEXUS_VERSION:-local}
+    image: ${NEXUS_IMAGE_ERP_API:-nexus/erp-api:local}
     environment:
       <<: *env
       ERP_API_PORT: '4000'
@@ -146,8 +143,7 @@ services:
 
   worker:
     <<: *app
-    image: nexus/erp-worker:${NEXUS_VERSION:-local}
-    build: { <<: *build, target: erp-worker }
+    image: ${NEXUS_IMAGE_ERP_WORKER:-nexus/erp-worker:local}
     environment:
       <<: *env
       WORKER_CONCURRENCY: '4'
@@ -161,12 +157,21 @@ services:
 
   web:
     <<: *app
-    image: nexus/erp-web:${NEXUS_VERSION:-local}
-    build: { <<: *build, target: erp-web }
+    image: ${NEXUS_IMAGE_ERP_WEB:-nexus/erp-web:local}
     tmpfs: [/tmp, /app/apps/erp-web/.next/cache]
     # Server-side calls to erp-api (the build watermark meta tag, P9-03).
     environment:
       ERP_API_URL: http://api:4000
+    healthcheck:
+      test:
+        - CMD
+        - /nodejs/bin/node
+        - -e
+        - fetch('http://127.0.0.1:3000/login',{redirect:'manual'}).then((r)=>process.exit(r.status<500?0:1),()=>process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     depends_on:
       api: { condition: service_healthy }
 
@@ -187,8 +192,7 @@ services:
   # Licence heartbeat and config packages (licensed client installs: --profile licensed).
   agent:
     <<: *app
-    image: nexus/agent:${NEXUS_VERSION:-local}
-    build: { <<: *build, target: agent }
+    image: ${NEXUS_IMAGE_AGENT:-nexus/agent:local}
     profiles: [licensed]
     environment:
       <<: *env

@@ -1,7 +1,9 @@
-// The private registry, as the agent reads it (docs/05 §1, §2.1 step 6, 10 §5; P9-04): the
+// The private registry, as the agent and the installer read it (docs/05 §1, §2.1 step 6, 10 §5; P9-04): the
 // install's pull token (issued and revoked by the control plane) signs in through the registry's
 // token service; image signatures are read from the registry and checked with the release keys
 // before an image is used. An unsigned or wrongly signed image is refused.
+import { createHash } from 'node:crypto';
+
 import {
   type ImageVerdict,
   parseImageRef,
@@ -10,7 +12,7 @@ import {
   signatureTag,
   SIMPLE_SIGNING_MEDIA_TYPE,
   verifyImageSignature,
-} from '@nexus/licensing';
+} from './image.js';
 
 export type FetchLike = (
   url: string,
@@ -30,6 +32,13 @@ export interface RegistryCredentials {
 const MANIFEST_TYPES = [
   'application/vnd.oci.image.manifest.v1+json',
   'application/vnd.docker.distribution.manifest.v2+json',
+].join(', ');
+
+/** Any image manifest, including multi-platform indexes (what a tag may point at). */
+const ANY_MANIFEST_TYPES = [
+  MANIFEST_TYPES,
+  'application/vnd.oci.image.index.v1+json',
+  'application/vnd.docker.distribution.manifest.list.v2+json',
 ].join(', ');
 
 /** `Bearer realm="…",service="…",scope="…"` → its fields. */
@@ -85,6 +94,25 @@ export class RegistryClient {
       res = await this.fetchFn(url, { headers: headers(`Bearer ${token}`) });
     }
     return res;
+  }
+
+  /**
+   * The digest a tag points at (`registry/repo:tag` → `sha256:…`): the installer pins images by
+   * digest and then checks the signature of that digest (P9-05).
+   */
+  async resolveDigest(registry: string, repository: string, tag: string): Promise<string> {
+    if (!/^[\w][\w.-]{0,127}$/.test(tag)) throw new Error(`Not an image tag: ${tag}`);
+    const res = await this.get(registry, `${repository}/manifests/${tag}`, ANY_MANIFEST_TYPES);
+    if (res.status === 404) throw new Error(`${registry}/${repository}:${tag} does not exist`);
+    if (!res.ok) throw new Error(`The registry answered ${res.status} for ${repository}:${tag}`);
+    const header = res.headers.get('docker-content-digest');
+    const digest =
+      header ??
+      `sha256:${createHash('sha256')
+        .update(Buffer.from(await res.arrayBuffer()))
+        .digest('hex')}`;
+    if (!/^sha256:[0-9a-f]{64}$/.test(digest)) throw new Error(`Unexpected digest ${digest}`);
+    return digest;
   }
 
   /** The cosign signature layers of an image (none when it has no signature). */

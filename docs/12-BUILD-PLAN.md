@@ -222,8 +222,8 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 | P9-02 | Integrity manifest + self-check + metadata hash verification | M | Modified file detected → reported + delayed readonly — Built (failure recorded, reported in the heartbeat as an alert, read-only after the heartbeat grace days; edited metadata replaced by the signed copy) |
 | P9-03 | Watermarking per instance | S | Watermark visible in PDF metadata/header — Built (`X-Nexus-Build` header, PDF document information, page meta tag) |
 | P9-04 | Distroless images, cosign signing, private registry with instance tokens | M | Unsigned image refused by agent — Built (verified with a real registry and cosign: signed passes, unsigned and wrong-key refused) |
-| P9-05 | Installer CLI (install/status/update/backup/restore/doctor/support-token) | L | Fresh Ubuntu VM install in < 15 min |
-| P9-06 | Update flow with backup + auto rollback | L | Failed health check rolls back |
+| P9-05 | Installer CLI (install/status/update/backup/restore/doctor/support-token) | L | Fresh Ubuntu VM install in < 15 min — Built (install, status, update, backup/restore, doctor, support-token, uninstall; single binary from the release workflow; real Docker install verified on a PC; the timed Ubuntu VM run waits for the first published release) |
+| P9-06 | Update flow with backup + auto rollback | L | Failed health check rolls back — Built (verified with Docker: an unhealthy new version is rolled back to the previous images with the database restored from the pre-update backup, and reported to the control plane) |
 | P9-07 | Backup scheduling, retention, restore test | M | |
 | P9-08 | Security pass: Semgrep, Trivy, headers, rate limits, pen-test fixes | M | No high findings |
 | P9-09 | Performance pass with demo dataset (k6), indexes, PgBouncer option | M | NFRs in 01 §7 met |
@@ -250,6 +250,15 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 - **Metadata.** The signed token is kept with each installed package, and licensed runtimes use the overlay **from the token**, so a database edit can't change behaviour. Packages installed before P9-02 must be published once more.
 - **No HMAC of database license state and no `meta_effective` table** (05 §6.1 gives the reasons).
 - **Watermark.** The watermark goes in the API header, the PDF document information (in-house incremental update, no PDF library) and a page meta tag. No per-client JS bundles: images are shared and signed once.
+
+
+**Decisions (P9-05, P9-06, 2026-12-13):**
+- **Updates run on the host, not in the agent.** The `nexus` tool does the Docker work from a systemd timer; the agent only checks the signed offer and reports. Giving a container the Docker socket would make it root on the host.
+- **Core schema before activation.** The license fingerprint needs the database identity, which the core migration creates. So install runs the core migration, activates, then migrates the licensed modules.
+- **Back up after stopping.** The pre-update backup is taken after the app is stopped, so a rollback loses nothing. A rollback always restores the database, because a failed migration may have changed it half-way.
+- **Images by digest, checked by the tool.** The installer checks cosign signatures itself (licensing `RegistryClient` + compiled-in key) before anything is pulled, and `.env` holds digests, never tags.
+- **Single executable with Node SEA**, built in the Dockerfile on the release Node. postject (Node.js project, MIT) is used only at build time. Free.
+- **support-token = a redacted local bundle and a code.** There is no upload service: the client sends the file. This costs nothing to run.
 
 ---
 

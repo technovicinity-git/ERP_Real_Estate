@@ -89,6 +89,9 @@ const TONES: Record<string, 'success' | 'warning' | 'danger' | 'info' | 'neutral
   retired: 'neutral',
   churned: 'neutral',
   cancelled: 'neutral',
+  applied: 'success',
+  rolledBack: 'warning',
+  failed: 'danger',
 };
 
 export function StatusPill({ status }: { status: string }) {

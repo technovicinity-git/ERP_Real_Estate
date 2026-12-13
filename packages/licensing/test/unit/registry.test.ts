@@ -3,9 +3,9 @@
 // key, or a revoked pull token is refused.
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 
-import { SIMPLE_SIGNING_MEDIA_TYPE } from '@nexus/licensing';
 import { describe, expect, it } from 'vitest';
 
+import { SIMPLE_SIGNING_MEDIA_TYPE } from '../../src/image.js';
 import { type FetchLike, parseChallenge, RegistryClient } from '../../src/registry.js';
 
 const REGISTRY = 'registry.example.com';
@@ -73,6 +73,8 @@ function fakeRegistry(signer = release.privateKey) {
     if (u.pathname === `/v2/nexus/erp-api/manifests/sha256-${'c'.repeat(64)}.sig`)
       return respond(200, JSON.stringify(manifest));
     if (u.pathname === `/v2/nexus/erp-api/blobs/${blobDigest}`) return respond(200, payload);
+    if (u.pathname === '/v2/nexus/erp-api/manifests/1.2.0')
+      return respond(200, '{}', { 'docker-content-digest': DIGEST });
     return respond(404, '{"errors":[{"code":"MANIFEST_UNKNOWN"}]}');
   };
   return { fetchFn, calls };
@@ -119,5 +121,21 @@ describe('RegistryClient.verify', () => {
       [RELEASE_PEM],
     );
     expect(tagged.ok ? '' : tagged.reason).toMatch(/by digest/);
+  });
+});
+
+describe('RegistryClient.resolveDigest (P9-05)', () => {
+  it('pins a release tag to its digest; unknown tags and odd names are refused', async () => {
+    const client = new RegistryClient(
+      { username: 'inst-1', token: 'good' },
+      fakeRegistry().fetchFn,
+    );
+    expect(await client.resolveDigest(REGISTRY, 'nexus/erp-api', '1.2.0')).toBe(DIGEST);
+    await expect(client.resolveDigest(REGISTRY, 'nexus/erp-api', '9.9.9')).rejects.toThrow(
+      /does not exist/,
+    );
+    await expect(client.resolveDigest(REGISTRY, 'nexus/erp-api', '../x')).rejects.toThrow(
+      /Not an image tag/,
+    );
   });
 });

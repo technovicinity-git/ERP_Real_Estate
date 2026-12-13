@@ -497,7 +497,32 @@ export class MockConsole {
     if (key === `GET /instances/${INSTANCE_ID}/licenses`)
       return this.json(route, 200, { data: this.licenses });
     if (key === `GET /instances/${INSTANCE_ID}/activity`)
-      return this.json(route, 200, { activations: [], heartbeats: [], alerts: [] });
+      return this.json(route, 200, {
+        activations: [],
+        heartbeats: [],
+        alerts: [],
+        // Runtime updates (P9-06): one rolled back, then the fixed release applied.
+        updates: [
+          {
+            id: '0190f5a2-0000-7000-8000-0000000000a2',
+            fromVersion: '1.0.0',
+            toVersion: '1.0.1',
+            status: 'applied',
+            error: null,
+            backupId: 'pre-update-20261212-0300',
+            at: NOW,
+          },
+          {
+            id: '0190f5a2-0000-7000-8000-0000000000a1',
+            fromVersion: '1.0.0',
+            toVersion: '1.0.1',
+            status: 'rolled_back',
+            error: 'erp-api did not become healthy within 120 s',
+            backupId: 'pre-update-20261211-0300',
+            at: NOW,
+          },
+        ],
+      });
     if (key === `POST /instances/${INSTANCE_ID}/licenses`) {
       const sub = this.subscriptions.find((s) => s.id === body['subscriptionId'])!;
       const license: LicenseRecord = {

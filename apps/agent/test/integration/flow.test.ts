@@ -31,11 +31,14 @@ import {
 } from '../../../../packages/db/test/support/postgres.js';
 import { createApp } from '../../../control-api/src/app.js';
 import { VendorAuthService } from '../../../control-api/src/auth/service.js';
+import { CATALOG_MANIFESTS } from '../../../control-api/src/catalog/manifests.js';
 import { CatalogService } from '../../../control-api/src/catalog/service.js';
 import { ClientService } from '../../../control-api/src/clients/service.js';
 import { createControlDb, migrateControlDb } from '../../../control-api/src/db/client.js';
 import { configPackages } from '../../../control-api/src/db/schema.js';
+import { instanceUpdates } from '../../../control-api/src/db/schema.js';
 import { LicenseService } from '../../../control-api/src/licensing/service.js';
+import { ReleaseService } from '../../../control-api/src/releases/service.js';
 import {
   generateSigningKey,
   LocalFileKeyProvider,
@@ -46,6 +49,7 @@ import { activate } from '../../src/activate.js';
 import { ControlPlaneClient } from '../../src/control-plane.js';
 import { heartbeatOnce } from '../../src/heartbeat.js';
 import { pollPackagesOnce } from '../../src/packages.js';
+import { checkRelease, reportRelease } from '../../src/releases.js';
 import { AgentState } from '../../src/state.js';
 import { readUsage } from '../../src/usage.js';
 
@@ -68,6 +72,7 @@ let services: {
   catalog: CatalogService;
   licenses: LicenseService;
   studio: StudioService;
+  releases: ReleaseService;
   signer: Signer;
 };
 let keys: PublicKeySet;
@@ -114,13 +119,19 @@ beforeAll(async () => {
   const signingDir = mkdtempSync(join(tmpdir(), 'nexus-flow-signing-'));
   generateSigningKey(signingDir, 'license');
   generateSigningKey(signingDir, 'package');
+  generateSigningKey(signingDir, 'release');
   const signer = new Signer(new LocalFileKeyProvider(signingDir));
   const clients = new ClientService(control.db);
   const catalog = new CatalogService(control.db, clients);
   const licenses = new LicenseService(control.db, signer, clients, catalog);
   const studio = new StudioService(control.db, clients, catalog, signer);
-  services = { clients, catalog, licenses, studio, signer };
-  keys = { ...signer.publicKeys('license'), ...signer.publicKeys('package') };
+  const releases = new ReleaseService(control.db, signer);
+  services = { clients, catalog, licenses, studio, releases, signer };
+  keys = {
+    ...signer.publicKeys('license'),
+    ...signer.publicKeys('package'),
+    ...signer.publicKeys('release'),
+  };
   const counters = new MemoryCounterStore();
   const auth = await VendorAuthService.create({
     db: control.db,
@@ -324,6 +335,72 @@ describe('config packages (P3-08, P3-12, P3-13)', () => {
     expect(row).toMatchObject({ status: 'failed' });
     // The genuine package installs.
     expect((await poll()).applied).toBe(4);
+  });
+});
+
+describe('runtime updates (P9-06)', () => {
+  const digests = {
+    'erp-api': `sha256:${'1'.repeat(64)}`,
+    'erp-worker': `sha256:${'2'.repeat(64)}`,
+    'erp-web': `sha256:${'3'.repeat(64)}`,
+    agent: `sha256:${'4'.repeat(64)}`,
+  };
+
+  it('the agent hands the updater only a release the release key signed; the outcome is recorded', async () => {
+    const lic = await runtimeLicense();
+    const deps = { client: client(), keys, license: lic, current: '1.0.0' };
+    expect(await checkRelease(deps)).toEqual({ status: 'none' });
+    const created = await services.releases.create(
+      {
+        version: '1.1.0',
+        channel: 'stable',
+        changelog: 'Faster reports',
+        imageDigests: digests,
+        manifests: [...CATALOG_MANIFESTS],
+      },
+      actor,
+    );
+    await services.releases.publish(created.id, actor);
+    expect(await checkRelease(deps)).toEqual({
+      status: 'offer',
+      version: '1.1.0',
+      changelog: 'Faster reports',
+      imageDigests: digests,
+      minDbVersion: null,
+    });
+
+    // A changed digest on the way breaks the signature: nothing is offered to the updater.
+    const real = client();
+    const tampering = new ControlPlaneClient({ baseUrl, state });
+    tampering.latestRelease = async (...args) => {
+      const offer = (await real.latestRelease(...args))!;
+      const [h, p, s] = offer.release.split('.');
+      const payload = JSON.parse(Buffer.from(p!, 'base64url').toString()) as {
+        imageDigests: Record<string, string>;
+      };
+      payload.imageDigests['erp-api'] = `sha256:${'9'.repeat(64)}`;
+      return {
+        ...offer,
+        release: `${h}.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.${s}`,
+      };
+    };
+    const refused = await checkRelease({ ...deps, client: tampering });
+    expect(refused.status).toBe('refused');
+
+    await reportRelease(
+      { client: client(), license: lic },
+      {
+        fromVersion: '1.0.0',
+        version: '1.1.0',
+        status: 'rolled_back',
+        error: 'health check',
+        backupId: 'b1',
+      },
+    );
+    const rows = await control.db.select().from(instanceUpdates);
+    expect(rows).toEqual([
+      expect.objectContaining({ toVersion: '1.1.0', status: 'rolled_back', backupId: 'b1' }),
+    ]);
   });
 });
 

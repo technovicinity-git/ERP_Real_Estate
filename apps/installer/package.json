@@ -4,11 +4,18 @@
   "private": true,
   "description": "CLI for VPS install/upgrade (Node SEA binary)",
   "type": "module",
+  "bin": {
+    "nexus": "dist/cli.js"
+  },
   "scripts": {
+    "assets": "node scripts/embed-assets.mjs",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/licensing": "workspace:*"
   }
 }

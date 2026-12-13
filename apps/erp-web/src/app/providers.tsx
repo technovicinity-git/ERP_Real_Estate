@@ -90,6 +90,11 @@ function ApiProviders({ children }: { children: ReactNode }) {
           toast.error(tr('errors.network'), { id: 'network-error' });
           return;
         }
+        // An update is running (10 §5): the proxy answers MAINTENANCE until it is done.
+        if (isApiError(error) && error.code === 'MAINTENANCE') {
+          toast.info(tr('errors.maintenance'), { id: 'maintenance' });
+          return;
+        }
         const ref = isApiError(error) ? error.requestId : undefined;
         toast.error(ref ? tr('errors.unexpected', { ref }) : tr('errors.unexpectedNoRef'), {
           id: 'unexpected-error',

@@ -1,4 +1,5 @@
-// The license server client (docs/05 §4, 07 §5): activation, signed heartbeats, config packages.
+// The license server client (docs/05 §4, 07 §5): activation, signed heartbeats, config packages,
+// runtime update offers and their outcome (10 §5, P9-06).
 // Requests that need no secret carry the agent's signature (header X-Agent-Signature over the
 // canonical JSON of the body, or of {method, path, lid, ts, nonce} for GETs).
 import { randomBytes } from 'node:crypto';
@@ -27,6 +28,11 @@ export class ControlPlaneError extends Error {
 export const newNonce = () => randomBytes(18).toString('base64url');
 
 const PackageAnswerSchema = z.object({ version: z.number().int(), package: z.string() });
+const ReleaseAnswerSchema = z.object({
+  version: z.string(),
+  release: z.string(),
+  changelog: z.string(),
+});
 
 export interface ControlPlaneClientOptions {
   baseUrl: string;
@@ -127,6 +133,39 @@ export class ControlPlaneClient {
     },
   ): Promise<void> {
     await this.call('POST', `/v1/packages/${instanceId}/status`, {
+      body,
+      headers: { [AGENT_SIGNATURE_HEADER]: this.opts.state.signBody(body) },
+    });
+  }
+
+  /** The release this install should move to next (signed release manifest), or null. */
+  async latestRelease(
+    instanceId: string,
+    lid: string,
+    current: string,
+    wanted?: string,
+  ): Promise<z.infer<typeof ReleaseAnswerSchema> | null> {
+    const q = new URLSearchParams({ current, ...(wanted ? { version: wanted } : {}) });
+    const path = `/v1/releases/${instanceId}/latest?${q.toString()}`;
+    const json = await this.call('GET', path, { headers: this.signedGetHeaders(path, lid) });
+    return json === null ? null : ReleaseAnswerSchema.parse(json);
+  }
+
+  /** Tells the control plane how an update went (10 §5). */
+  async reportRelease(
+    instanceId: string,
+    body: {
+      lid: string;
+      fromVersion: string | null;
+      version: string;
+      status: 'applied' | 'rolled_back' | 'failed';
+      error?: string;
+      backupId?: string;
+      nonce: string;
+      ts: string;
+    },
+  ): Promise<void> {
+    await this.call('POST', `/v1/releases/${instanceId}/status`, {
       body,
       headers: { [AGENT_SIGNATURE_HEADER]: this.opts.state.signBody(body) },
     });

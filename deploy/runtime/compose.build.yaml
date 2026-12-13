@@ -1,0 +1,16 @@
+# Builds the runtime images from this repository (test/demo PC, CI smoke runs):
+#   docker compose -f deploy/runtime/compose.yaml -f deploy/runtime/compose.build.yaml up -d --build
+# Client installs never use it: they pull signed release images by digest (docs/10 §3.1, §4).
+x-build: &build
+  context: ../..
+  dockerfile: deploy/images/Dockerfile
+
+services:
+  migrate:
+    build: { <<: *build, target: erp-api }
+  worker:
+    build: { <<: *build, target: erp-worker }
+  web:
+    build: { <<: *build, target: erp-web }
+  agent:
+    build: { <<: *build, target: agent }

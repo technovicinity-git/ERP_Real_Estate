@@ -172,3 +172,29 @@ test('registry access: token shown once with its user name, revoke with a reason
   await expectNoA11yViolations(page);
   await screenshot(page, 'registry-access-bn');
 });
+
+test('instance updates: applied and rolled back with the reason (EN + BN)', async ({
+  page,
+  api,
+  context,
+  baseURL,
+}) => {
+  api.console.seedClient();
+  await page.goto(`/instances/${INSTANCE_ID}`);
+  await ready(page);
+  const updates = page.getByRole('heading', { name: 'Updates' }).locator('..');
+  await expect(updates.getByText('1.0.0 → 1.0.1')).toHaveCount(2);
+  await expect(updates.getByText('Applied')).toBeVisible();
+  await expect(updates.getByText('Rolled back')).toBeVisible();
+  await expect(updates.getByText('erp-api did not become healthy within 120 s')).toBeVisible();
+  await expectNoA11yViolations(page);
+  await screenshot(page, 'instance-updates');
+
+  await context.addCookies([{ name: 'nexus_locale', value: 'bn', url: baseURL ?? '' }]);
+  await page.goto(`/instances/${INSTANCE_ID}`);
+  await ready(page);
+  await expect(page.getByRole('heading', { name: 'আপডেট' })).toBeVisible();
+  await expect(page.getByText('আগের সংস্করণে ফেরানো হয়েছে')).toBeVisible();
+  await expectNoA11yViolations(page);
+  await screenshot(page, 'instance-updates-bn');
+});
