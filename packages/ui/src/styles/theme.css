@@ -1,0 +1,110 @@
+/* Tailwind 4 theme: exposes the tokens as utilities, e.g. bg-surface, text-muted-foreground,
+   bg-status-sold-subtle, rounded-card, shadow-2, h-row, h-control, text-label. */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  /* Fonts: apps provide --font-inter / --font-bengali (next/font); Storybook uses the
+     family names from @fontsource. */
+  --font-sans:
+    var(--font-inter, 'Inter'), var(--font-bengali, 'Noto Sans Bengali'), ui-sans-serif, system-ui,
+    sans-serif;
+  --font-bengali-stack:
+    var(--font-bengali, 'Noto Sans Bengali'), var(--font-inter, 'Inter'), ui-sans-serif, system-ui,
+    sans-serif;
+
+  /* Type scale 12/13/14/16/18/20/24/30 (14 §2.1); body is 14 (text-sm). */
+  --text-label: 13px;
+  --text-label--line-height: 1.4;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-subtle: var(--success-subtle);
+  --color-success-subtle-foreground: var(--success-subtle-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-warning-subtle-foreground: var(--warning-subtle-foreground);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-danger-subtle-foreground: var(--danger-subtle-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-subtle: var(--info-subtle);
+  --color-info-subtle-foreground: var(--info-subtle-foreground);
+
+  --color-status-available: var(--status-available);
+  --color-status-available-foreground: var(--status-available-foreground);
+  --color-status-available-subtle: var(--status-available-subtle);
+  --color-status-available-subtle-foreground: var(--status-available-subtle-foreground);
+  --color-status-held: var(--status-held);
+  --color-status-held-foreground: var(--status-held-foreground);
+  --color-status-held-subtle: var(--status-held-subtle);
+  --color-status-held-subtle-foreground: var(--status-held-subtle-foreground);
+  --color-status-booked: var(--status-booked);
+  --color-status-booked-foreground: var(--status-booked-foreground);
+  --color-status-booked-subtle: var(--status-booked-subtle);
+  --color-status-booked-subtle-foreground: var(--status-booked-subtle-foreground);
+  --color-status-sold: var(--status-sold);
+  --color-status-sold-foreground: var(--status-sold-foreground);
+  --color-status-sold-subtle: var(--status-sold-subtle);
+  --color-status-sold-subtle-foreground: var(--status-sold-subtle-foreground);
+  --color-status-registered: var(--status-registered);
+  --color-status-registered-foreground: var(--status-registered-foreground);
+  --color-status-registered-subtle: var(--status-registered-subtle);
+  --color-status-registered-subtle-foreground: var(--status-registered-subtle-foreground);
+  --color-status-handed-over: var(--status-handed-over);
+  --color-status-handed-over-foreground: var(--status-handed-over-foreground);
+  --color-status-handed-over-subtle: var(--status-handed-over-subtle);
+  --color-status-handed-over-subtle-foreground: var(--status-handed-over-subtle-foreground);
+  --color-status-blocked: var(--status-blocked);
+  --color-status-blocked-foreground: var(--status-blocked-foreground);
+  --color-status-blocked-subtle: var(--status-blocked-subtle);
+  --color-status-blocked-subtle-foreground: var(--status-blocked-subtle-foreground);
+  --color-status-not-for-sale: var(--status-not-for-sale);
+  --color-status-not-for-sale-foreground: var(--status-not-for-sale-foreground);
+  --color-status-not-for-sale-subtle: var(--status-not-for-sale-subtle);
+  --color-status-not-for-sale-subtle-foreground: var(--status-not-for-sale-subtle-foreground);
+
+  /* Shape: 6 controls, 10 cards, 14 dialogs (14 §2.1). shadcn's rounded-md = control. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-dialog: 14px;
+
+  --shadow-1: var(--elevation-1);
+  --shadow-2: var(--elevation-2);
+  --shadow-3: var(--elevation-3);
+
+  /* Density-aware sizes: h-row, h-control, h-control-sm */
+  --spacing-row: var(--row-height);
+  --spacing-control: var(--control-height);
+  --spacing-control-sm: var(--control-height-sm);
+
+  --default-transition-duration: var(--duration-micro);
+}

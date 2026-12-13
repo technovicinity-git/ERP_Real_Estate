@@ -30,11 +30,11 @@ We use **layers**. Each layer alone is weak; together they are strong.
 
 ### 2.1 Backend (erp-api, worker, agent)
 Pipeline in CI (never on client machines):
-1. `tsc` type-check → `esbuild` bundle into a single file per app (tree-shaken, minified, no source maps shipped).
+1. `tsc` type-check → `esbuild` bundle into a single **CommonJS** file per app (source is ESM; bytenode requires CJS) — tree-shaken, minified, no source maps shipped.
 2. **Obfuscation** with `javascript-obfuscator` on the bundle — high settings (control-flow flattening, string array encoding, dead code injection) **for `packages/licensing`, `core-metadata` merger, and package verifier**; medium settings for the rest (performance matters).
 3. **V8 bytecode** compilation using `bytenode` for the obfuscated bundle (source text is not present in the image; only `.jsc`). Pin Node version since bytecode is version-specific.
    - Alternative/addition: package as **Node.js Single Executable Application (SEA)** with the snapshot blob.
-4. Image: **distroless** or minimal Alpine, non-root user, no shell in production image (`gcr.io/distroless/nodejs22`), read-only root filesystem.
+4. Image: **distroless** (`gcr.io/distroless/nodejs24-*`) for `erp-api` and `agent`: non-root user, no shell, read-only root filesystem. `erp-worker` needs Chromium for PDFs, so it uses a slim Playwright-based image — still non-root, read-only rootfs, bytecode only.
 5. Strip: source maps, tests, `.d.ts`, comments, dev deps.
 6. Sign images with **cosign**; runtime agent verifies signatures before upgrading.
 
@@ -62,35 +62,37 @@ Pipeline in CI (never on client machines):
   "fingerprint": "sha256:9a1b...",       // bound at activation
   "edition": "standard",
   "modules": ["core_admin","accounting","real_estate","crm","purchase","inventory","hr_payroll","bd_compliance","payments_sslcommerz"],
-  "features": ["real_estate.rental","real_estate.landowner"],
+  "features": ["real_estate.apartment","real_estate.rental","real_estate.landowner","accounting.budgets"],  // full explicit list of every enabled feature
   "disabledItems": ["report:re.landowner_allocation", "print:re.allotment_letter_v1"],
-  "disabledModuleData": { "hr_payroll": "readonly" },
+  "disabledFeatureData": { "hr_payroll": "readonly", "real_estate.agents": "hidden" },
   "limits": { "namedUsers": 50, "companies": 3, "branches": 10 },
   "issuedAt": "2026-12-01T00:00:00Z",
   "notBefore": "2026-12-01T00:00:00Z",
   "expiresAt": "2027-12-01T00:00:00Z",
-  "heartbeat": { "intervalHours": 24, "graceDays": 14 },
+  "heartbeat": { "intervalHours": 24 },
+  "grace": { "expiryDays": 14, "heartbeatDays": 14 },
   "channel": "stable",
   "watermark": "wm_3c9e..."
 }
 ```
-Encoded as `base64url(payload).base64url(ed25519_signature)` with header `kid`. Runtime embeds the **public keys** (several `kid`s for rotation) inside the obfuscated licensing module.
+Encoded as a **compact JWS** (EdDSA): `base64url(header).base64url(payload).base64url(ed25519_signature)` with header `{ "alg": "EdDSA", "kid": "lic-2026-01" }` (`kid` is also kept in the payload). Runtime embeds the **public keys** (several `kid`s for rotation) inside the obfuscated licensing module.
 
 ### 3.2 Fingerprint
 `sha256(install_id + machine-id (/etc/machine-id) + DB system identifier (pg_control_system().system_identifier) + primary domain)`.
 - `install_id` is random UUID generated at first install, stored in DB and in a volume file.
+- In containers, `machine-id` is the **host's** `/etc/machine-id`, bind-mounted read-only into the `api` and `agent` containers by the installer — never the container's own id.
 - Tolerance: fingerprint mismatch on 1 factor (e.g. VPS migrated) → requires **re-activation online** (vendor can approve). Mismatch without re-activation → read-only mode after grace.
 
 ### 3.3 Enforcement points
 | Check | When | Failure behaviour |
 |---|---|---|
 | Signature valid | boot, every hour (in-memory) | Refuse to start / stop serving |
-| Not expired | boot, every request (cached) | After `expiresAt` + 14 days grace → **read-only mode** |
+| Not expired | boot, every request (cached) | After `expiresAt` + `grace.expiryDays` → **read-only mode** |
 | Module licensed | module load + route guard + metadata merge | Module not loaded; API 402 `MODULE_NOT_LICENSED` |
 | Named users ≤ limit | creating/activating users | Block new active users |
 | Companies ≤ limit | creating company | Block |
 | Fingerprint matches | boot + heartbeat | Grace then read-only |
-| Heartbeat recent | every hour | After `graceDays` with no successful heartbeat → read-only |
+| Heartbeat recent | every hour | After `grace.heartbeatDays` with no successful heartbeat → read-only |
 
 **Read-only mode**: users can log in, view, report, export; cannot create/edit/post. Banner shown to admins. **Never delete or encrypt client data.** This is enforceable and fair.
 
@@ -98,15 +100,31 @@ Guards are implemented in **multiple places** (boot, middleware, repository writ
 
 ## 4. Activation & heartbeat (L3)
 ```
-Installer ──POST /v1/activate {licenseKey, installId, fingerprintFactors(hashed), domain}──► License server
-          ◄── signed license (bound fingerprint) + registry pull token + agent token
+Installer ──POST /v1/activate {licenseKey, installId, fingerprintFactors(hashed), domain, agentPublicKey}──► License server
+          ◄── signed license (bound fingerprint + agent public key) + registry pull token
 Agent (every 24h) ──POST /v1/heartbeat {lid, installId, fingerprint, version, packageVersion,
                      activeUsers, namedUsers, companies, nonce, ts} signed with agent key ──►
           ◄── {status: ok|renewed|revoked|reactivate, newLicense?, packages?, releases?, serverTime}
 ```
+- The installer generates an **Ed25519 agent key pair** at install (private key in the `nexus-state` volume). The public key is bound to the license at activation; every heartbeat is signed with the private key.
 - Heartbeat responses are signed by the server and include `serverTime` (detects clock rollback). The runtime stores the max-seen trusted time; if system time goes backwards beyond tolerance, it uses the stored time.
 - Air-gapped clients (rare): offline activation via signed request/response files, shorter license term (e.g. 90 days), manual renewal.
 - Duplicate detection: same `lid` heartbeating from two fingerprints → server marks suspicious, alerts vendor, may refuse renewal.
+
+### 4.1 Built (P3-03 / P3-04)
+- **Signing service** (`apps/control-api/src/signing/keyring.ts`): purposes `license | package | plugin | release`, each with its own Ed25519 keys and an active `kid` (`<purpose>-YYYYMMDD-xxxxxx`). `SigningKeyProvider` is the KMS seam (`activeKid`, `sign`, `keys`); `LocalFileKeyProvider` reads `CP_SIGNING_DIR/<purpose>/{<kid>.key.pem (mode 600), <kid>.pub.pem, active}`. Rotation: `pnpm --filter @nexus/control-api signing:new-key -- --purpose license` makes a new key active; old public keys keep verifying (a retired key may keep only its `.pub.pem`). `GET /cp/v1/signing/keys` lists the public keys for embedding in the runtime. A cloud-KMS provider is not built yet (it would add the provider's SDK — decided when production hosting is chosen).
+- **JWS** (`@nexus/licensing`): `signJws` (signer callback, never a private key in the payload code), `verifyJws` (EdDSA only, `kid` lookup, `typ` binding: `nexus-license+jws`, `nexus-heartbeat+jws`), `canonicalJson`, `verifyDetached`; `LicensePayloadSchema` = §3.1 plus `agentPublicKey`; activation and heartbeat message schemas.
+- **Issue / renew / revoke** (`src/licensing/service.ts`): issued from an **active** subscription of the instance's client whose selection still resolves; expires at the end of the chosen day in Asia/Dhaka (default: the subscription end); an **activation key** `NX-XXXXX-…` is returned once (only its SHA-256 is stored). Issuing supersedes the instance's live licenses; a renewal keeps the install binding (no re-activation). Revoke needs a reason. "Allow re-activation" lets one activation from a new fingerprint through.
+- **Activation** `POST /v1/activate {licenseKey, installId, fingerprint, domain, agentPublicKey}`: unknown key → 404; revoked/superseded/expired → 403; bound to another fingerprint without approval → 409 + `fingerprint_mismatch` alert; else the license is re-signed with installId, fingerprint and agent key, the instance becomes `active`, every attempt is recorded.
+- **Heartbeat** `POST /v1/heartbeat` (body §4, header `X-Agent-Signature` = Ed25519 over `canonicalJson(body)` with the bound agent key): bad signature → 401 + alert; `ts` more than 15 min off → 400; a nonce seen before → 409 + `replay` alert. Answer `{answer: <JWS nexus-heartbeat+jws>}` with `status` `ok | renewed (newLicense) | revoked | reactivate`, the request's `nonce` and `serverTime`. The same license from another fingerprint → `reactivate` and a **`duplicate_fingerprint`** alert when the bound machine heartbeated within 72 h (else `fingerprint_mismatch`); named users over the limit → `over_user_limit`. Alerts: `GET /cp/v1/alerts`, resolve with `POST /cp/v1/alerts/:id/resolve`.
+- Heartbeats may also carry `dbSizeMb`, `diskFreeMb`, `diskTotalMb` (the agent reads the data disk with `statfs`), `errors24h` and `lastBackup {at, ok}` — all optional; they feed the monitoring rules (04 §6, P3-14).
+- Not yet: the registry pull token at activation (P3-12/P3-14), offline activation files.
+
+### 4.2 Built (P3-05 / P3-06)
+- **Runtime license service** (`@nexus/licensing` `RuntimeLicense`, wired by `@nexus/engine` `loadRuntimeLicense`): reads the agent's state folder (`LICENSE_STATE_DIR`: `license.jws`, `heartbeat.jws`, `install-id`) and trusts only what verifies — the license JWS and the latest heartbeat-answer JWS (a hand-edited file counts as missing). `evaluateLicense` (pure): `invalid` (bad/missing license in production, not yet valid) · `grace` · `readonly`; reasons `expired` (grace `expiryDays`, then read-only), `heartbeat_overdue` (two intervals without a good answer → grace, `heartbeatDays` → read-only), `not_activated` / `fingerprint_mismatch` (incl. a `reactivate` answer: grace, then read-only), `revoked` (read-only at once), `clock_rollback`. **Trusted time**: the system clock unless it is more than 5 min behind the largest time seen (the stored max-seen, the last signed `serverTime`). The database half (identity for the fingerprint, max-seen) lives in `license_clock` behind `nexus_license_state()` / `nexus_license_seen(ts)` (06). **Fingerprint** = sha256(install-id, host machine-id (`MACHINE_ID_FILE`, default `/etc/machine-id`), DB system identifier (or the stored random identity when `pg_control_system()` isn't readable), `PRIMARY_DOMAIN`).
+- **Keys**: production verifies with the keys compiled into the release (`EMBEDDED_LICENSE_KEYS`, filled by the release build); development/tests may point `LICENSE_PUBLIC_KEYS_FILE` at a JSON `{kid: pem}` (e.g. from `GET /cp/v1/signing/keys`). Without a license outside production the runtime runs in **dev mode** (everything on, as before).
+- **Guards** (several places, 05 §3.3): erp-api and erp-worker refuse to start when invalid; the module set is the license's (`modulesForLicense`; a deselected module answers 402 `MODULE_NOT_LICENSED`); the API middleware refuses writes in read-only mode (402 `LICENSE_READONLY`; `/auth/*` stays open so users can sign in); every repository write asks again (`@nexus/db` `setWriteGuard`); every worker job checks first; creating/activating users beyond `limits.namedUsers` → 402 `LIMIT_REACHED`; `db:migrate` and `meta:apply` use the license's modules. `/auth/me` carries `license {mode, state, reasons, expiresAt, graceUntil}`; erp-web shows read-only to everyone and the grace period to holders of `system.license.view_keys`. The license is re-read every minute (renewals); a new module selection takes effect on restart.
+- **Agent** (`apps/agent`): `agent activate <KEY>` (binds install-id, fingerprint — computed exactly as erp-api does — domain and its Ed25519 key; stores the bound license), `agent heartbeat`, `agent run` (heartbeat every license interval, retry after 15 min when offline; package poll every `AGENT_PACKAGE_POLL_MIN`). A heartbeat answer is stored only if it verifies, belongs to the license and echoes our nonce; a `renewed` license is verified and installed. Writes in the state folder are atomic (temp + rename). The agent key is created on first use (`agent.key.pem`, mode 600).
 
 ## 5. Signed packages & plugins (L4)
 - Config packages, plugins and release manifests are signed with separate keys.
@@ -140,6 +158,8 @@ Include in contract / EULA (get a Bangladeshi lawyer to draft):
 - Source code escrow option for large clients (code with an escrow agent, released only if vendor goes out of business) — wins enterprise deals without exposing code.
 - Copyright registration of the software in Bangladesh (Copyright Office) to strengthen enforcement.
 - Staff/developer NDAs and IP assignment agreements (important when other developers join).
+
+**Built (P3-12 / P3-13) — packages**: the control plane signs `{instanceId, version, overlay, requiresRuntime, hash, publishedAt, notes, kid}` with a **package** key (`nexus-package+jws`). `verifyPackage` (runtime): signature, a `package-…` key (purpose), `instanceId` = the license's, `version` > installed, runtime satisfies `requiresRuntime`, and the overlay still hashes to `hash` — otherwise `PackageError` (`bad_signature`, `wrong_key`, `wrong_instance`, `not_newer`, `runtime_mismatch`, `hash_mismatch`, `malformed`) and nothing is installed. The agent fetches with `GET /v1/packages/:instanceId/latest?after=N` (agent-signed headers `X-Agent-Lid/Ts/Nonce/Signature`, ±15 min), installs with `applyPackage` (owner connection, merged with the **licensed** base — a package can never enable anything) and reports `POST /v1/packages/:instanceId/status {applied|failed}`.
 
 ## 10. Implementation package `packages/licensing`
 ```ts

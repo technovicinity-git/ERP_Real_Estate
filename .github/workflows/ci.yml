@@ -1,0 +1,133 @@
+# CI for every pull request (docs/10-DEPLOYMENT-DEVOPS.md §7).
+# Stages added by later tasks: build images, Semgrep, Trivy.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Format, lint, typecheck, test, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm (version from package.json "packageManager")
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node (version from .nvmrc)
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      # Business-date helpers must not depend on the server's time zone (docs/11 §1).
+      # UTC+14 shifts every local-midnight bug onto the wrong day.
+      - name: Test contracts under an extreme time zone
+        run: pnpm --filter @nexus/contracts test
+        env:
+          TZ: Pacific/Kiritimati
+
+      - name: Build
+        run: pnpm build
+
+      # docs/11 §3.6: the design-system Storybook (icon gallery, later ui components).
+      - name: Build Storybook and check its stories
+        run: |
+          pnpm --filter @nexus/ui build-storybook
+          pnpm --filter @nexus/ui exec node scripts/check-storybook.mjs
+
+  e2e:
+    name: E2E (Playwright) — erp-web + every Storybook story (EN/BN, light/dark, a11y, overflow)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm (version from package.json "packageManager")
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node (version from .nvmrc)
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @nexus/erp-web exec playwright install --with-deps chromium
+
+      - name: Run E2E tests (builds the app first)
+        run: pnpm test:e2e
+
+      # docs/14 §13: EN + BN screenshots for every UI PR.
+      - name: Upload screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-screenshots-and-report
+          path: |
+            apps/erp-web/test-results/screenshots/
+            apps/erp-web/playwright-report/
+            packages/ui/test-results/storybook/
+            packages/ui/playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+  dev-stack:
+    name: Local dev stack is healthy (compose.yaml)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate compose file
+        run: docker compose config --quiet
+
+      - name: Start services and wait until healthy
+        run: docker compose up -d --wait --wait-timeout 300
+
+      - name: Create S3 bucket (one-shot setup service)
+        run: docker compose --profile setup run --rm s3-init
+
+      - name: Show service status
+        if: always()
+        run: docker compose ps -a
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose --profile setup down -v

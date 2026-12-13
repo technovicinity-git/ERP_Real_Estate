@@ -1,0 +1,78 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a valid overlay > matches the snapshot 1`] = `
+{
+  "archivedFields": {
+    "x.site_visit": [
+      "phone",
+    ],
+  },
+  "dashboards": [
+    "mgmt.units[by_type]",
+  ],
+  "entities": {
+    "real_estate.project": [
+      "code:text:column:required",
+      "name:text:column:required",
+    ],
+    "real_estate.unit": [
+      "code:text:column:required",
+      "facing:select:cf:required",
+      "project_id:lookup:column:required",
+      "unit_type:select:column:hidden",
+      "status:select:column",
+      "area_sft:decimal:column",
+      "rate_per_sft:money:column",
+      "price:formula:column",
+      "monthly_rent:money:column",
+      "is_rentable:boolean:column",
+      "corner_plot:boolean:cf",
+    ],
+    "x.site_visit": [
+      "visitor:text:column:required",
+      "visited_on:date:column",
+      "unit_id:lookup:column",
+    ],
+  },
+  "forms": [
+    "unit.default",
+  ],
+  "menu": [
+    "re: re.units",
+  ],
+  "packageVersion": 3,
+  "reports": [
+    "re.units_by_type",
+  ],
+  "settingValues": {
+    "real_estate.late_fee_grace_days": 10,
+  },
+  "translations": [
+    {
+      "key": "real_estate.unit.field.facing",
+      "locale": "bn",
+      "text": "মুখোমুখি",
+    },
+  ],
+  "views": [
+    "unit.list→code,project_id,price",
+    "site_visit.list→visitor",
+  ],
+}
+`;
+
+exports[`invalid overlays produce readable errors > the shape-only sample package lists every broken reference 1`] = `
+[
+  "unknown_entity @ entities.real_estate.customer: No entity "real_estate.customer"",
+  "unknown_field @ entities.real_estate.unit.fields.view_type: No field "view_type" on real_estate.unit",
+  "unknown_entity @ entities.x.site_visit: No entity "x.site_visit"",
+  "unknown_entity @ entities.real_estate.booking: No entity "real_estate.booking"",
+  "unknown_entity @ entities.real_estate.installment: No entity "real_estate.installment"",
+  "unknown_entity @ entities.real_estate.collection: No entity "real_estate.collection"",
+  "unknown_entity @ entities.real_estate.collection: No entity "real_estate.collection"",
+  "unknown_key @ reports.acc.trial_balance: No reports "acc.trial_balance"",
+  "unknown_key @ menus.re.leases: No menus "re.leases"",
+  "unknown_reference @ dashboards.mgmt.home.widgets.collected.report: No report "collection.monthly"",
+  "unknown_reference @ dashboards.mgmt.home.widgets.by_project.report: No report "collection.monthly"",
+]
+`;

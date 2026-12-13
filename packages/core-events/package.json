@@ -1,0 +1,31 @@
+{
+  "name": "@nexus/core-events",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Domain event bus (outbox pattern)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@nexus/contracts": "workspace:*",
+    "@nexus/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "12.2.2",
+    "pg": "8.23.1",
+    "@types/pg": "8.23.1"
+  }
+}

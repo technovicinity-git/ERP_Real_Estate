@@ -1,0 +1,201 @@
+/* Design tokens (docs/14-UI-UX-GUIDELINES.md §2). CSS variables, light + dark.
+   Every text/background pair below is checked for WCAG AA by test/unit/tokens.test.ts —
+   change a colour, run the tests. Status colours are used identically in grids, badges and
+   charts. Per-client branding (P0-12) overrides only --primary* / --accent* / --ring. */
+
+:root {
+  color-scheme: light;
+
+  /* Brand */
+  --primary: #4338ca;
+  --primary-foreground: #ffffff;
+  --accent: #eef2ff;
+  --accent-foreground: #312e81;
+
+  /* Neutral */
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --surface: #ffffff;
+  --surface-muted: #f5f5f5;
+  --muted-foreground: #525252;
+  --border: #e5e5e5;
+  /* Form-control boundary: ≥ 3:1 against the background (WCAG 1.4.11). */
+  --input: #8a8a8a;
+  --ring: #2563eb;
+
+  /* Semantic: solid (fills, icons), -foreground (text on solid), -subtle (badge background),
+     -subtle-foreground (text on subtle). */
+  --success: #15803d;
+  --success-foreground: #ffffff;
+  --success-subtle: #dcfce7;
+  --success-subtle-foreground: #14532d;
+  --warning: #b45309;
+  --warning-foreground: #ffffff;
+  --warning-subtle: #fef3c7;
+  --warning-subtle-foreground: #78350f;
+  --danger: #b91c1c;
+  --danger-foreground: #ffffff;
+  --danger-subtle: #fee2e2;
+  --danger-subtle-foreground: #7f1d1d;
+  --info: #1d4ed8;
+  --info-foreground: #ffffff;
+  --info-subtle: #dbeafe;
+  --info-subtle-foreground: #1e3a8a;
+
+  /* Unit status (14 §2.1) */
+  --status-available: #15803d;
+  --status-available-foreground: #ffffff;
+  --status-available-subtle: #dcfce7;
+  --status-available-subtle-foreground: #14532d;
+  --status-held: #b45309;
+  --status-held-foreground: #ffffff;
+  --status-held-subtle: #fef3c7;
+  --status-held-subtle-foreground: #78350f;
+  --status-booked: #1d4ed8;
+  --status-booked-foreground: #ffffff;
+  --status-booked-subtle: #dbeafe;
+  --status-booked-subtle-foreground: #1e3a8a;
+  --status-sold: #6d28d9;
+  --status-sold-foreground: #ffffff;
+  --status-sold-subtle: #ede9fe;
+  --status-sold-subtle-foreground: #4c1d95;
+  --status-registered: #0f766e;
+  --status-registered-foreground: #ffffff;
+  --status-registered-subtle: #ccfbf1;
+  --status-registered-subtle-foreground: #134e4a;
+  --status-handed-over: #475569;
+  --status-handed-over-foreground: #ffffff;
+  --status-handed-over-subtle: #e2e8f0;
+  --status-handed-over-subtle-foreground: #1e293b;
+  --status-blocked: #b91c1c;
+  --status-blocked-foreground: #ffffff;
+  --status-blocked-subtle: #fee2e2;
+  --status-blocked-subtle-foreground: #7f1d1d;
+  --status-not-for-sale: #525252;
+  --status-not-for-sale-foreground: #ffffff;
+  --status-not-for-sale-subtle: #f5f5f5;
+  --status-not-for-sale-subtle-foreground: #262626;
+
+  /* shadcn/ui aliases (so shadcn components work unchanged) */
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--surface-muted);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--surface-muted);
+  --destructive: var(--danger);
+  --destructive-foreground: var(--danger-foreground);
+
+  /* Elevation (3 levels only) and motion. Radii are fixed values in theme.css. */
+  --elevation-1: 0 1px 2px rgb(0 0 0 / 0.06), 0 1px 3px rgb(0 0 0 / 0.08);
+  --elevation-2: 0 4px 6px -1px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.06);
+  --elevation-3: 0 12px 24px -6px rgb(0 0 0 / 0.16), 0 4px 8px -4px rgb(0 0 0 / 0.08);
+  --duration-micro: 150ms;
+  --duration-panel: 200ms;
+
+  /* Density (14 §2.2): comfortable by default */
+  --row-height: 44px;
+  --control-height: 36px;
+  --control-height-sm: 32px;
+  /* Chart categories (dataviz reference palette, validated: CVD ΔE ≥ 8 adjacent, normal ≥ 15).
+     Light slots 2–5 are below 3:1 on white: charts always ship a table view + direct labels. */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
+  --chart-7: #6a4ce2;
+  --chart-8: #ec4647;
+  --chart-grid: #e5e5e5;
+}
+
+/* Compact density: set data-density="compact" on <html> (user preference). */
+[data-density='compact'] {
+  --row-height: 34px;
+  --control-height: 32px;
+  --control-height-sm: 28px;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+  --chart-8: #eb6263;
+  --chart-grid: #2e2e2e;
+
+  --primary: #a5b4fc;
+  --primary-foreground: #1e1b4b;
+  --accent: #1e1b4b;
+  --accent-foreground: #e0e7ff;
+
+  --background: #0a0a0a;
+  --foreground: #fafafa;
+  --surface: #171717;
+  --surface-muted: #262626;
+  --muted-foreground: #a3a3a3;
+  --border: #2e2e2e;
+  --input: #737373;
+  --ring: #60a5fa;
+
+  --success: #4ade80;
+  --success-foreground: #052e16;
+  --success-subtle: #052e16;
+  --success-subtle-foreground: #bbf7d0;
+  --warning: #fbbf24;
+  --warning-foreground: #451a03;
+  --warning-subtle: #451a03;
+  --warning-subtle-foreground: #fde68a;
+  --danger: #f87171;
+  --danger-foreground: #450a0a;
+  --danger-subtle: #450a0a;
+  --danger-subtle-foreground: #fecaca;
+  --info: #60a5fa;
+  --info-foreground: #172554;
+  --info-subtle: #172554;
+  --info-subtle-foreground: #bfdbfe;
+
+  --status-available: #4ade80;
+  --status-available-foreground: #052e16;
+  --status-available-subtle: #052e16;
+  --status-available-subtle-foreground: #bbf7d0;
+  --status-held: #fbbf24;
+  --status-held-foreground: #451a03;
+  --status-held-subtle: #451a03;
+  --status-held-subtle-foreground: #fde68a;
+  --status-booked: #60a5fa;
+  --status-booked-foreground: #172554;
+  --status-booked-subtle: #172554;
+  --status-booked-subtle-foreground: #bfdbfe;
+  --status-sold: #a78bfa;
+  --status-sold-foreground: #2e1065;
+  --status-sold-subtle: #2e1065;
+  --status-sold-subtle-foreground: #ddd6fe;
+  --status-registered: #2dd4bf;
+  --status-registered-foreground: #042f2e;
+  --status-registered-subtle: #042f2e;
+  --status-registered-subtle-foreground: #99f6e4;
+  --status-handed-over: #94a3b8;
+  --status-handed-over-foreground: #0f172a;
+  --status-handed-over-subtle: #1e293b;
+  --status-handed-over-subtle-foreground: #e2e8f0;
+  --status-blocked: #f87171;
+  --status-blocked-foreground: #450a0a;
+  --status-blocked-subtle: #450a0a;
+  --status-blocked-subtle-foreground: #fecaca;
+  --status-not-for-sale: #a3a3a3;
+  --status-not-for-sale-foreground: #171717;
+  --status-not-for-sale-subtle: #262626;
+  --status-not-for-sale-subtle-foreground: #e5e5e5;
+
+  --elevation-1: 0 1px 2px rgb(0 0 0 / 0.5);
+  --elevation-2: 0 4px 8px rgb(0 0 0 / 0.5);
+  --elevation-3: 0 12px 28px rgb(0 0 0 / 0.6);
+}

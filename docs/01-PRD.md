@@ -9,6 +9,7 @@ Primary: **real estate companies in Bangladesh**, then South Asia / Middle East.
 | Segment | Typical needs |
 |---|---|
 | Apartment developers | Projects → buildings → floors → flats, landowner (joint-venture) share, bookings, installment collection, construction costing, handover, registration |
+| Group housing developers | Buyer Groups buy units on a land, then fund their project through a joint account: members & Groups, committees, BOQ/budget planning, installments derived from the budget, construction against available funds, defaults & replacement, lottery allocation, member portal (`08-MODULES/group-housing.md`) |
 | Land / plot developers | Land acquisition (mouza, dag, khatian), plot layout, plot booking, installment, mutation & registration |
 | Commercial developers | Shops/office spaces, parking, sale + lease |
 | Property managers / rental | Lease contracts, monthly rent, service charge, utilities, maintenance tickets |
@@ -27,6 +28,9 @@ Primary: **real estate companies in Bangladesh**, then South Asia / Middle East.
 | **Project Engineer / Manager** | ERP Runtime | Construction budgets, requisitions, progress |
 | **HR Officer** | ERP Runtime | Employees, attendance, payroll |
 | **Management** | ERP Runtime | Dashboards, sales/collection/cash position |
+| **Funding / project accountant** (group housing) | ERP Runtime | Joint-account collections, member ledgers, reconciliation, task funding |
+| **Committee member** (group housing) | ERP Runtime (limited) / Member portal | Approve plan revisions, replacements, overrun cover; witness the lottery |
+| **Group member** (group housing) | Member portal (inside erp-web) | Own units, installments, payments, apartment, project progress |
 
 ## 4. Product components
 1. **Master ERP (Control Plane)** — vendor-hosted. Client registry, module catalog, Studio (customization), package builder, license server, release/update server, instance monitoring, billing of subscriptions.
@@ -43,13 +47,13 @@ Configurable by vendor team, **without code**, per client:
 | Forms | Layout (tabs, sections, columns), field order, labels (EN/BN), help text, conditional sections, child tables |
 | Custom entities | New master/transaction entities (e.g. "Site Visit", "Utility Connection") with own forms, lists, permissions |
 | Lists/views | Columns, filters, default sorting, saved views, kanban by status |
-| Workflows | States, transitions, approval chains (by role/amount/branch), SLA, notifications |
+| Workflows | States, transitions, approval chains (by permission/user/manager, amount, branch), SLA, notifications |
 | Automation | "When X happens and condition Y, do Z" (set field, create record, send email/SMS, call webhook) |
 | Numbering | Series formats per document type/company/branch/fiscal year (`INV-{BR}-{FY}-{#####}`) |
 | Print templates | Invoices, money receipts, allotment letters, agreements, payslips — HTML templates with variables, letterhead per company, BN/EN |
 | Reports | Query-builder reports (columns, groupings, filters, totals, charts), pivot, scheduled email |
-| Dashboards | Widgets (KPI, chart, list) per role |
-| Menus | Menu structure, labels, icons per role |
+| Dashboards | Widgets (KPI, chart, list); access via `dashboard.<key>` permissions |
+| Menus | Menu structure, labels, icons; visibility via `menu.<key>` permissions |
 | Notifications | Email/SMS templates and triggers |
 | Master data | Seed lists (unit types, payment terms, chart of accounts template) |
 | Localization | Default language, date/number formats, currency, fiscal year |
@@ -62,6 +66,7 @@ Not configurable without code (≈10–20%): new integrations, complex calculati
 | Core/Admin | ✅ | Users, roles, companies, branches, settings, audit |
 | Accounting | ✅ | COA, vouchers, GL, AP/AR, bank, cost centers (projects), statements |
 | Real Estate | ✅ | Projects, land, inventory of units, booking, sales, installments, collections, landowner, handover, registration, commissions, rental (basic) |
+| Group Housing | ✅ | Group lands & land units, members & Groups, unit sales, group projects & roster, committees, BOQ/budget/installment derivation, joint account (fund books), execution with funding check, defaults & replacement, lottery allocation & closure, member portal (`08-MODULES/group-housing.md`) |
 | CRM | ✅ (light) | Leads, follow-ups, site visits — real estate sales need it |
 | Purchase | ✅ | Requisition, PO, GRN, supplier bills |
 | Inventory | ✅ | Construction materials per site/warehouse, issues to projects |
@@ -79,7 +84,7 @@ Not configurable without code (≈10–20%): new integrations, complex calculati
 | Performance | List pages < 1s p95 with 100k rows; form save < 500ms p95; reports async if > 5s |
 | Scale (per instance) | 300 concurrent users, 10M ledger rows |
 | Availability | SaaS 99.5%; VPS depends on client infra, with health monitoring |
-| Security | OWASP ASVS L2; encryption in transit (TLS); bcrypt/argon2 passwords; 2FA optional |
+| Security | OWASP ASVS L2; encryption in transit (TLS); argon2id passwords; 2FA optional |
 | Audit | Every create/update/delete/approve/print logged with before/after |
 | Backup | Daily automated DB backup with 14-day retention; restore tested by installer |
 | Localization | EN/BN UI, BN numerals optional in prints, BDT words ("Taka ... only") |

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": true,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "../../apps/erp-web/src/app/globals.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "aliases": {
+    "components": "@nexus/ui/primitives",
+    "utils": "@nexus/ui/lib/cn",
+    "ui": "@nexus/ui/primitives",
+    "lib": "@nexus/ui/lib",
+    "hooks": "@nexus/ui/hooks"
+  },
+  "iconLibrary": "none"
+}
