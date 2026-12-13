@@ -38,7 +38,7 @@ export function licensingSentinels(licensingDist: string): string[] {
 
 export function checkRelease(
   dir: string,
-  options: { sentinels: readonly string[]; requireBytecode: boolean },
+  options: { sentinels: readonly string[]; requireBytecode: boolean; requireIntegrity?: boolean },
 ): CheckIssue[] {
   const issues: CheckIssue[] = [];
   const files = walk(dir);
@@ -64,6 +64,12 @@ export function checkRelease(
         problem: `licensing identifiers readable: ${readable.slice(0, 5).join(', ')}${readable.length > 5 ? '…' : ''}`,
       });
   }
+  // The file manifest the runtime checks itself against (05 §6, P9-02).
+  if (
+    options.requireIntegrity &&
+    !files.some((f) => ['integrity.jws', 'integrity.json'].includes(rel(f)))
+  )
+    issues.push({ file: 'integrity.jws', problem: 'no integrity manifest' });
   if (options.requireBytecode)
     for (const entry of manifest.entries) {
       if (!files.some((f) => rel(f) === `${entry}.jsc`))

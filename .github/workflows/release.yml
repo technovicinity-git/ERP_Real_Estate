@@ -8,6 +8,8 @@
 #   secrets.REGISTRY_PUBLISHER_TOKEN   the publisher token (console → Releases → Registry access)
 #   secrets.COSIGN_PRIVATE_KEY   contents of cosign.key (encrypted key file)
 #   secrets.COSIGN_PASSWORD      its password
+#   secrets.INTEGRITY_SIGNING_KEY  Ed25519 key signing each image's file manifest (P9-02;
+#                                  `nexus-release integrity-key`, public half in deploy/release-keys)
 name: Release images
 
 on:
@@ -37,6 +39,7 @@ jobs:
         run: |
           test -s deploy/release-keys/license-keys.json
           test -s deploy/release-keys/image-signing.pub
+          test -s deploy/release-keys/integrity.pub
 
       - name: Install cosign
         uses: sigstore/cosign-installer@v3
@@ -49,12 +52,15 @@ jobs:
         run: echo "$TOKEN" | docker login "$REGISTRY" -u publisher --password-stdin
 
       - name: Build and push
+        env:
+          INTEGRITY_SIGNING_KEY: ${{ secrets.INTEGRITY_SIGNING_KEY }}
         run: |
           set -euo pipefail
           echo '{}' > digests.json
           for target in erp-api erp-worker erp-web agent; do
             ref="$REGISTRY/nexus/$target:${VERSION#v}"
-            docker build -f deploy/images/Dockerfile --target "$target" --build-arg RELEASE=1 -t "$ref" .
+            docker build -f deploy/images/Dockerfile --target "$target" --build-arg RELEASE=1 \
+              --secret id=integrity_key,env=INTEGRITY_SIGNING_KEY -t "$ref" .
             docker push "$ref"
             digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$ref" | cut -d@ -f2)
             jq --arg t "$target" --arg d "$digest" '. + {($t): $d}' digests.json > d.tmp && mv d.tmp digests.json

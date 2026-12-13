@@ -115,6 +115,12 @@ function workspacePlugin(
   };
 }
 
+/** RUNTIME_VERSION of the engine (what heartbeats report), for the release files. */
+function runtimeVersion(root: string): string {
+  const src = readFileSync(path.join(root, 'packages', 'engine', 'src', 'version.ts'), 'utf8');
+  return /RUNTIME_VERSION\s*=\s*'([^']+)'/.exec(src)?.[1] ?? '0.0.0';
+}
+
 /** Bundles one app into `<out>/<app>/`. */
 export async function bundleApp(name: string, opts: BundleOptions): Promise<BundleResult> {
   const spec: AppSpec | undefined = APPS[name];
@@ -215,7 +221,7 @@ export async function bundleApp(name: string, opts: BundleOptions): Promise<Bund
   );
   writeFileSync(
     path.join(outDir, 'release.json'),
-    `${JSON.stringify({ app: name, entries: Object.keys(spec.entries), external: spec.external }, null, 2)}\n`,
+    `${JSON.stringify({ app: name, version: runtimeVersion(opts.root), entries: Object.keys(spec.entries), external: spec.external }, null, 2)}\n`,
   );
   return {
     app: name,

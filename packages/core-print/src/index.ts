@@ -2,5 +2,6 @@
 // helpers, no scripts, embedded fonts) → PDF (headless Chromium, worker only: `@nexus/core-print/pdf`).
 export * from './codes.js';
 export * from './lint.js';
+export * from './pdf-info.js';
 export * from './render.js';
 export * from './words.js';

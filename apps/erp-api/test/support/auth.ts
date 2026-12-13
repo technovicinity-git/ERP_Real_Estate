@@ -16,7 +16,7 @@ import {
   userCompanyAccess,
   users,
 } from '@nexus/db';
-import { ActionRunner, effectiveMessageTemplates } from '@nexus/engine';
+import { ActionRunner, buildTag, effectiveMessageTemplates } from '@nexus/engine';
 import type { RuntimeLicense } from '@nexus/licensing';
 import type {
   AccountingService,
@@ -334,7 +334,9 @@ export async function buildAuthApp(
   });
   const reportService = new ReportService(entities);
   const app = createApp({
-    ...(options.runtimeLicense ? { license: options.runtimeLicense } : {}),
+    ...(options.runtimeLicense
+      ? { license: options.runtimeLicense, build: () => buildTag(options.runtimeLicense!) }
+      : {}),
     logger,
     readiness: new Readiness(),
     modules,

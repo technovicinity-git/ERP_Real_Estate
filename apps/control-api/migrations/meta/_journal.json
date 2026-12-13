@@ -43,6 +43,13 @@
       "when": 1796901957756,
       "tag": "0005_registry_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797136263511,
+      "tag": "0006_integrity_alert",
+      "breakpoints": true
     }
   ]
 }

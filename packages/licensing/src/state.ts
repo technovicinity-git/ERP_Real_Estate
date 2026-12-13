@@ -13,7 +13,9 @@ export type LicenseReason =
   | 'not_activated'
   | 'fingerprint_mismatch'
   | 'revoked'
-  | 'clock_rollback';
+  | 'clock_rollback'
+  /** A modified runtime (05 §6): read-only once the delay has passed. */
+  | 'integrity_failed';
 
 export interface LicenseEvaluation {
   state: LicenseState;
@@ -32,6 +34,8 @@ export interface EvaluateInput {
   now: Date;
   /** Trusted time was taken from stored/server time because the system clock went back. */
   clockRolledBack?: boolean;
+  /** Since when an integrity check (files or metadata) has been failing; null = passing. */
+  integrityFailedSince?: Date | null;
 }
 
 const DAY = 86_400_000;
@@ -84,6 +88,13 @@ export function evaluateLicense(input: EvaluateInput): LicenseEvaluation {
     );
   else if (license.fingerprint !== input.fingerprint || answer?.status === 'reactivate')
     graceThen(heartbeatDeadline, 'fingerprint_mismatch');
+
+  // Integrity (05 §6): silent for the license's heartbeat grace days (the failure is reported to
+  // the vendor; no visible signal), then read-only.
+  if (input.integrityFailedSince) {
+    const deadline = input.integrityFailedSince.getTime() + license.grace.heartbeatDays * DAY;
+    if (t > deadline) worse('readonly', 'integrity_failed');
+  }
 
   return {
     state,

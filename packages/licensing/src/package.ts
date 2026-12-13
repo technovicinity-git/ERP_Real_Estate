@@ -93,3 +93,26 @@ export function verifyPackage(
     throw new PackageError('hash_mismatch', 'The overlay does not match its hash');
   return p;
 }
+
+/**
+ * Re-checks a package already installed (05 §6): the stored signed token must verify with a
+ * package key, be for this instance and carry the stored version. The caller then uses the
+ * overlay FROM THE TOKEN — an overlay edited in the database is never applied.
+ */
+export function verifyInstalledPackage(
+  token: string,
+  keys: PublicKeySet,
+  installed: { instanceId: string; version: number },
+): PackagePayload {
+  const p = verifyPackage(token, keys, {
+    instanceId: installed.instanceId,
+    installedVersion: installed.version - 1,
+    runtimeSatisfies: () => true,
+  });
+  if (p.version !== installed.version)
+    throw new PackageError(
+      'malformed',
+      `The stored package is v${p.version}, not v${installed.version}`,
+    );
+  return p;
+}

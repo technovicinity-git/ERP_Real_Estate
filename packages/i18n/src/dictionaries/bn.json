@@ -1355,6 +1355,7 @@
   "cp.alerts.kind.badSignature": "ভুল স্বাক্ষরসহ হার্টবিট",
   "cp.alerts.kind.replay": "হার্টবিট দুবার পাঠানো",
   "cp.alerts.kind.overUserLimit": "লাইসেন্সের চেয়ে বেশি ব্যবহারকারী",
+  "cp.alerts.kind.integrityFailed": "প্রোগ্রাম ফাইল বা কনফিগ প্যাকেজ পরিবর্তিত (ইন্টিগ্রিটি চেক)",
   "license.grace": "লাইসেন্সে মনোযোগ প্রয়োজন: ইআরপি {date} পর্যন্ত চলবে, এরপর শুধু-দেখার মোডে যাবে।",
   "license.contact": "আপনার ইআরপি সরবরাহকারীর সাথে যোগাযোগ করুন।",
   "license.readonly": "শুধু-দেখার মোড।",

@@ -340,6 +340,7 @@ POST /public/crm/leads                     web lead capture (built P5-05; header
 `/healthz` and `/readyz` are served at the **root** (not under `/api/v1`), never logged in the access log, and don't depend on request headers. Check failure details go to the log, not the response. Checks today: `db`; `valkey` and `license` are added by P1-07 and P3-05.
 ```
 GET /healthz    → 200 {"status":"ok"}  liveness; no dependency checks
+GET /api/v1/build → 200 {"build":"1.0.0+wm_…"}   the build watermark (05 §7.1, P9-03); every response also carries X-Nexus-Build
 GET /readyz     → 200 {"status":"ready","checks":{"db":"ok"}}
                   503 {"status":"not_ready","checks":{"db":"fail"}}   any check failed or timed out (2 s)
                   503 {"status":"not_ready","reason":"shutting_down","checks":{}}  after SIGTERM
@@ -401,7 +402,7 @@ The context (`GET /studio/:instanceId`) also returns `base` (the licensed base m
 | `POST /releases {version, channel, changelog, imageDigests, minDbVersion?, manifests?}`, `POST /releases/:id/publish`, `POST /releases/:id/yank {reason}` | `cp.release.write` |
 | `GET /monitoring` (→ latest stable, counts, instances, open alerts, last run), `POST /monitoring/evaluate` | `cp.monitoring.read` |
 
-Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1; `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5. Image registry token server (P9-04, 60/min/IP, served only when `REGISTRY_TOKEN_KEY_FILE` is set): `GET /v1/registry/token?service&scope=…` with Basic credentials, or `POST /v1/registry/token` (OAuth2 form `grant_type=password`) → `{token, access_token, expires_in, issued_at}` — 10 §7.1.
+Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1 (optional `integrity` field, 05 §6.1); `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5. Image registry token server (P9-04, 60/min/IP, served only when `REGISTRY_TOKEN_KEY_FILE` is set): `GET /v1/registry/token?service&scope=…` with Basic credentials, or `POST /v1/registry/token` (OAuth2 form `grant_type=password`) → `{token, access_token, expires_in, issued_at}` — 10 §7.1.
 
 Gate: pending `mfa` → 401 `MFA_REQUIRED` except verify/logout; `enroll` → 403 `MFA_SETUP_REQUIRED` except me/setup/enable/logout; temporary password → 403 `PASSWORD_CHANGE_REQUIRED` except me/logout/password change. Unsafe methods need `X-CSRF-Token` = `cp_csrf` (and the session's token). Optional IP allowlist → 403 `FORBIDDEN`.
 ```

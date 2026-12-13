@@ -119,7 +119,7 @@ Separate secrets: registry credentials, cosign key (KMS), control plane API toke
   4. `cosign verify` each digest with `deploy/release-keys/image-signing.pub`, the key the agent trusts.
   5. Write the digests to the job summary and an artifact, for the release record in the console.
 
-  Required secrets: `REGISTRY_PUBLISHER_TOKEN`, `COSIGN_PRIVATE_KEY` (an encrypted cosign key file; decided 2026-12-10) and `COSIGN_PASSWORD`.
+  Required secrets: `REGISTRY_PUBLISHER_TOKEN`, `COSIGN_PRIVATE_KEY` (an encrypted cosign key file; decided 2026-12-10), `COSIGN_PASSWORD` and `INTEGRITY_SIGNING_KEY` (P9-02: the PEM private key that signs each image's integrity manifest; passed to `docker build` as the BuildKit secret `integrity_key`, never a build argument or layer). Create it once with `pnpm --filter @nexus/release-tools exec nexus-release integrity-key <dir>` and commit only `integrity.pub` to `deploy/release-keys/`.
 - **Registry:** self-hosted CNCF Distribution v3 on the Control Plane VPS (`deploy/vendor/registry/`; decided 2026-12-10). It is read-only, behind the Control Plane's TLS proxy, and uses **token auth**: the realm is control-api's `/v1/registry/token`.
   - control-api signs short-lived (5 min) ES256 JWTs.
   - The registry checks them against `jwks.json`. `pnpm --filter @nexus/control-api registry:key -- --dir <dir>` creates the EC P-256 key once and writes the JWKS; set `REGISTRY_TOKEN_KEY_FILE` to the key. While it is unset the endpoint is off.

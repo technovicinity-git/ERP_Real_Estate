@@ -219,8 +219,8 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 | ID | Task | Size | AC |
 |---|---|---|---|
 | P9-01 | Release build pipeline: esbuild bundles, obfuscation profiles, bytenode, no source maps | L | Image contains no `.ts`/readable source of licensing — Built (the image build runs the release check and fails on it) |
-| P9-02 | Integrity manifest + self-check + metadata hash verification | M | Modified file detected → reported + delayed readonly |
-| P9-03 | Watermarking per instance | S | Watermark visible in PDF metadata/header |
+| P9-02 | Integrity manifest + self-check + metadata hash verification | M | Modified file detected → reported + delayed readonly — Built (failure recorded, reported in the heartbeat as an alert, read-only after the heartbeat grace days; edited metadata replaced by the signed copy) |
+| P9-03 | Watermarking per instance | S | Watermark visible in PDF metadata/header — Built (`X-Nexus-Build` header, PDF document information, page meta tag) |
 | P9-04 | Distroless images, cosign signing, private registry with instance tokens | M | Unsigned image refused by agent — Built (verified with a real registry and cosign: signed passes, unsigned and wrong-key refused) |
 | P9-05 | Installer CLI (install/status/update/backup/restore/doctor/support-token) | L | Fresh Ubuntu VM install in < 15 min |
 | P9-06 | Update flow with backup + auto rollback | L | Failed health check rolls back |
@@ -243,6 +243,13 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
   - Next.js server chunks are not obfuscated (05 §2.4).
 - **Runtime images.** erp-worker stays on Node slim + Chromium (Playwright's `--no-sandbox` default), user `node`, read-only root.
 - **Runtime compose.** `deploy/runtime/compose.yaml` defaults to dev mode, so any PC with Docker can run the product for tests and demos. Production values come from `.env` (the installer writes it in P9-05).
+
+**Decisions (P9-02, P9-03, 2026-12-13):**
+- **Integrity key.** A separate Ed25519 integrity key signs the manifests (not the license or package key), so it can live with the image build. It is a CI secret passed to the build as a BuildKit secret. In-house code, free.
+- **The read-only delay is the license's heartbeat grace** (default 14 days). No new license field is needed, and the vendor sees the alert from the first heartbeat.
+- **Metadata.** The signed token is kept with each installed package, and licensed runtimes use the overlay **from the token**, so a database edit can't change behaviour. Packages installed before P9-02 must be published once more.
+- **No HMAC of database license state and no `meta_effective` table** (05 §6.1 gives the reasons).
+- **Watermark.** The watermark goes in the API header, the PDF document information (in-house incremental update, no PDF library) and a page meta tag. No per-client JS bundles: images are shared and signed once.
 
 ---
 

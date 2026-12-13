@@ -15,12 +15,17 @@ import { createDb } from '@nexus/db';
 import {
   ActionRunner,
   automationScheduleJob,
+  buildTag,
   effectiveMessageTemplates,
+  installedPackageVerifier,
   installLicenseWriteGuard,
   loadRuntimeLicense,
   modulesForLicense,
+  reportIntegrity,
   scheduledReportsJob,
+  startIntegrityChecks,
 } from '@nexus/engine';
+import { licenseKeys } from '@nexus/licensing';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 
@@ -108,6 +113,15 @@ async function main(): Promise<void> {
     `License: ${licenseStatus.mode} / ${licenseStatus.state}`,
   );
   installLicenseWriteGuard(license);
+  // Integrity self-check (05 §6, P9-02): this bundle's files at boot and every 6 h, recorded for
+  // the agent's heartbeat; a failure leads to read-only only after a delay — never fatal here.
+  const production = config.nodeEnv === 'production';
+  await startIntegrityChecks({
+    db: database.db,
+    component: 'erp-api',
+    production,
+    onResult: (r) => logger.debug({ integrity: r.status }, 'Integrity check'),
+  });
   // Re-read the agent's files every minute (renewals, heartbeats); state changes are logged.
   license.onChange((s) => logger.warn({ license: s }, `License state is now ${s.state}`));
   setInterval(
@@ -130,6 +144,9 @@ async function main(): Promise<void> {
     db: database.db,
     modules,
     cache: new ValkeyMetadataCache(valkey),
+    // Licensed installs re-verify each installed package's signed token (05 §6, P9-02).
+    verify: installedPackageVerifier(license, licenseKeys(production)),
+    onIntegrity: (ok, problems) => reportIntegrity(database.db, 'metadata', ok, problems),
     onChange: (tenantId, loaded) => {
       for (const e of loaded.errors)
         logger.error({ issue: e }, 'Installed package no longer merges');
@@ -236,6 +253,7 @@ async function main(): Promise<void> {
     registerRoutes: (api) => api.use(runtimes.router),
     publicRoutes: runtimes.publicRouter,
     license,
+    build: () => buildTag(license),
     auth: {
       service: auth,
       counters,

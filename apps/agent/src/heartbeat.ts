@@ -26,6 +26,12 @@ export interface HeartbeatDeps {
   usage: () => Promise<Usage>;
   runtimeVersion: string;
   packageVersion: () => number | null;
+  /** Integrity self-check summary (05 §6, P9-02), sent so the vendor sees a failure. */
+  integrity?: () => Promise<{
+    status: 'ok' | 'failed';
+    failedSince: string | null;
+    problems: string[];
+  }>;
   now?: () => Date;
 }
 
@@ -58,6 +64,7 @@ export async function heartbeatOnce(deps: HeartbeatDeps): Promise<HeartbeatOutco
     version: deps.runtimeVersion,
     packageVersion: deps.packageVersion(),
     ...usage,
+    ...(deps.integrity ? { integrity: await deps.integrity() } : {}),
     nonce,
     ts: now().toISOString(),
   };

@@ -123,6 +123,8 @@ export interface AppDeps {
   license?: RuntimeLicense;
   /** Express `trust proxy`: which proxies' X-Forwarded-For to believe for req.ip. */
   trustProxy?: string;
+  /** The build watermark (05 §7, P9-03): `X-Nexus-Build` on every response, `GET /build`. */
+  build?: () => string;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -131,6 +133,17 @@ export function createApp(deps: AppDeps): Express {
   if (deps.trustProxy) app.set('trust proxy', deps.trustProxy);
 
   app.use(requestId());
+  if (deps.build) {
+    const build = deps.build;
+    app.use((_req, res, next) => {
+      res.setHeader('X-Nexus-Build', build());
+      next();
+    });
+    // For erp-web's page meta tag (no session needed; the header already says the same).
+    app.get(`${API_PREFIX}/build`, (_req, res) => {
+      res.json({ build: build() });
+    });
+  }
   app.use(httpLogger(deps.logger));
   // Health first: probes must not depend on request headers or body parsing.
   app.use(healthRouter(deps.readiness));

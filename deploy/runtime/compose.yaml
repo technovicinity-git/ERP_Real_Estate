@@ -164,6 +164,9 @@ services:
     image: nexus/erp-web:${NEXUS_VERSION:-local}
     build: { <<: *build, target: erp-web }
     tmpfs: [/tmp, /app/apps/erp-web/.next/cache]
+    # Server-side calls to erp-api (the build watermark meta tag, P9-03).
+    environment:
+      ERP_API_URL: http://api:4000
     depends_on:
       api: { condition: service_healthy }
 

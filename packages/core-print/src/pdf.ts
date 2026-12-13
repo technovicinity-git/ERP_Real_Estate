@@ -3,11 +3,14 @@
 // every request except data: URLs is aborted, so a template can't fetch or leak anything.
 import { type Browser, chromium } from 'playwright-core';
 
+import { type PdfInfo, stampPdfInfo } from './pdf-info.js';
 import { paperSize, type RenderedPrint } from './render.js';
 
 export interface PdfOptions {
   paper: Parameters<typeof paperSize>[0];
   marginsMm: { top: number; right: number; bottom: number; left: number };
+  /** Document information to stamp (the instance build watermark, 05 §7). */
+  info?: PdfInfo;
 }
 
 export class PdfRenderer {
@@ -15,6 +18,8 @@ export class PdfRenderer {
 
   constructor(
     private readonly launch: () => Promise<Browser> = () => chromium.launch({ headless: true }),
+    /** Document information stamped on every PDF without its own (the build watermark). */
+    private readonly defaultInfo?: () => PdfInfo,
   ) {}
 
   private getBrowser(): Promise<Browser> {
@@ -40,7 +45,7 @@ export class PdfRenderer {
       await page.evaluate('document.fonts.ready.then(() => true)').catch(() => undefined);
       const [w, h] = paperSize(options.paper);
       const m = options.marginsMm;
-      return await page.pdf({
+      const pdf = await page.pdf({
         width: `${w}mm`,
         height: `${h}mm`,
         printBackground: true,
@@ -55,6 +60,8 @@ export class PdfRenderer {
         },
         preferCSSPageSize: true,
       });
+      const info = options.info ?? this.defaultInfo?.();
+      return info ? stampPdfInfo(pdf, info) : pdf;
     } finally {
       await context.close();
     }

@@ -3,7 +3,16 @@
 import { PrintTemplateSchema } from '@nexus/core-metadata';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { amountInWords, barcodeSvg, PrintTemplateError, qrSvg, renderPrint } from '../src/index.js';
+import {
+  amountInWords,
+  barcodeSvg,
+  pdfString,
+  PrintTemplateError,
+  qrSvg,
+  readPdfInfo,
+  renderPrint,
+  stampPdfInfo,
+} from '../src/index.js';
 import { PdfRenderer } from '../src/pdf.js';
 
 describe('amountInWords', () => {
@@ -120,7 +129,15 @@ describe('PDF', () => {
 
   it('the money receipt prints as an A5 landscape PDF with the Bangla font embedded', async () => {
     const doc = renderPrint(receipt, data, bn);
-    const bytes = await pdf.render(doc, { paper: receipt, marginsMm: receipt.marginsMm });
+    const bytes = await pdf.render(doc, {
+      paper: receipt,
+      marginsMm: receipt.marginsMm,
+      info: {
+        creator: 'Nexus ERP',
+        keywords: 'nexus-build:1.0.0+wm_abc',
+        custom: { NexusBuild: '1.0.0+wm_abc' },
+      },
+    });
     expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
     const raw = bytes.toString('latin1');
     // The Bangla text is set in the embedded Noto Sans Bengali (subset), not a fallback font.
@@ -130,5 +147,68 @@ describe('PDF', () => {
     expect(Math.round(Number(box[1]))).toBe(595);
     expect(Math.round(Number(box[2]))).toBe(420);
     expect(raw.match(/\/Type \/Page\b/g)).toHaveLength(1);
+    // The build watermark is in the document information (P9-03); the title is kept.
+    expect(readPdfInfo(bytes)).toMatchObject({
+      Creator: 'Nexus ERP',
+      Keywords: 'nexus-build:1.0.0+wm_abc',
+      NexusBuild: '1.0.0+wm_abc',
+    });
+    expect(readPdfInfo(bytes)['Title']).toBeTruthy();
+    expectValidUpdate(bytes);
   }, 60_000);
+});
+
+/** The last incremental update's offsets point where they should. */
+function expectValidUpdate(bytes: Buffer) {
+  const raw = bytes.toString('latin1');
+  const startxref = Number(/startxref\s+(\d+)\s+%%EOF\s*$/.exec(raw)![1]);
+  expect(raw.slice(startxref, startxref + 4)).toBe('xref');
+  const [, num, offset] = /^xref\n(\d+) 1\n(\d{10}) 00000 n \n/.exec(raw.slice(startxref))!;
+  expect(raw.slice(Number(offset), Number(offset) + num!.length + 6)).toBe(`${num} 0 obj`);
+}
+
+describe('PDF document information (P9-03)', () => {
+  const minimal = Buffer.from(
+    '%PDF-1.4\n1 0 obj\n<< /Title (Money \\(receipt\\)) /Creator (Chromium) /Producer (Skia) /CreationDate (D:20261201) >>\nendobj\n' +
+      '2 0 obj\n<< /Type /Catalog >>\nendobj\nxref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n0000000100 00000 n \n' +
+      'trailer\n<< /Size 3 /Root 2 0 R /Info 1 0 R >>\nstartxref\n130\n%%EOF',
+    'latin1',
+  );
+
+  it('appends an incremental update: title and dates kept, creator, producer and build replaced', () => {
+    expect(readPdfInfo(minimal)).toMatchObject({ Title: 'Money (receipt)', Creator: 'Chromium' });
+    const out = stampPdfInfo(minimal, {
+      creator: 'Nexus ERP',
+      producer: 'Nexus ERP 1.0.0 (Chromium)',
+      keywords: 'nexus-build:1.0.0+wm_1',
+      custom: { NexusBuild: '1.0.0+wm_1' },
+    });
+    expect(out.subarray(0, minimal.length).equals(minimal)).toBe(true);
+    expect(readPdfInfo(out)).toEqual({
+      Title: 'Money (receipt)',
+      CreationDate: 'D:20261201',
+      Creator: 'Nexus ERP',
+      Producer: 'Nexus ERP 1.0.0 (Chromium)',
+      Keywords: 'nexus-build:1.0.0+wm_1',
+      NexusBuild: '1.0.0+wm_1',
+    });
+    const raw = out.toString('latin1');
+    expect(raw).toContain('/Size 4 /Root 2 0 R /Info 3 0 R /Prev 130');
+    expectValidUpdate(out);
+    // Stamping twice stacks updates; the newest wins.
+    const twice = stampPdfInfo(out, { custom: { NexusBuild: 'b2' } });
+    expect(readPdfInfo(twice)).toMatchObject({ Title: 'Money (receipt)', NexusBuild: 'b2' });
+    expect(twice.toString('latin1')).toContain('/Size 5 /Root 2 0 R /Info 4 0 R');
+    expectValidUpdate(twice);
+  });
+
+  it('non-ASCII text is written as UTF-16; PDFs without a trailer are left alone', () => {
+    expect(pdfString('a(b)\\')).toBe('(a\\(b\\)\\\\)');
+    expect(pdfString('রসিদ')).toBe('<FEFF09B009B809BF09A6>');
+    const out = stampPdfInfo(minimal, { custom: { Title2: 'রসিদ' } });
+    expect(readPdfInfo(out)['Title2']).toBe('রসিদ');
+    const streamOnly = Buffer.from('%PDF-1.5\n...\nstartxref\n9\n%%EOF', 'latin1');
+    expect(stampPdfInfo(streamOnly, { creator: 'x' })).toBe(streamOnly);
+    expect(() => stampPdfInfo(minimal, { custom: { 'bad key': 'x' } })).toThrow();
+  });
 });

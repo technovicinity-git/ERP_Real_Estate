@@ -109,9 +109,10 @@ Constraints beyond the columns:
 api_keys(id, tenant_id, name, key_hash, scopes text[], expires_at, last_used_at)
 
 -- metadata
-meta_packages(id, version int, hash, signature, overlay jsonb, installed_at, installed_by, status)
+meta_packages(id, version int, hash, signature, overlay jsonb, signed text, installed_at, installed_by, status)   -- signed: the package JWS as installed; licensed runtimes use its overlay (P9-02)
 meta_effective(id, version_hash, payload jsonb, signature_ref, created_at, active bool)
 meta_ddl_log(id, package_version, statement text, executed_at, success, error)   -- instance-wide: RLS on, no grants (owner only)
+integrity_state(component pk, status ok|failed, problems jsonb, first_failed_at, checked_at)   -- P9-02: owner only; the app calls nexus_integrity_report(component, ok, problems) / nexus_integrity_state() (SECURITY DEFINER)
 license_clock(id = 1, db_identity, max_seen)   -- P3-05: instance-wide, owner only; the app calls nexus_license_state() / nexus_license_seen(ts) (SECURITY DEFINER)
 user_views(id, user_id, view_key, entity, config jsonb, is_default)
 

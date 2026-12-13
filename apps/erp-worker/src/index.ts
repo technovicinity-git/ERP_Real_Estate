@@ -11,14 +11,19 @@ import {
   effectiveMessageTemplates,
   fileLoader,
   importFileLoader,
+  installedPackageVerifier,
   installLicenseWriteGuard,
   loadRuntimeLicense,
   MessagingService,
   MetadataStore,
   modulesForLicense,
   NotificationService,
+  pdfInfo,
+  reportIntegrity,
+  startIntegrityChecks,
   workflowSubmitted,
 } from '@nexus/engine';
+import { licenseKeys } from '@nexus/licensing';
 import {
   AccountingService,
   BankingService,
@@ -117,17 +122,27 @@ async function main(): Promise<void> {
   // actions (messages through the client's providers, notifications), the engine.
   // The license (P3-05): invalid → don't start; read-only → business writes refused at the
   // repository; every job checks it first.
+  const production = config.nodeEnv === 'production';
   const license = await loadRuntimeLicense({
     db: database.db,
     stateDir: config.license.stateDir,
     domain: config.license.domain,
-    production: config.nodeEnv === 'production',
+    production,
   });
   if (license.status().state === 'invalid') {
     logger.fatal({ license: license.status() }, 'No valid license — refusing to start');
     process.exit(1);
   }
   installLicenseWriteGuard(license);
+  // Integrity self-check (05 §6, P9-02): this bundle's files against the signed manifest.
+  await startIntegrityChecks({
+    db: database.db,
+    component: 'erp-worker',
+    production,
+    onResult: (r) => {
+      if (r.status === 'failed') logger.warn({ problems: r.problems }, 'Integrity check failed');
+    },
+  });
   setInterval(
     () =>
       void license
@@ -146,6 +161,9 @@ async function main(): Promise<void> {
     db: database.db,
     modules,
     onChange: (_tenant, loaded) => messaging.setTemplates(effectiveMessageTemplates(loaded)),
+    // Licensed installs use the signed copy of each package (05 §6, P9-02).
+    verify: installedPackageVerifier(license, licenseKeys(production)),
+    onIntegrity: (ok, problems) => reportIntegrity(database.db, 'metadata', ok, problems),
   });
   // Values modules add to automation runs (customer phone, dues…; P5-17), registered below.
   const automationContext = new AutomationContextRegistry();
@@ -164,7 +182,8 @@ async function main(): Promise<void> {
 
   // Same storage as erp-api (FILES_DIR); Chromium for PDFs (P2-14), started on the first print.
   const storage = new LocalStorageDriver(config.filesDir);
-  const pdf = new PdfRenderer();
+  // Every PDF carries the instance build watermark in its document information (05 §7, P9-03).
+  const pdf = new PdfRenderer(undefined, () => pdfInfo(license));
   // Document numbers of imported records (P2-17), same series as the API.
   const numbering = new NumberingService({
     prefixOf: (key) => modules.catalog().documentTypes.find((d) => d.key === key)?.prefix,

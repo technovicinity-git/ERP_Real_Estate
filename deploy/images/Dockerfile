@@ -30,24 +30,34 @@ RUN node packages/release-tools/dist/cli.js bundle erp-api erp-worker agent --ou
 # installed for this platform at the workspace's exact versions.
 RUN for app in erp-api erp-worker agent; do \
       (cd /release/$app && npm install --omit=dev --no-audit --no-fund --ignore-scripts) || exit 1; \
-    done && cp packages/release-tools/scripts/compile-bytecode.cjs /release/
+    done && cp packages/release-tools/scripts/compile-bytecode.cjs \
+      packages/release-tools/scripts/integrity-manifest.cjs /release/
 
 # ---------------------------------------------------------------- bytecode for the distroless apps
 FROM ${DISTROLESS_DEBUG} AS bytecode
 COPY --from=build --chown=nonroot:nonroot /release/erp-api /release/erp-api
 COPY --from=build --chown=nonroot:nonroot /release/agent /release/agent
-COPY --from=build /release/compile-bytecode.cjs /release/compile-bytecode.cjs
+COPY --from=build /release/compile-bytecode.cjs /release/integrity-manifest.cjs /release/
 RUN ["/nodejs/bin/node", "/release/compile-bytecode.cjs", "/release/erp-api", "/release/agent"]
+# The signed file manifest (docs/05 §6, P9-02), after the last change to the files. The key is a
+# BuildKit secret (never in a layer); RELEASE=1 refuses to build without it.
+ARG RELEASE=0
+RUN --mount=type=secret,id=integrity_key,required=false \
+    ["/busybox/sh", "-c", "/nodejs/bin/node /release/integrity-manifest.cjs /release/erp-api /release/agent --key /run/secrets/integrity_key $([ \"$RELEASE\" = 1 ] && echo --require-key)"]
 
 # ---------------------------------------------------------------- the worker (Chromium for PDFs)
 FROM ${BUILD_IMAGE} AS worker-base
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY --from=build /release/erp-worker /app
-COPY --from=build /release/compile-bytecode.cjs /tmp/compile-bytecode.cjs
+COPY --from=build /release/compile-bytecode.cjs /release/integrity-manifest.cjs /tmp/
 # Chromium and its system libraries for the exact driver version the worker ships.
 RUN cd /app && node node_modules/playwright-core/cli.js install --with-deps chromium \
     && node /tmp/compile-bytecode.cjs /app && rm /tmp/compile-bytecode.cjs \
     && rm -rf /var/lib/apt/lists/* /root/.npm
+ARG RELEASE=0
+RUN --mount=type=secret,id=integrity_key,required=false \
+    node /tmp/integrity-manifest.cjs /app --key /run/secrets/integrity_key \
+      $([ "$RELEASE" = 1 ] && echo --require-key) && rm /tmp/integrity-manifest.cjs
 
 # ---------------------------------------------------------------- the release check (AC P9-01)
 FROM build AS check
@@ -55,7 +65,7 @@ COPY --from=bytecode /release/erp-api /checked/erp-api
 COPY --from=bytecode /release/agent /checked/agent
 COPY --from=worker-base /app /checked/erp-worker
 RUN for app in erp-api agent erp-worker; do \
-      node packages/release-tools/dist/cli.js check /checked/$app --bytecode || exit 1; \
+      node packages/release-tools/dist/cli.js check /checked/$app --bytecode --integrity || exit 1; \
     done
 
 # ---------------------------------------------------------------- erp-api (distroless, bytecode)

@@ -12,6 +12,8 @@ import { join } from 'node:path';
 import { hashPassword } from '@nexus/core-auth';
 import { createDb, type DbHandle, metaPackages, runMigrations, seedInstance } from '@nexus/db';
 import {
+  installedPackageVerifier,
+  integritySummary,
   loadModules,
   loadRuntimeLicense,
   MetadataStore,
@@ -215,6 +217,7 @@ describe('licensing (P3-06)', () => {
       usage: () => readUsage(runtimeApp.db, 'abc'),
       runtimeVersion: '1.0.0',
       packageVersion: () => null,
+      integrity: () => integritySummary(runtimeApp.db),
     });
     expect(outcome).toMatchObject({ ok: true, answer: { status: 'ok' } });
     expect(state.read(STATE_FILES.heartbeat)).toMatch(/^ey/);
@@ -226,12 +229,20 @@ describe('licensing (P3-06)', () => {
 describe('config packages (P3-08, P3-12, P3-13)', () => {
   async function effectiveEmployeeFields() {
     const lic = await runtimeLicense();
+    // As erp-api loads it in a licensed install (P9-02): each package's stored signed token is
+    // re-verified and its overlay used; nothing may be reported.
+    const problems: string[] = [];
     const store = new MetadataStore({
       db: runtimeApp.db,
       modules: modulesForLicense(lic),
       checkIntervalMs: 0,
+      verify: installedPackageVerifier(lic, keys),
+      onIntegrity: (_ok, found) => {
+        problems.push(...found);
+      },
     });
     const loaded = await store.get(tenantId);
+    expect(problems).toEqual([]);
     return loaded.metadata.entities
       .find((e) => e.key === 'hr_payroll.employee')!
       .fields.map((f) => f.key);

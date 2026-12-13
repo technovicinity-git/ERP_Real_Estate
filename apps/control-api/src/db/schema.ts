@@ -338,7 +338,7 @@ export const licenseAlerts = pgTable(
     licenseId: uuid('license_id').references(() => licenses.id),
     /**
      * License: duplicate_fingerprint | fingerprint_mismatch | revoked_license_used | bad_signature |
-     * replay | over_user_limit. Monitoring rules (P3-14): heartbeat_missing |
+     * replay | over_user_limit | integrity_failed (P9-02). Monitoring rules (P3-14): heartbeat_missing |
      * heartbeat_missing_long | version_drift | disk_low | backup_failed.
      */
     kind: text('kind').notNull(),
@@ -355,7 +355,7 @@ export const licenseAlerts = pgTable(
     uniqueIndex('license_alerts_open_rule_key')
       .on(t.instanceId, t.kind)
       .where(
-        sql`${t.resolvedAt} is null and ${t.kind} in ('heartbeat_missing','heartbeat_missing_long','version_drift','disk_low','backup_failed','over_user_limit')`,
+        sql`${t.resolvedAt} is null and ${t.kind} in ('heartbeat_missing','heartbeat_missing_long','version_drift','disk_low','backup_failed','over_user_limit','integrity_failed')`,
       ),
   ],
 );

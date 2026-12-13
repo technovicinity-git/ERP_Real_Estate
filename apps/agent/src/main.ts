@@ -5,7 +5,12 @@
 //   agent run                      heartbeats every license interval (retry sooner when offline)
 //                                  and config-package polling
 import { createDb } from '@nexus/db';
-import { loadRuntimeLicense, RUNTIME_VERSION } from '@nexus/engine';
+import {
+  integritySummary,
+  loadRuntimeLicense,
+  RUNTIME_VERSION,
+  startIntegrityChecks,
+} from '@nexus/engine';
 import { imageSigningKeys, licenseKeys } from '@nexus/licensing';
 import { pino } from 'pino';
 
@@ -54,6 +59,7 @@ async function beat() {
     }),
     runtimeVersion: RUNTIME_VERSION,
     packageVersion: () => state.packageVersion() || null,
+    integrity: () => integritySummary(app.db),
   });
   if (outcome.ok)
     logger.info(
@@ -117,6 +123,15 @@ async function main() {
     return;
   }
   if (command === 'run') {
+    // Integrity self-check of the agent's own files (05 §6, P9-02); results go out with heartbeats.
+    await startIntegrityChecks({
+      db: app.db,
+      component: 'agent',
+      production: config.production,
+      onResult: (r) => {
+        if (r.status === 'failed') logger.warn({ problems: r.problems }, 'Integrity check failed');
+      },
+    });
     let stopping = false;
     const loop = async (
       name: string,

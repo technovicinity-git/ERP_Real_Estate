@@ -98,7 +98,8 @@ export class LicenseService {
     licenseId: string | null,
     details: Record<string, unknown>,
   ) {
-    // Rule-type alerts (over_user_limit) stay one open alert per instance (partial unique index).
+    // Rule-type alerts (over_user_limit, integrity_failed) stay one open alert per instance
+    // (partial unique index).
     await tx
       .insert(licenseAlerts)
       .values({
@@ -665,6 +666,25 @@ export class LicenseService {
           namedUsers: body.namedUsers,
           limit: limits.namedUsers,
         });
+      }
+      // Integrity self-check (05 §6, P9-02): open while the runtime reports a failure, resolved by
+      // the first heartbeat that reports it clean again.
+      if (body.integrity?.status === 'failed') {
+        await this.alert(tx, 'integrity_failed', lic.instanceId, lic.id, {
+          failedSince: body.integrity.failedSince,
+          problems: body.integrity.problems,
+        });
+      } else if (body.integrity?.status === 'ok') {
+        await tx
+          .update(licenseAlerts)
+          .set({ resolvedAt: now })
+          .where(
+            and(
+              eq(licenseAlerts.instanceId, lic.instanceId),
+              eq(licenseAlerts.kind, 'integrity_failed'),
+              isNull(licenseAlerts.resolvedAt),
+            ),
+          );
       }
       await tx.insert(heartbeats).values({
         instanceId: lic.instanceId,

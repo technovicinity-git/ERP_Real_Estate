@@ -360,6 +360,8 @@ export const ALERT_KINDS = [
   'bad_signature',
   'replay',
   'over_user_limit',
+  // Integrity self-check failed on the runtime (05 §6, P9-02), reported in heartbeats
+  'integrity_failed',
   // Monitoring rules (04 §6, P3-14)
   'heartbeat_missing',
   'heartbeat_missing_long',
