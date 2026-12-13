@@ -1,0 +1,12 @@
+{
+  "name": "@vercel/blob",
+  "version": "0.0.0-nexus-stub",
+  "private": true,
+  "description": "Stands in for @vercel/blob, which javascript-obfuscator needs only for its cloud 'Pro API' (uploading code to obfuscator.io). The release build obfuscates locally and must never upload source (P9-08).",
+  "license": "MIT",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./index.js"
+  }
+}

@@ -207,9 +207,11 @@ function getVar(data: Data, path: string): ExprValue | undefined {
     }
     if (Array.isArray(current)) {
       if (!/^\d+$/.test(part)) return undefined;
+      // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop -- read-only, array index checked to be digits
       current = current[Number(part)];
     } else {
       if (!Object.prototype.hasOwnProperty.call(current, part)) return undefined;
+      // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop -- read-only, own properties only (checked above)
       current = (current as Record<string, ExprValue>)[part];
     }
   }

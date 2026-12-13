@@ -84,6 +84,7 @@ export function normalizeFieldValue(
       if (v?.pattern) {
         let re: RegExp;
         try {
+          // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- pattern from vendor-signed metadata (Studio only), validated at package build
           re = new RegExp(v.pattern, 'u');
         } catch {
           return fail('invalid_format', 'Invalid pattern in metadata');

@@ -378,9 +378,11 @@ export function suggestMatches(
       const days = dayDiff(b.postingDate, s.txnDate);
       const chequeNo = b.chequeNo?.trim();
       const text = `${s.reference ?? ''} ${s.description ?? ''}`;
+      // The cheque number is data: only its digits go into the pattern (P9-08).
+      const chequeDigits = chequeNo?.replace(/\D/g, '').replace(/^0+/, '') ?? '';
       const byCheque =
-        Boolean(chequeNo) &&
-        new RegExp(`(^|\\D)0*${chequeNo!.replace(/^0+/, '')}(\\D|$)`).test(text);
+        // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- cheque number reduced to digits only above
+        chequeDigits !== '' && new RegExp(`(^|\\D)0*${chequeDigits}(\\D|$)`).test(text);
       if (!byCheque && (days < -3 || days > windowDays)) continue;
       candidates.push({
         ledgerEntryId: b.id,

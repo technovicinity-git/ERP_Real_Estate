@@ -1,0 +1,11 @@
+# Semgrep exclusions (security pass P9-08; docs/09 §11). Generated or third-party output only —
+# a finding in our own source is fixed or annotated `nosemgrep: <rule> — <reason>`, never ignored here.
+node_modules/
+dist/
+.next/
+.turbo/
+coverage/
+playwright-report/
+test-results/
+*.generated.ts
+pnpm-lock.yaml

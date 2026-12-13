@@ -1,5 +1,5 @@
 // The install folder (default /opt/nexus) and the installer's own record of it.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { EnvFile } from './env-file.js';
@@ -17,6 +17,8 @@ export interface Layout {
   support: string;
   state: string;
   lock: string;
+  /** Status files the agent reads (backup.json), mounted read-only into its container. */
+  status: string;
 }
 
 export function layout(dir: string): Layout {
@@ -31,6 +33,7 @@ export function layout(dir: string): Layout {
     support: path.join(d, 'support'),
     state: path.join(d, 'installer.json'),
     lock: path.join(d, '.nexus.lock'),
+    status: path.join(d, 'status'),
   };
 }
 
@@ -75,4 +78,15 @@ export function readEnv(l: Layout): EnvFile {
 
 export function writeEnv(l: Layout, env: EnvFile): void {
   writeFileSync(l.env, env.toString(), { mode: 0o600 });
+}
+
+/** One update, backup or restore at a time. */
+export function lock(l: Layout): () => void {
+  if (existsSync(l.lock))
+    throw new InstallerError(
+      'Another update, backup or restore is running',
+      `If not, delete ${l.lock}.`,
+    );
+  writeFileSync(l.lock, String(process.pid));
+  return () => rmSync(l.lock, { force: true });
 }

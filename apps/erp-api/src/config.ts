@@ -41,6 +41,8 @@ const EnvSchema = z.object({
     .max(24 * 60)
     .default(15),
   AUTH_LOGIN_RATE_PER_MIN: z.coerce.number().int().min(1).max(10_000).default(10),
+  /** Requests per minute per signed-in user (P9-08). */
+  API_RATE_PER_MIN: z.coerce.number().int().min(10).max(100_000).default(600),
   /** `Secure` on cookies. Default: on in production, off in development (http://localhost). */
   COOKIE_SECURE: booleanString.optional(),
   /**
@@ -91,6 +93,7 @@ export interface AuthConfig {
   maxFailedAttempts: number;
   lockMinutes: number;
   loginRatePerMinute: number;
+  apiRatePerMinute: number;
   cookieSecure: boolean;
   /** AUTH_SECRET_KEY, decoded (32 bytes). */
   secretKey: Buffer;
@@ -161,6 +164,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       maxFailedAttempts: e.AUTH_MAX_FAILED,
       lockMinutes: e.AUTH_LOCK_MIN,
       loginRatePerMinute: e.AUTH_LOGIN_RATE_PER_MIN,
+      apiRatePerMinute: e.API_RATE_PER_MIN,
       cookieSecure: e.COOKIE_SECURE ?? e.NODE_ENV === 'production',
       secretKey: Buffer.from(e.AUTH_SECRET_KEY, 'base64'),
       resetCodeTtlMinutes: e.AUTH_RESET_CODE_TTL_MIN,

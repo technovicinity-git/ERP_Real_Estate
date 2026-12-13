@@ -18,13 +18,18 @@ export interface AppSpec {
 /** Native packages: installed for the image's platform (Linux) instead of bundled. */
 const NATIVE = ['@node-rs/argon2'];
 
-/** Optional native helpers libraries try to load; pure-JS fallbacks are used without them. */
+/**
+ * Optional packages libraries try to load, left out of the bundle and not installed: native
+ * helpers (pure-JS fallbacks are used without them) and features we never call (unzipper's S3
+ * reader asks for the AWS SDK; exceljs only uses unzipper's stream parser).
+ */
 export const OPTIONAL_NATIVE = [
   'pg-native',
   'bufferutil',
   'utf-8-validate',
   'msgpackr-extract',
   'cpu-features',
+  '@aws-sdk/client-s3',
 ];
 
 /** Fonts embedded into printed PDFs (core-print reads them from the font packages). */

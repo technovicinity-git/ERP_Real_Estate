@@ -30,7 +30,10 @@ export function openSecret(key: Buffer, sealed: string, aad: string): string {
   if (version !== VERSION || !iv || !tag || ciphertext === undefined) {
     throw new Error('Unknown sealed-secret format');
   }
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
+  // A fixed 16-byte tag: a shortened tag must not be accepted (P9-08).
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'), {
+    authTagLength: 16,
+  });
   decipher.setAAD(Buffer.from(aad, 'utf8'));
   decipher.setAuthTag(Buffer.from(tag, 'base64url'));
   return Buffer.concat([

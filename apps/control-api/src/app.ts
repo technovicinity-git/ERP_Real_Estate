@@ -7,6 +7,7 @@ import {
   notFound,
   type Readiness,
   requestId,
+  securityHeaders,
 } from '@nexus/server-kit';
 import express, { type Express, Router } from 'express';
 import type { Logger } from 'pino';
@@ -47,13 +48,8 @@ export function createApp(deps: ControlAppDeps): Express {
   app.set('trust proxy', deps.trustProxy ?? 'loopback');
   app.use(requestId());
   app.use(httpLogger(deps.logger));
-  app.use((_req, res, next) => {
-    // An API: nothing here is ever framed, sniffed or cached.
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Cache-Control', 'no-store');
-    next();
-  });
+  // An API: nothing here is ever framed, sniffed or cached (P9-08).
+  app.use(securityHeaders());
   app.use(healthRouter(deps.readiness));
 
   const api = Router();

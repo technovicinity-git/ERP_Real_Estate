@@ -366,6 +366,9 @@ describe('HTTP SMS adapter', () => {
   it('reads JSON paths', () => {
     expect(jsonAt({ a: { b: [{ c: 5 }] } }, 'a.b[0].c')).toBe(5);
     expect(jsonAt('x', 'a')).toBeUndefined();
+    // Own properties only (P9-08).
+    expect(jsonAt({ a: 1 }, '__proto__')).toBeUndefined();
+    expect(jsonAt({ a: 1 }, 'constructor.name')).toBeUndefined();
   });
 });
 

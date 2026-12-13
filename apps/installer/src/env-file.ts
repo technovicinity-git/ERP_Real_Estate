@@ -55,6 +55,16 @@ export class EnvFile {
     return this;
   }
 
+  unset(key: string): this {
+    const i = this.lines.findIndex((l) => 'key' in l && l.key === key);
+    if (i >= 0) this.lines.splice(i, 1);
+    return this;
+  }
+
+  clone(): EnvFile {
+    return EnvFile.parse(this.toString());
+  }
+
   comment(text: string): this {
     this.lines.push({ raw: text ? `# ${text}` : '' });
     return this;

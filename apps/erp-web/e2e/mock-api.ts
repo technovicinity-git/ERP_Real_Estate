@@ -30,6 +30,7 @@ export const E2E_MFA_USER = 'karim';
 export const E2E_TOTP = '123456';
 export const E2E_RECOVERY_CODE = 'abcde-fghjk';
 export const E2E_RESET_CODE = '654321';
+// nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret -- the public RFC 6238 example secret, test data only
 export const E2E_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 export const E2E_NEW_CODES = Array.from(
   { length: 10 },

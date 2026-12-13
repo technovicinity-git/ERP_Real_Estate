@@ -7,15 +7,15 @@ import { fileURLToPath } from 'node:url';
 
 import { type Args, flag, has, parseArgs } from './args.js';
 import { INSTALLER_VERSION } from './assets.generated.js';
-import { createBackup, listBackups, restoreBackup } from './backup.js';
-import { Docker } from './docker.js';
+import { backupCommand } from './backup-cli.js';
 import { EnvFile } from './env-file.js';
 import { InstallerError } from './errors.js';
 import { ProcessRunner, type Runner } from './exec.js';
 import { doctor, status, supportBundle } from './inspect.js';
 import { DEFAULT_VERSION, install, type InstallOptions } from './install.js';
-import { DEFAULT_DIR, type Layout, layout, readEnv, readState } from './layout.js';
+import { DEFAULT_DIR, type Layout, layout, readEnv } from './layout.js';
 import { ConsoleOutput, type Output } from './output.js';
+import { verifyNow } from './schedule.js';
 import { uninstall } from './uninstall.js';
 import { update } from './update.js';
 
@@ -27,10 +27,9 @@ Commands
   install                 Install the ERP on this server
   status                  Version, services, license and the latest backup
   update                  Update to the next release (backup first, automatic rollback)
-  backup now [label]      Back up the database, files and license state
-  backup list             List the backups
-  backup restore <id>     Put a backup back (asks for confirmation)
-  doctor                  Check the server and the running ERP
+  backup …                Backups: now, list, restore, verify, delete, prune, schedule,
+                          offsite setup/test/off, fetch — see \`nexus backup help\`
+  doctor [--verify-backup] Check the server, the running ERP and the backups
   support-token           Write a support bundle (secrets removed) and print its code
   uninstall [--purge]     Stop and remove the ERP (data stays unless --purge)
   version                 This tool's version
@@ -169,43 +168,28 @@ export async function run(argv: readonly string[], ctx: CliContext): Promise<num
     }
     case 'doctor': {
       const checks = await doctor({ layout: l, runner });
+      if (has(args, 'verify-backup')) {
+        try {
+          const r = await verifyNow({ layout: l, runner, out });
+          checks.push({
+            name: 'Restore test',
+            status: 'ok',
+            detail: `${r.id}: ${r.tables} tables restored in ${r.seconds} s`,
+          });
+        } catch (e) {
+          checks.push({
+            name: 'Restore test',
+            status: 'fail',
+            detail: e instanceof Error ? e.message : String(e),
+          });
+        }
+      }
       if (json) print(JSON.stringify(checks, null, 2));
       else for (const c of checks) print(`${ICON[c.status]} ${c.name}: ${c.detail}`);
       return checks.some((c) => c.status === 'fail') ? 1 : 0;
     }
-    case 'backup': {
-      const [sub, arg] = args.positional;
-      if (sub === 'list') {
-        const all = listBackups(l);
-        if (json) print(JSON.stringify(all, null, 2));
-        else if (!all.length) print('No backups yet.');
-        else
-          for (const b of all) {
-            const mb = Object.values(b.files).reduce((s, f) => s + f.bytes, 0) / 1_048_576;
-            print(`${b.id}  version ${b.version}  ${mb.toFixed(1)} MB`);
-          }
-        return 0;
-      }
-      const state = readState(l);
-      const env = readEnv(l);
-      const docker = Docker.of(runner, l.dir, env);
-      if (sub === 'now') {
-        out.step('Backing up');
-        const b = await createBackup({ layout: l, docker, env, version: state.version }, arg);
-        out.ok(`Backup ${b.id} in ${l.backups}`);
-        return 0;
-      }
-      if (sub === 'restore' && arg) {
-        if (!(await out.confirm(`Replace the current database and files with backup ${arg}?`)))
-          throw new InstallerError('Not confirmed — nothing was changed', 'Pass --yes to confirm.');
-        out.step(`Restoring ${arg}`);
-        await restoreBackup({ layout: l, docker, env, version: state.version }, arg);
-        await docker.must('Starting the ERP', docker.up([], 300));
-        out.ok(`Backup ${arg} restored and the ERP is running`);
-        return 0;
-      }
-      throw new InstallerError('Usage: nexus backup now [label] | list | restore <id>');
-    }
+    case 'backup':
+      return backupCommand(args, { layout: l, runner, out, print });
     case 'support-token': {
       const r = await supportBundle({ layout: l, runner });
       print(`Support code: ${r.code}`);

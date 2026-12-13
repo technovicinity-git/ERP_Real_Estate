@@ -22,6 +22,8 @@ const EnvSchema = z.object({
   /** The install's registry pull credentials (P9-04): written by the installer, revocable. */
   REGISTRY_USERNAME: z.string().min(1).optional(),
   REGISTRY_TOKEN: z.string().min(1).optional(),
+  /** The nightly backup's result, written by `nexus backup scheduled` on the host (P9-07). */
+  BACKUP_STATUS_FILE: z.string().min(1).optional(),
 });
 
 export interface AgentConfig {
@@ -36,6 +38,7 @@ export interface AgentConfig {
   heartbeatIntervalMinutes: number | null;
   packagePollMinutes: number;
   registry: { username: string; token: string } | null;
+  backupStatusFile: string | null;
 }
 
 export function loadAgentConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
@@ -63,5 +66,6 @@ export function loadAgentConfig(env: NodeJS.ProcessEnv = process.env): AgentConf
       e.REGISTRY_USERNAME && e.REGISTRY_TOKEN
         ? { username: e.REGISTRY_USERNAME, token: e.REGISTRY_TOKEN }
         : null,
+    backupStatusFile: e.BACKUP_STATUS_FILE ?? null,
   };
 }

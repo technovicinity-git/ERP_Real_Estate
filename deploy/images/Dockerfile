@@ -7,9 +7,9 @@
 
 # Base images pinned by digest. Bytecode runs only on the exact Node that compiled it, so the
 # distroless images compile on their own debug variant — keep both digests of the same release.
-ARG BUILD_IMAGE=node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
-ARG DISTROLESS=gcr.io/distroless/nodejs24-debian12:nonroot@sha256:14d42e2511532589a7c7e01a753667a74fcc96266e137e8125006b87b0c32d0a
-ARG DISTROLESS_DEBUG=gcr.io/distroless/nodejs24-debian12:debug-nonroot@sha256:1640a94ed0fa5bc3570a9bbc2fb1d99d28965a4a39ef35348470513464c25ced
+ARG BUILD_IMAGE=node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
+ARG DISTROLESS=gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe
+ARG DISTROLESS_DEBUG=gcr.io/distroless/nodejs24-debian13:debug-nonroot@sha256:98ed3909440ac9143887fd94baf3188961e110a87a287e70c4036d2b346c4571
 
 # ---------------------------------------------------------------- build: install, build, bundle
 FROM ${BUILD_IMAGE} AS build
@@ -50,9 +50,16 @@ FROM ${BUILD_IMAGE} AS worker-base
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY --from=build /release/erp-worker /app
 COPY --from=build /release/compile-bytecode.cjs /release/integrity-manifest.cjs /tmp/
-# Chromium and its system libraries for the exact driver version the worker ships.
+# Chromium and its system libraries for the exact driver version the worker ships, then the
+# security pass (P9-08): every Debian update applied, the X server Playwright adds for headed
+# runs removed (the worker is headless only), and npm/corepack removed — the worker never
+# installs packages and npm's bundled tar is a scanner finding of its own.
 RUN cd /app && node node_modules/playwright-core/cli.js install --with-deps chromium \
+    && apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get purge -y xvfb xserver-common xauth \
     && node /tmp/compile-bytecode.cjs /app && rm /tmp/compile-bytecode.cjs \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
     && rm -rf /var/lib/apt/lists/* /root/.npm
 ARG RELEASE=0
 RUN --mount=type=secret,id=integrity_key,required=false \

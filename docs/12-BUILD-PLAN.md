@@ -224,8 +224,8 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 | P9-04 | Distroless images, cosign signing, private registry with instance tokens | M | Unsigned image refused by agent — Built (verified with a real registry and cosign: signed passes, unsigned and wrong-key refused) |
 | P9-05 | Installer CLI (install/status/update/backup/restore/doctor/support-token) | L | Fresh Ubuntu VM install in < 15 min — Built (install, status, update, backup/restore, doctor, support-token, uninstall; single binary from the release workflow; real Docker install verified on a PC; the timed Ubuntu VM run waits for the first published release) |
 | P9-06 | Update flow with backup + auto rollback | L | Failed health check rolls back — Built (verified with Docker: an unhealthy new version is rolled back to the previous images with the database restored from the pre-update backup, and reported to the control plane) |
-| P9-07 | Backup scheduling, retention, restore test | M | |
-| P9-08 | Security pass: Semgrep, Trivy, headers, rate limits, pen-test fixes | M | No high findings |
+| P9-07 | Backup scheduling, retention, restore test | M | Built (nightly timer, 14/8/12 retention, encrypted offsite copy to the client's S3 bucket, weekly restore test into a scratch database, status in doctor and the heartbeat; verified with Docker and a local S3 server) |
+| P9-08 | Security pass: Semgrep, Trivy, headers, rate limits, pen-test fixes | M | No high findings — Built (no Semgrep ERROR, no HIGH/CRITICAL in `pnpm audit`, Trivy clean on erp-api, erp-web and agent; erp-worker keeps only Debian advisories with no published fix, reviewed in 09 §5.1; scans gate CI and the release; the external pen-test stays before the first production client) |
 | P9-09 | Performance pass with demo dataset (k6), indexes, PgBouncer option | M | NFRs in 01 §7 met |
 | P9-10 | Starter template "Apartment Developer BD" + "Plot Developer BD" packages | M | New client configured in < 1 day |
 | P9-11 | User docs (EN/BN) + admin guide + implementation playbook | M | |
@@ -259,6 +259,16 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 - **Images by digest, checked by the tool.** The installer checks cosign signatures itself (licensing `RegistryClient` + compiled-in key) before anything is pulled, and `.env` holds digests, never tags.
 - **Single executable with Node SEA**, built in the Dockerfile on the release Node. postject (Node.js project, MIT) is used only at build time. Free.
 - **support-token = a redacted local bundle and a code.** There is no upload service: the client sends the file. This costs nothing to run.
+
+**Decisions (P9-07, P9-08, 2026-12-13):**
+- **Backups run on the host**, from a timer like updates; the agent only reads the status file. Online `pg_dump` at night (no downtime); updates still back up with the app stopped.
+- **Offsite is the client's own bucket**, encrypted on the server with a key only the client keeps. No vendor backup service yet (it would need storage we pay for). In-house S3 client and encryption: no AWS SDK, no age/gpg binaries. Free; a self-hosted MinIO or RustFS bucket costs nothing either.
+- **Retention counts scheduled backups only**; hand-made backups stay until deleted, and pre-update backups keep the newest 3.
+- **Restore test into a scratch database** on the same PostgreSQL, weekly, rather than a second container: cheaper, and it tests the real server version.
+- **Rate limit per user, not per IP**, because offices share one NAT address. Default 600 a minute.
+- **CSP keeps `'unsafe-inline'` for scripts** (static Next.js pages have no nonces); no HTML injection path exists to exploit it.
+- **Scan gate = fixable HIGH/CRITICAL.** Advisories with no published fix are reviewed and documented, and the release scan fails as soon as a fix exists. Debian 13 bases for all images. Scanners (Semgrep CE, Trivy) are free and run in CI from pinned images.
+- **7-day minimum release age** for npm packages and GitHub Actions (Dependabot cooldown).
 
 ---
 

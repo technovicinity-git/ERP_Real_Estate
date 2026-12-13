@@ -103,7 +103,10 @@ export function smsSecretNames(config: HttpSmsConfig): string[] {
 export function jsonAt(value: unknown, path: string): unknown {
   let current: unknown = value;
   for (const part of path.match(/[^.[\]]+/g) ?? []) {
-    if (current === null || typeof current !== 'object') return undefined;
+    // Own properties only: a gateway answer can't reach `__proto__` or `constructor` (P9-08).
+    if (current === null || typeof current !== 'object' || !Object.hasOwn(current, part))
+      return undefined;
+    // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop -- read-only walk, own properties only (Object.hasOwn above)
     current = (current as Record<string, unknown>)[part];
   }
   return current;
@@ -173,7 +176,9 @@ export function buildSmsRequest(
   }
   if (config.auth.type === 'query') url.searchParams.set(config.auth.name, secrets['apiKey'] ?? '');
 
-  const headers: Record<string, string> = {};
+  // No prototype: an admin-typed header name like `__proto__` stays a plain key (P9-08).
+  const headers = Object.create(null) as Record<string, string>;
+  // nosemgrep: javascript.express.security.audit.remote-property-injection.remote-property-injection -- headers is a null-prototype object; keys are admin-set header names
   for (const h of config.headers) headers[h.key] = fill(h.value);
   switch (config.auth.type) {
     case 'basic':
@@ -184,6 +189,7 @@ export function buildSmsRequest(
       headers['Authorization'] = `Bearer ${secrets['token'] ?? ''}`;
       break;
     case 'header':
+      // nosemgrep: javascript.express.security.audit.remote-property-injection.remote-property-injection -- headers is a null-prototype object; keys are admin-set header names
       headers[config.auth.name] = `${config.auth.prefix}${secrets['apiKey'] ?? ''}`;
       break;
     default:

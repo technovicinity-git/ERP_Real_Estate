@@ -34,6 +34,7 @@ const PERMISSIONS = [
 
 const grid = (page: Page) => page.getByRole('grid');
 const cell = (page: Page, code: string) =>
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- E2E test, the pattern is built from fixture codes
   grid(page).getByRole('gridcell', { name: new RegExp(`^${code}(?![\\d-])`) });
 
 test.describe('availability grid', () => {

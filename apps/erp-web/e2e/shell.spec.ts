@@ -20,6 +20,7 @@ const PROPERTIES = 'Nexus Properties Ltd.';
 test.use({ locale: 'en-US' });
 
 const companySwitcher = (page: Page, label = 'Company') =>
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- E2E test, the pattern is built from fixture codes
   page.getByRole('combobox', { name: new RegExp(`^${label} `) });
 const currentCompany = (page: Page) => page.getByTestId('current-company');
 const nav = (page: Page, name = 'Main navigation') => page.getByRole('navigation', { name });

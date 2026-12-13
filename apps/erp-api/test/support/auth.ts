@@ -88,6 +88,7 @@ export const AUTH_CONFIG: AuthConfig = {
   maxFailedAttempts: 5,
   lockMinutes: 15,
   loginRatePerMinute: 10,
+  apiRatePerMinute: 600,
   cookieSecure: false,
   secretKey: Buffer.alloc(32, 7),
   resetCodeTtlMinutes: 10,

@@ -27,7 +27,7 @@
     "@nexus/contracts": "workspace:*",
     "@nexus/core-metadata": "workspace:*",
     "@nexus/i18n": "workspace:*",
-    "handlebars": "4.7.8",
+    "handlebars": "4.7.10",
     "playwright-core": "1.65.1",
     "uqr": "0.1.3"
   }

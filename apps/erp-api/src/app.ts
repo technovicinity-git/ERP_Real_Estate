@@ -5,12 +5,14 @@
 import type { ModuleSet } from '@nexus/core-metadata';
 import { getTranslator } from '@nexus/i18n';
 import type { RuntimeLicense } from '@nexus/licensing';
+import { securityHeaders } from '@nexus/server-kit';
 import express, { type Express, type Router } from 'express';
 import type { Logger } from 'pino';
 
 import { type AdminRouteDeps, adminRoutes } from './admin/routes.js';
 import type { CounterStore } from './auth/counters.js';
 import {
+  apiRateLimit,
   authenticate,
   authRoutes,
   csrfProtection,
@@ -133,6 +135,7 @@ export function createApp(deps: AppDeps): Express {
   if (deps.trustProxy) app.set('trust proxy', deps.trustProxy);
 
   app.use(requestId());
+  app.use(securityHeaders());
   if (deps.build) {
     const build = deps.build;
     app.use((_req, res, next) => {
@@ -155,6 +158,7 @@ export function createApp(deps: AppDeps): Express {
     const { service, counters, permissions, messaging } = deps.auth;
     api.use(authenticate(service));
     api.use(permissionContext(permissions));
+    api.use(apiRateLimit(counters, service.config.apiRatePerMinute));
     api.post(RATE_LIMITED_ROUTES, loginRateLimit(counters, service.config.loginRatePerMinute));
     api.use(csrfProtection());
     if (deps.license) api.use(licenseGuard(deps.license));

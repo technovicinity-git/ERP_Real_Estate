@@ -49,8 +49,9 @@ All containers: non-root, read-only rootfs (except volumes), restart unless-stop
 
 ### 3.1 Built (P9-01 / P9-04): images and the runtime compose
 - **Images:** one Dockerfile, `deploy/images/Dockerfile`, with one target per image. Base images are pinned by digest.
-  - `erp-api` and `agent`: distroless `nodejs24-debian12:nonroot`, bytecode only, no shell.
-  - `erp-worker`: Node slim plus Playwright Chromium, user `node`, bytecode only. Chromium runs with Playwright's defaults and needs `shm_size: 1gb`.
+  - `erp-api` and `agent`: distroless `nodejs24-debian13:nonroot`, bytecode only, no shell.
+  - `erp-worker`: Node `trixie-slim` plus Playwright Chromium, user `node`, bytecode only. Chromium runs with Playwright's defaults and needs `shm_size: 1gb`. Since P9-08 the image build applies every Debian update, removes the X server Playwright adds for headed runs (the worker is headless only) and removes npm and corepack (the worker installs nothing).
+  - Debian 13 since P9-08: the Debian 12 distroless images carried OpenSSL and glibc advisories that Debian 13 does not (§7.2).
   - `erp-web`: distroless with the Next.js standalone server.
 
   Build from the repository root:
@@ -105,6 +106,7 @@ Install steps: check OS/resources → install Docker if missing → activate lic
   - `status [--json]`: version, services, license and integrity (through `agent status`), the latest backup and update.
   - `doctor`: host checks, every service healthy, disk free, DNS, TLS days left, license, integrity, backup age. It exits 1 on a failure.
   - `backup now [label] | list | restore <id>`: see §6. `restore` asks for confirmation (`--yes`), checks the archives' SHA-256, stops the app, restores the database and files, and starts again.
+  - Since P9-07 also `backup verify [id] | delete <id> | prune | schedule [--time HH:MM] | off | scheduled [--verify] | list --offsite | fetch <id> [--backup-key]` and `backup offsite setup | test | off` (§6.1); `nexus backup help` lists them. `doctor --verify-backup` runs the restore test.
   - `support-token`: writes `support/NX-SUP-XXXXXXXX.txt` (status, doctor, installer.json, the last 500 log lines of each service) with every secret of `.env` replaced by `***`, and prints the code to give support.
   - `uninstall`: compose down, data kept. `--purge` deletes volumes and the folder after the operator types the domain.
 - **Output:** secrets of `.env` are masked in everything the tool prints. Exit codes: 0 ok, 1 doctor failure or a rolled-back update, 2 an operator-fixable error (with a hint), 3 an unexpected error.
@@ -145,12 +147,36 @@ Migrations must be **backward compatible for one version** (expand/contract patt
   - a copy of `.env` (0600) and `installer.json`;
   - `meta.json` with the size and SHA-256 of every file.
 
-  Updates take one before switching (`pre-update-<version>`). Scheduling, retention, offsite copies and the restore test come with P9-07.
+  Updates take one before switching (`pre-update-<version>`).
+
+### 6.1 Built (P9-07): schedule, retention, offsite copy, restore test
+- **Nightly run.** The systemd timer `nexus-backup.timer` runs `nexus backup scheduled` at `BACKUP_TIME` (default 02:00 Asia/Dhaka, random delay up to 20 min; `nexus backup schedule --time 01:30` moves it, `schedule off` stops it). `install` sets it up next to the update timer; `uninstall` removes both. One run:
+  1. **Disk guard.** It needs the newest backup's size × 1.2 + 2 GB free; old backups are pruned first, and the run fails (status not ok) when there is still too little room.
+  2. **Backup** labelled `scheduled`, taken online with `pg_dump` (consistent snapshot; the app keeps running). Updates and restores share one lock, so they never overlap.
+  3. **Offsite copy** when a bucket is set up (below).
+  4. **Retention**, here and in the bucket.
+  5. **Restore test** once every 7 days, or on `--verify`.
+  6. **Status file** `status/backup.json` (0644, no secrets): last run, last success, size, offsite and restore-test results. `status` and `doctor` read it; the agent sends it to the control plane.
+- **Retention** (`.env`): `BACKUP_KEEP_DAILY=14`, `BACKUP_KEEP_WEEKLY=8` (ISO weeks), `BACKUP_KEEP_MONTHLY=12` count scheduled backups by their Dhaka date (the newest of each day, week and month); `BACKUP_KEEP_PRE_UPDATE=3` keeps the newest pre-update backups. Backups taken by hand (`backup now`) are kept until deleted. The newest backup is never deleted.
+- **Offsite copy** to the client's own S3-compatible bucket (AWS S3, Wasabi, Backblaze B2, Cloudflare R2, or a self-hosted MinIO/RustFS). `nexus backup offsite setup --endpoint --bucket --access-key [--secret-key] [--region] [--prefix] [--virtual-host]` writes a probe object, reads it back and deletes it before saving anything, then prints the **backup key once**: the client keeps it away from the server, because the copies cannot be read without it. Settings live in `.env` (`BACKUP_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`, `_PATH_STYLE`, `_PREFIX`, `BACKUP_ENCRYPTION_KEY`).
+  - **Encryption before upload** (in-house, Node crypto): each file gets its own key, HKDF-SHA256 of the backup key with a random 16-byte salt; the content is sealed with AES-256-GCM in 64 KiB chunks whose nonce carries the chunk number and a last-chunk flag, so a reordered, cut or edited copy fails to open. The bucket only ever sees `NXBK1` files.
+  - **Upload** with an in-house S3 client (Signature V4, path-style by default, multipart in ~64 MiB parts). The layout is `<prefix>/<backup id>/<file>.nxbk`, and `meta.json` is uploaded last, so a copy without it is incomplete; incomplete copies older than a day are removed.
+  - **Disaster recovery** on a new server: `nexus install`, then `nexus backup offsite setup … --backup-key <key>`, `nexus backup list --offsite`, `nexus backup fetch <id>` (decrypts and checks every SHA-256), `nexus backup restore <id>`.
+- **Restore test** (`backup verify`, weekly, `doctor --verify-backup`): checks the SHA-256 of every file and reads both archives; counts the tables in the dump's table of contents; restores into a scratch database `nexus_restore_test` (`--exit-on-error`) and checks the same number of tables, at least one tenant and the migration journals. The scratch database is always dropped.
+- **Doctor** shows three checks: nightly backup (last success within 36 h), offsite copy (set up and the last upload ok) and restore test (within 8 days and ok). Offsite is a warning in development installs.
+- **Monitoring.** The agent reads the status file (`BACKUP_STATUS_FILE`, mounted read-only) and sends `lastBackup {at, ok}` in the heartbeat (05 §4). The control plane opens `backup_failed` when it is not ok.
+- **Verified** on Docker with a development install and a throwaway S3 server: scheduled run with upload, restore test (259 tables), disaster drill (local copy deleted, fetched from the bucket, restored), bucket content all encrypted, retention here and in the bucket, doctor green. Unit tests cover the encryption, AWS's Signature V4 test vectors, retention and the scheduled run.
 
 ## 7. CI/CD (GitHub Actions)
 On PR: install → lint → typecheck → unit tests → API tests (Postgres service) → build → E2E (Playwright, against compose) → Semgrep → Trivy.
 On tag `vX.Y.Z`: build release bundles → obfuscate/bytecode (protected steps, see 05) → build images → cosign sign → push private registry → create release in control plane (`channel=beta`) → promote to `stable` manually.
 Separate secrets: registry credentials, cosign key (KMS), control plane API token. Protected branch `main`; release only from CI.
+
+### 7.2 Built (P9-08): security scans
+- **CI (`ci.yml`).** `pnpm audit --audit-level high` in the verify job. The `security` job runs Semgrep (rulesets `p/default`, `p/typescript`, `p/nodejs`, `p/secrets`, `p/javascript`; fails on ERROR) and Trivy for misconfiguration and secrets (fails on HIGH/CRITICAL). Both scanners are pulled by digest and run with telemetry off. Trivy cannot read the pnpm 12 lockfile, which is why dependencies are audited by pnpm.
+- **Release (`release.yml`).** Every image is scanned by Trivy after it is built and **before** it is pushed: a fixable HIGH or CRITICAL advisory stops the release. Advisories with no fix yet (`--ignore-unfixed`) are reviewed in 09 §5.1.
+- **Exceptions.** A Semgrep false positive is annotated on its line (`// nosemgrep: <rule> -- <reason>`); `.semgrepignore` holds only generated output. A Trivy exception goes in `.trivyignore` with its reason. A fix in a transitive dependency goes in `pnpm-workspace.yaml` `overrides` with the advisory id.
+- **Actions** are pinned to commit SHAs; Dependabot proposes updates weekly with a 7-day cooldown.
 
 ### 7.1 Built (P9-04): release workflow and image registry
 - **Release workflow** (`.github/workflows/release.yml`, on tag `vX.Y.Z`):

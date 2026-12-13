@@ -17,6 +17,10 @@ const SWITCHES = new Set([
   'json',
   'help',
   'insecure-registry',
+  'offsite',
+  'verify',
+  'virtual-host',
+  'verify-backup',
 ]);
 
 export function parseArgs(argv: readonly string[]): Args {
