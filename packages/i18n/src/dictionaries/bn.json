@@ -5141,5 +5141,11 @@
   "cp.support.doneToast": "সম্পন্ন চিহ্নিত হয়েছে",
   "cp.support.close": "বন্ধ করুন",
   "cp.support.empty": "এখানে কোনো মতামত নেই",
-  "cp.support.emptyHint": "ক্লায়েন্ট সার্ভারের এজেন্ট পরের বার যোগাযোগ করলে মতামত আসে।"
+  "cp.support.emptyHint": "ক্লায়েন্ট সার্ভারের এজেন্ট পরের বার যোগাযোগ করলে মতামত আসে।",
+  "re.projectPicker.search": "কোড বা নাম দিয়ে খুঁজুন",
+  "re.projectPicker.none": "কোনো প্রকল্প পাওয়া যায়নি",
+  "re.projectPicker.recent": "সাম্প্রতিক",
+  "re.projectPicker.ongoing": "চলমান",
+  "re.projectPicker.planning": "পরিকল্পনাধীন",
+  "re.projectPicker.completed": "সম্পন্ন"
 }

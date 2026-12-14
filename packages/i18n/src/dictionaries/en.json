@@ -5141,5 +5141,11 @@
   "cp.support.doneToast": "Marked as done",
   "cp.support.close": "Close",
   "cp.support.empty": "No feedback here",
-  "cp.support.emptyHint": "Feedback arrives when a client server’s agent next checks in."
+  "cp.support.emptyHint": "Feedback arrives when a client server’s agent next checks in.",
+  "re.projectPicker.search": "Search by code or name",
+  "re.projectPicker.none": "No project found",
+  "re.projectPicker.recent": "Recent",
+  "re.projectPicker.ongoing": "Ongoing",
+  "re.projectPicker.planning": "Planning",
+  "re.projectPicker.completed": "Completed"
 }

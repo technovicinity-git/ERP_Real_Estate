@@ -46,6 +46,8 @@ import {
 } from '@nexus/ui';
 import { type FormEvent, useId, useState } from 'react';
 
+import { ProjectChoicePicker, useProjectChoice } from '../project-choice';
+
 const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
 const AMOUNT = /^\d{1,16}(\.\d{1,2})?$/;
 
@@ -55,14 +57,14 @@ const packageKey = (p: WorkPackage) => `re.construction.wp.${camel(p)}` as Messa
 const headKey = (h: CostHead) => `re.construction.head.${camel(h)}` as MessageKey;
 
 export function ConstructionPage({ projectId: linked }: { projectId?: string }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const projects = useRealEstateProjects();
-  const [picked, setPicked] = useState<string | null>(linked ?? null);
-  const projectId = picked ?? projects.data?.[0]?.id ?? null;
+  const choice = useProjectChoice(projects.data, { linked });
+  const projectId = choice.projectId;
   const overview = useConstruction(projectId);
   const pickerId = useId();
 
-  if (projects.isPending)
+  if (projects.isPending || (projects.data?.length && !choice.ready))
     return (
       <div aria-busy="true" className="flex flex-col gap-3">
         <span className="sr-only">{t('state.loading')}</span>
@@ -94,21 +96,7 @@ export function ConstructionPage({ projectId: linked }: { projectId?: string }) 
         title={t('re.construction.title')}
         actions={
           <>
-            <label className="sr-only" htmlFor={pickerId}>
-              {t('re.grid.project')}
-            </label>
-            <NativeSelect
-              id={pickerId}
-              className="w-56"
-              value={projectId ?? ''}
-              onChange={(e) => setPicked(e.target.value)}
-            >
-              {projects.data.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} · {(locale === 'bn' && p.nameBn) || p.name}
-                </option>
-              ))}
-            </NativeSelect>
+            <ProjectChoicePicker id={pickerId} projects={projects.data} choice={choice} />
           </>
         }
       />

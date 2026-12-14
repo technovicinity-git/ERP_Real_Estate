@@ -19,6 +19,7 @@ import {
   type PreferencesStore,
 } from './preferences.store.js';
 import type { Preferences } from './preferences-cookie.js';
+import { createProjectsStore, type ProjectsState, type ProjectsStore } from './projects.store.js';
 import { createSessionStore, type SessionState, type SessionStore } from './session.store.js';
 import { createUiStore, type UiState, type UiStore } from './ui.store.js';
 
@@ -28,6 +29,7 @@ export interface Stores {
   ui: UiStore;
   grid: GridStore;
   nav: NavStore;
+  projects: ProjectsStore;
 }
 
 const StoresContext = createContext<Stores | null>(null);
@@ -48,6 +50,7 @@ export function createStores(initialPreferences?: Partial<Preferences>): Stores 
     ui: createUiStore(),
     grid: createGridStore(),
     nav: createNavStore(),
+    projects: createProjectsStore(),
   };
 }
 
@@ -63,11 +66,12 @@ export function StoresProvider({ initialPreferences, stores, children }: StoresP
   );
 }
 
-/** Restores the persisted stores (tab's company, favorites/recent) after mount. */
+/** Restores the persisted stores (tab's company, favorites/recent, recent projects) after mount. */
 function Hydrator({ stores }: { stores: Stores }) {
   useEffect(() => {
     void stores.session.persist.rehydrate();
     void stores.nav.persist.rehydrate();
+    void stores.projects.persist.rehydrate();
   }, [stores]);
   return null;
 }
@@ -92,6 +96,19 @@ export function useSessionHydrated(): boolean {
   );
 }
 
+/**
+ * False until this device's recent projects have been restored (always false on the server).
+ * Pages that open on the user's last project wait for it instead of flashing the first one.
+ */
+export function useProjectsHydrated(): boolean {
+  const { projects } = useStores('useProjectsHydrated');
+  return useSyncExternalStore(
+    (onChange) => projects.persist.onFinishHydration(onChange),
+    () => projects.persist.hasHydrated(),
+    () => false,
+  );
+}
+
 /** The store objects themselves, for wiring outside render (getState/subscribe). */
 export function useStoreApis(): Stores {
   return useStores('useStoreApis');
@@ -112,6 +129,10 @@ export function useUiStore<T>(selector: (state: UiState) => T): T {
 
 export function useNavStore<T>(selector: (state: NavState) => T): T {
   return useStore(useStores('useNavStore').nav, selector);
+}
+
+export function useProjectsStore<T>(selector: (state: ProjectsState) => T): T {
+  return useStore(useStores('useProjectsStore').projects, selector);
 }
 
 export function useGridStore<T>(selector: (state: GridState) => T): T {

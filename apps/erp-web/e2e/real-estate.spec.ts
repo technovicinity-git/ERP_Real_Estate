@@ -8,7 +8,7 @@
 import type { Page } from '@playwright/test';
 
 import { ALL_MENU_PERMISSIONS, meFixture } from '../test/fixtures/me';
-import { BIG_PROJECT_ID } from './mock-real-estate';
+import { BIG_PROJECT_ID, PROJECT_ID } from './mock-real-estate';
 import {
   allowConsoleError,
   expect,
@@ -224,5 +224,49 @@ test.describe('availability on a phone', () => {
     const sheet = page.getByRole('dialog');
     await expect(sheet.getByRole('heading', { name: 'Unit A-5' })).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Hold 48 h' })).toBeVisible();
+  });
+});
+
+test.describe('project picker', () => {
+  test.beforeEach(({ api }) => {
+    api.me = meFixture({ permissions: PERMISSIONS });
+  });
+
+  test('search, pick (in the address), remembered next time', async ({ page }) => {
+    test.skip(test.info().project.name !== 'desktop', 'One layout is enough for the picker');
+    await page.goto('/real-estate/availability');
+    await ready(page);
+    // Nothing chosen before: the first ongoing project.
+    await expect(heading(page)).toHaveText('Availability — Lake View Residence');
+    const picker = page.getByRole('combobox', { name: 'Project: LV · Lake View Residence' });
+    await picker.click();
+    const search = page.getByPlaceholder('Search by code or name');
+    await expect(page.getByRole('group', { name: 'Ongoing' })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await screenshot(page, 'en-project-picker');
+    // The other language's name finds it too; every project once while typing.
+    await search.fill('লেক');
+    await expect(page.getByRole('listbox').getByRole('option')).toHaveText([
+      'LVLake View Residence',
+    ]);
+    await search.fill('grand');
+    await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['GTGrand Towers']);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`[?&]project=${BIG_PROJECT_ID}`));
+    await expect(heading(page)).toHaveText('Availability — Grand Towers');
+
+    // Back without a project in the address: the user's last project.
+    await page.goto('/real-estate/availability');
+    await ready(page);
+    await expect(heading(page)).toHaveText('Availability — Grand Towers');
+    // Two projects: a short list, no separate recent group (unit-tested in @nexus/ui).
+    await page.getByRole('combobox', { name: 'Project: GT · Grand Towers' }).click();
+    await expect(page.getByRole('group', { name: 'Recent' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // A project in the address wins over the remembered one.
+    await page.goto(`/real-estate/availability?project=${PROJECT_ID}`);
+    await ready(page);
+    await expect(heading(page)).toHaveText('Availability — Lake View Residence');
   });
 });

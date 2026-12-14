@@ -38,6 +38,16 @@ export {
   serializePreferences,
 } from './preferences-cookie.js';
 export {
+  createProjectsStore,
+  MAX_PROJECT_SCOPES,
+  MAX_RECENT_PROJECTS,
+  PROJECTS_STORAGE_KEY,
+  type ProjectsState,
+  type ProjectsStore,
+  type ProjectsStoreOptions,
+  selectRecentProjects,
+} from './projects.store.js';
+export {
   createStores,
   type Stores,
   StoresProvider,
@@ -45,6 +55,8 @@ export {
   useGridStore,
   useNavStore,
   usePreferencesStore,
+  useProjectsHydrated,
+  useProjectsStore,
   useSessionHydrated,
   useSessionStore,
   useStoreApis,
