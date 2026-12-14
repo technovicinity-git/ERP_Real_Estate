@@ -15,6 +15,7 @@ import { registryAuthFromFiles, RegistryTokenService } from './registry/service.
 import { ReleaseService } from './releases/service.js';
 import { LocalFileKeyProvider, Signer } from './signing/keyring.js';
 import { StudioService } from './studio/service.js';
+import { SupportService } from './support/service.js';
 
 const config = loadConfig();
 const logger = createLogger({
@@ -49,7 +50,17 @@ const app = createApp({
   counters,
   trustProxy: config.trustProxy,
   ipAllowlist: config.ipAllowlist,
-  services: { clients, catalog, licenses, signer, studio, releases, monitoring, registry },
+  services: {
+    clients,
+    catalog,
+    licenses,
+    signer,
+    studio,
+    releases,
+    monitoring,
+    registry,
+    support: new SupportService(database.db),
+  },
 });
 
 // Monitoring rules (04 §6): every 10 minutes; one instance at a time is enough for a fleet.

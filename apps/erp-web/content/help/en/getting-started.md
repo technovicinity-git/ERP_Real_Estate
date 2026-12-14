@@ -53,4 +53,6 @@ You get a notification when something new waits for you.
 
 - Open the account menu and choose **Help for this screen**: it opens the part of this guide for the screen you are on.
 - **Help** shows every guide.
+- **What's new** lists what changed in each update. After an update it also opens once by itself.
+- **Send feedback** tells our support team about a problem, an idea or a question. Choose the type, write what you did and what happened, and add a screenshot if it helps (**Take a screenshot** lets you pick this tab; or **Attach an image**). The screen you were on is sent with it. Your administrator can read what you send.
 - Ask your administrator about access ("I can't see the Collections menu") or company rules (late fees, discounts).

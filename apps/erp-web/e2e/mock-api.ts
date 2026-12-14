@@ -11,6 +11,7 @@ import { MockAdmin } from './mock-admin';
 import { MockBd } from './mock-bd';
 import { MockCatalog } from './mock-catalog';
 import { MockCrm } from './mock-crm';
+import { MockFeedback } from './mock-feedback';
 import { MockGroupHousing } from './mock-group-housing';
 import { memberMe } from './mock-group-portal';
 import { MockHr } from './mock-hr';
@@ -54,6 +55,8 @@ export class MockApi {
   readonly notifications = new FakeNotifications();
   /** Number series (P1-09). */
   readonly numbering = new MockNumbering();
+  /** In-app feedback (P9-13). */
+  readonly feedback = new MockFeedback();
   /** Setup checklist and company profile (P9-10). */
   readonly setup = new MockSetup();
   /** Metadata API, generic records, client settings (P2-08/P2-11). */
@@ -438,6 +441,15 @@ export class MockApi {
             request.method() === 'GET' || request.method() === 'DELETE' || path === '/files'
               ? undefined
               : (request.postDataJSON() as unknown),
+            url.searchParams,
+          );
+        }
+        if (this.feedback.claims(path)) {
+          return this.feedback.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'POST' ? (request.postDataJSON() as unknown) : undefined,
             url.searchParams,
           );
         }

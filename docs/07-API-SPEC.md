@@ -241,6 +241,14 @@ GET    /admin/features                             enabled features & data modes
 | `GET /setup/checklist` | `menu.admin.setup` | `{steps[{key, group, done, optional, count, href}], done, total}` computed from data on each call: `company` (legal name, BIN or TIN, address), `users` (active staff other than super admins in the company), `roles` (each of them holds a role here), `books` (fiscal year + accounts), `bank_accounts`, `number_series` (document types of licensed modules without an active series; `count` = missing), `projects`, `units`, `price_lists`, `payment_plans`, optional `lead_sources`, `sms`, `email`. A step appears only with the menu key of its screen and when its entities are licensed; record counts go through the generic entity service (row scope applies). `done/total` count required steps |
 
 
+**Built (P9-13)** — in-app feedback (`apps/erp-api/src/feedback`, contracts `@nexus/contracts` `feedback.ts`):
+
+| Route | Permission | Notes |
+|---|---|---|
+| `POST /feedback {kind: problem\|idea\|question, message 3–4000, page, screenshot?: {mime: image/png\|image/jpeg, data base64}}` | signed in (own action) | 201 `{item}`. 403 `FORBIDDEN` when the client turned off `core_admin.feedback`; `page` is an app path; the screenshot ≤ 700 KiB decoded and must start with a PNG or JPEG signature (400 `VALIDATION_FAILED`). Audited, the screenshot redacted. View-as refuses it like any write |
+| `GET /admin/feedback?page&pageSize` | `core.feedback.read` | `{items[{id, kind, message, page, runtimeVersion, hasScreenshot, user{id, name}, createdAt, status: pending\|sent, sentAt}], meta{page, pageSize, total}}`, newest first |
+| `GET /admin/feedback/:id/screenshot` | `core.feedback.read` | The image (`image/png` or `image/jpeg`, `nosniff`, private cache 5 min); 404 when none |
+
 **Implemented (P1-04b)** — users and access control; contracts in `@nexus/contracts` `admin.ts`, responses parsed through them. Every route is guarded by a permission (`requirePermission`), never a role.
 
 | Route | Permission | Notes |
@@ -411,7 +419,13 @@ The context (`GET /studio/:instanceId`) also returns `base` (the licensed base m
 | `POST /releases {version, channel, changelog, imageDigests, minDbVersion?, manifests?}`, `POST /releases/:id/publish`, `POST /releases/:id/yank {reason}` | `cp.release.write` |
 | `GET /monitoring` (→ latest stable, counts, instances, open alerts, last run), `POST /monitoring/evaluate` | `cp.monitoring.read` |
 
-Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1 (optional `integrity` field, 05 §6.1); `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5; `GET /v1/releases/:instanceId/latest?current=x.y.z[&version=x.y.z]` (agent-signed) → `{version, release, changelog}` (`release` = the release-key signed manifest) or 204, `POST /v1/releases/:instanceId/status {fromVersion, toVersion, status: applied|rolled_back|failed, error?, backupId?}` (agent-signed) → 204 — 10 §5.1. Image registry token server (P9-04, 60/min/IP, served only when `REGISTRY_TOKEN_KEY_FILE` is set): `GET /v1/registry/token?service&scope=…` with Basic credentials, or `POST /v1/registry/token` (OAuth2 form `grant_type=password`) → `{token, access_token, expires_in, issued_at}` — 10 §7.1.
+**Built (P9-13)** — support inbox (`apps/control-api/src/support`, contracts `@nexus/control-contracts` `support.ts`):
+| Route | Key |
+|---|---|
+| `GET /support/feedback?status=new\|read\|done&page&pageSize` (→ `{items[{id, client, instance, kind, message, page, locale, runtimeVersion, userName, hasScreenshot, sentAt, receivedAt, status}], meta{page, pageSize, total, unread}}`), `GET /support/feedback/:id/screenshot` | `cp.support.read` |
+| `PATCH /support/feedback/:id {status}` → 204 (audited `support_feedback`) | `cp.support.write` |
+
+Public (no session, 30/min/IP, not behind the IP allowlist): `POST /v1/activate`, `POST /v1/heartbeat` — 05 §4.1 (optional `integrity` field, 05 §6.1); `GET /v1/packages/:instanceId/latest?after=N` (agent-signed) → `{version, package}` or 204, `POST /v1/packages/:instanceId/status` (agent-signed) — 05 §5; `GET /v1/releases/:instanceId/latest?current=x.y.z[&version=x.y.z]` (agent-signed) → `{version, release, changelog}` (`release` = the release-key signed manifest) or 204, `POST /v1/releases/:instanceId/status {fromVersion, toVersion, status: applied|rolled_back|failed, error?, backupId?}` (agent-signed) → 204 — 10 §5.1; `POST /v1/feedback/:instanceId {lid, nonce, ts, item{id, kind, message, page, locale, runtimeVersion, userName, username, sentAt, screenshot\|null}}` (agent-signed, `ts` within 15 min, body up to 1 MB) → 204, stored once per instance and item id (P9-13). Image registry token server (P9-04, 60/min/IP, served only when `REGISTRY_TOKEN_KEY_FILE` is set): `GET /v1/registry/token?service&scope=…` with Basic credentials, or `POST /v1/registry/token` (OAuth2 form `grant_type=password`) → `{token, access_token, expires_in, issued_at}` — 10 §7.1.
 
 Gate: pending `mfa` → 401 `MFA_REQUIRED` except verify/logout; `enroll` → 403 `MFA_SETUP_REQUIRED` except me/setup/enable/logout; temporary password → 403 `PASSWORD_CHANGE_REQUIRED` except me/logout/password change. Unsafe methods need `X-CSRF-Token` = `cp_csrf` (and the session's token). Optional IP allowlist → 403 `FORBIDDEN`.
 ```

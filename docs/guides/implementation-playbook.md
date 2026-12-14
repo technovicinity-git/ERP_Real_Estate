@@ -104,7 +104,8 @@ Key users run these scenarios and sign each line:
 
 ## 7. Go-live {#go-live}
 
-- [ ] Setup checklist: all required steps done.
+- [ ] Usability round passed (guides/usability-testing.md): task success ≥ 90 % per persona, receive payment under 30 s, create booking under 4 min.
+- [ ] Setup checklist: all required steps done (the home page shows *Finish setting up* to the administrator until then).
 - [ ] Opening trial balance agreed by the client's accountant; earlier months locked.
 - [ ] Live bookings and sales entered and reconciled per project.
 - [ ] Number series start where the old system stopped.
@@ -119,6 +120,7 @@ Key users run these scenarios and sign each line:
 For two weeks after go-live:
 
 - Daily look at the control plane: heartbeat, update status, alerts; and the client's **Message log** for failed SMS.
+- The control plane's **User feedback** inbox: what the client's users sent from *Send feedback*; mark each read or done, and turn repeated problems into `ux` issues.
 - One check-in call a week with the client administrator; collect change requests as a list (they become Studio changes and a new package, never manual database edits).
 - Problems on a VPS: ask the administrator for `nexus support-token` output first.
 

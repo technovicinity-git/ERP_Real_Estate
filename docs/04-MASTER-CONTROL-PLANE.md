@@ -16,7 +16,7 @@ The vendor-only system. Hosted by you. Clients never get this code.
 | Releases | Runtime versions, changelog, channels (`stable`, `beta`), rollout to instances |
 | Plugins | Client plugin builds, signing, assignment |
 | Monitoring | Heartbeats, errors, disk/DB size, version drift, license anomalies |
-| Support | Tickets (simple), remote access requests (with client consent token), audit |
+| Support | Tickets (simple), remote access requests (with client consent token), audit. **Built (P9-13):** *User feedback* inbox — what client users send from *Send feedback*, forwarded by the agent; filter by status, screenshot, mark read/done (`cp.support.read/write`) |
 | Vendor users | Roles: Owner, Admin, Consultant, Support, Finance. Roles are bundles of **permission keys**; Studio checks keys, never role names (AGENTS rule 12). Studio keys (`studio` prefix, decided with the P0-13 wireframes; the full set is written in P3-08): `studio.form.edit`, `studio.workflow.edit`, `studio.report.edit`, `studio.print.edit`, `studio.package.publish` |
 
 ## 2. Control Plane data model (main tables)
@@ -45,6 +45,11 @@ releases(id, version, channel, changelog, image_digests jsonb, min_db_version,
          released_at, yanked)
 plugins(id, client_id, key, version, bundle_url, hash, signature)
 audit_log(id, actor_id, action, entity, entity_id, before jsonb, after jsonb, at, ip)
+support_feedback(id, instance_id, remote_id, kind, message, page, locale, runtime_version,
+                 user_name, username, screenshot bytea, screenshot_mime, sent_at, received_at,
+                 status[new|read|done], status_by, status_at)
+  -- Built (P9-13, migration 0008): user feedback forwarded by each installation's agent;
+  --   unique (instance_id, remote_id) makes a repeated forward a no-op.
 ```
 
 ## 3. Studio (customization UI)

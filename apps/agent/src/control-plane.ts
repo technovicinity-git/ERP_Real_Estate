@@ -1,5 +1,5 @@
 // The license server client (docs/05 §4, 07 §5): activation, signed heartbeats, config packages,
-// runtime update offers and their outcome (10 §5, P9-06).
+// runtime update offers and their outcome (10 §5, P9-06), user feedback (P9-13).
 // Requests that need no secret carry the agent's signature (header X-Agent-Signature over the
 // canonical JSON of the body, or of {method, path, lid, ts, nonce} for GETs).
 import { randomBytes } from 'node:crypto';
@@ -8,6 +8,7 @@ import {
   type ActivateRequest,
   ActivateResponseSchema,
   AGENT_SIGNATURE_HEADER,
+  type ForwardFeedbackRequest,
   type HeartbeatRequest,
 } from '@nexus/licensing';
 import { z } from 'zod';
@@ -166,6 +167,14 @@ export class ControlPlaneClient {
     },
   ): Promise<void> {
     await this.call('POST', `/v1/releases/${instanceId}/status`, {
+      body,
+      headers: { [AGENT_SIGNATURE_HEADER]: this.opts.state.signBody(body) },
+    });
+  }
+
+  /** Hands one user feedback item to vendor support (P9-13); a repeat is harmless. */
+  async forwardFeedback(instanceId: string, body: ForwardFeedbackRequest): Promise<void> {
+    await this.call('POST', `/v1/feedback/${instanceId}`, {
       body,
       headers: { [AGENT_SIGNATURE_HEADER]: this.opts.state.signBody(body) },
     });

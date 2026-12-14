@@ -41,3 +41,10 @@ You don't change forms, lists, workflows, print layouts or reports yourself: you
 - a new SMS reminder rule.
 
 Write down what you need, which screen, and an example, and send it to your implementation team. The change arrives as a configuration update; users see it after the next sign-in or page reload.
+
+## Feedback from users {#feedback}
+
+Users send problems, ideas and questions from the account menu (**Send feedback**). Each message stays on your server first:
+
+- Administration ▸ **Feedback sent** lists who sent what, from which screen and on which version, with the screenshot if there is one. *Waiting to be sent* changes to *Sent to Nexus support* once your server has passed it on (usually within the hour).
+- To stop users sending feedback, turn off **Users can send feedback to Nexus support** under Administration ▸ **Settings**. The menu entry disappears; what was already sent stays in the list.

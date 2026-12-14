@@ -22,6 +22,7 @@ import {
   PageHeader,
 } from '@nexus/ui';
 import Link from 'next/link';
+import { useId } from 'react';
 
 import { QueryState } from '../admin/common';
 
@@ -34,30 +35,34 @@ const GROUP_KEYS: Record<SetupStep['group'], MessageKey> = {
 };
 
 /** Known steps; an unknown key (newer API) falls back to its raw key. */
-const STEP_KEYS: Record<string, { title: MessageKey; hint: MessageKey }> = Object.fromEntries(
-  [
-    'company',
-    'users',
-    'roles',
-    'books',
-    'bank_accounts',
-    'number_series',
-    'projects',
-    'units',
-    'price_lists',
-    'payment_plans',
-    'lead_sources',
-    'sms',
-    'email',
-  ].map((k) => {
-    // Translation keys are lowerCamel: bank_accounts → bankAccounts.
-    const c = k.replace(/_([a-z])/g, (_, ch: string) => ch.toUpperCase());
-    return [
-      k,
-      { title: `setup.step.${c}.title` as MessageKey, hint: `setup.step.${c}.hint` as MessageKey },
-    ];
-  }),
-);
+export const STEP_KEYS: Record<string, { title: MessageKey; hint: MessageKey }> =
+  Object.fromEntries(
+    [
+      'company',
+      'users',
+      'roles',
+      'books',
+      'bank_accounts',
+      'number_series',
+      'projects',
+      'units',
+      'price_lists',
+      'payment_plans',
+      'lead_sources',
+      'sms',
+      'email',
+    ].map((k) => {
+      // Translation keys are lowerCamel: bank_accounts → bankAccounts.
+      const c = k.replace(/_([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      return [
+        k,
+        {
+          title: `setup.step.${c}.title` as MessageKey,
+          hint: `setup.step.${c}.hint` as MessageKey,
+        },
+      ];
+    }),
+  );
 
 export function SetupChecklist() {
   const { t } = useI18n();
@@ -103,18 +108,19 @@ export function SetupChecklist() {
   );
 }
 
-function Progress({ done, total }: { done: number; total: number }) {
+export function Progress({ done, total }: { done: number; total: number }) {
   const { t } = useI18n();
+  const id = useId();
   const pct = total ? Math.round((done / total) * 100) : 100;
   const label = t('setup.progress', { done, total });
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm font-medium" id="setup-progress">
+      <p className="text-sm font-medium" id={id}>
         {label}
       </p>
       <div
         role="progressbar"
-        aria-labelledby="setup-progress"
+        aria-labelledby={id}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={done}

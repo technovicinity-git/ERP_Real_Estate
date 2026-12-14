@@ -216,7 +216,7 @@ Microcopy rules: sentence case, verbs on buttons ("Receive payment", not "Submit
 - **Checked by `apps/erp-web/e2e/vitals.spec.ts` (P9-12)**: sign-in, home, unit availability, sale 360°, a record list, receive payment and a report, on the production build with 10 Mbps / 40 ms and a 2× slower CPU, cold cache; also ≤ 600 KB of JavaScript per first load. At P9-12: LCP 0.3–1.3 s, INP ≤ 56 ms, CLS ≤ 0.003, ≈ 450 KB.
 
 ## 10. Help & onboarding
-- First-login checklist for admins (company setup, users, opening balances, first project, number series check).
+- First-login checklist for admins (company setup, users, opening balances, first project, number series check). **Built (P9-10, P9-13):** the setup checklist at `/admin/setup`; the home page shows a *Finish setting up* card (progress, next step, link to the checklist) to users with `menu.admin.setup` until every required step is done.
 - Contextual help: field help text (metadata), "?" popovers, link to user guide section per screen. **Built (P9-11):** the user and admin guides are in the app at `/help` (EN/BN, `apps/erp-web/content/help`); the account menu's *Help for this screen* opens the guide section mapped to the current route (`features/help/guides.ts` `SCREEN_HELP`, longest path prefix wins). A new screen adds its route there and a `## Title {#id}` section in both languages.
 - Keyboard shortcuts sheet (`?`). One list (`features/shell/shortcuts.ts`) drives both the handler and the sheet:
 
@@ -232,7 +232,7 @@ Microcopy rules: sentence case, verbs on buttons ("Receive payment", not "Submit
 Single-key shortcuts never fire while typing (inputs, text areas, selects, comboboxes, rich text) or with a modifier held.
 - Empty states teach ("Projects hold your buildings and units. Create your first project.").
 - Demo/training instance with sample data (installer option).
-- "What's new" panel after updates (from release changelog).
+- "What's new" panel after updates (from release changelog). **Built (P9-13):** notes per language in `apps/erp-web/content/whats-new/{en,bn}.md`, one `## x.y.z {#vx-y-z}` section per release, newest first (it must equal `RUNTIME_VERSION`, tested). After an upgrade the newest release opens once per device as a dialog (last seen release in the `nexus_prefs` cookie, `seen=`); a device that never saw notes just remembers the current release. All releases at `/whats-new`, linked from the account menu. Each release adds its section in both languages.
 
 ## 11. Printing & documents UX
 - Print preview before print/download; choose template, language (EN/BN), copies (Customer copy / Office copy).
@@ -291,6 +291,6 @@ A module screen is **complete** only when all applicable items are done:
 - **Design first for complex screens**: low-fidelity wireframe reviewed before coding: availability grid, booking wizard, sale 360°, receive payment, voucher entry, payroll run, Studio designers (form, workflow, report, print template), and the group-housing screens (BOQ & budget editor, joint account dashboard, execution task board, replacement wizard, lottery draw, member portal).
   - Format: **Markdown + ASCII in `docs/wireframes/`** (source of truth, diffable in PRs; Figma/Excalidraw optional as extra material). Every wireframe has the same 8 sections (purpose & permissions, layout per breakpoint, states, interactions & keyboard, data & rules, EN/BN, acceptance notes, open questions) — see `docs/wireframes/README.md` and its review checklist.
   - Status Draft → Changes requested → Approved, recorded in the README approval log. **A screen's build task starts only when its wireframe is Approved** (stated in each task's AC in 12); a later flow change updates the wireframe first. `test/wireframes.test.ts` keeps the set complete and the statuses consistent.
-- **Usability testing**: before pilot go-live, 5 real users per persona (collection officer, sales exec, accountant) perform scripted tasks; target task success ≥ 90%, "receive payment" < 30 s, "create booking" < 4 min. Fix issues before release.
-- **Feedback in product**: "Send feedback" in user menu (screenshot + text → vendor support via control plane).
+- **Usability testing**: before pilot go-live, 5 real users per persona (collection officer, sales exec, accountant) perform scripted tasks; target task success ≥ 90%, "receive payment" < 30 s, "create booking" < 4 min. Fix issues before release. **Kit (P9-13):** `docs/guides/usability-testing.md` (task cards, scoring, results sheet); `apps/erp-web/e2e/task-time.spec.ts` keeps receive payment under budget by the Keystroke-Level Model (6.6 s by keyboard today).
+- **Feedback in product**: "Send feedback" in user menu (screenshot + text → vendor support via control plane). **Built (P9-13):** type (problem / idea / question), message, the current path, an optional screenshot (screen sharing or an attached image, scaled to JPEG ≤ 700 KB); hidden when the client turns off `core_admin.feedback`. Stored on the client's server, listed for admins at *Administration ▸ Feedback sent*, forwarded by the agent to the control plane's *User feedback* inbox.
 - **UX debt** tracked as issues with label `ux` and fixed each sprint.

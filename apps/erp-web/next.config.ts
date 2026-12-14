@@ -29,9 +29,13 @@ const config: NextConfig = {
   output: 'standalone',
   // Never ship browser source maps to clients (docs/05 §2.2).
   productionBrowserSourceMaps: false,
-  // The help guides (P9-11) are read from content/help at request time: copy them into the
-  // standalone image next to server.js (its working folder).
-  outputFileTracingIncludes: { '/help/**': ['./content/help/**/*'] },
+  // Read from disk at request time, so copied into the standalone image next to server.js (its
+  // working folder): the help guides (P9-11) and the release notes that every signed-in page's
+  // layout loads (P9-13).
+  outputFileTracingIncludes: {
+    '/help/**': ['./content/help/**/*'],
+    '/**/*': ['./content/whats-new/**/*'],
+  },
   poweredByHeader: false,
   reactStrictMode: true,
   // `next dev` otherwise writes its own AGENTS.md here when it detects an AI coding agent.

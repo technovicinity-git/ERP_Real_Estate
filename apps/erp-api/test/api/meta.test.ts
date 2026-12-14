@@ -51,7 +51,10 @@ describe('bootstrap', () => {
     );
     expect(body.entities.find((e) => e.key === SITE_VISIT)?.can.create).toBe(true);
     expect(body.entities.some((e) => e.key === 'x.site_visit_line')).toBe(false); // child
-    expect(body.featureFlags).toEqual({ 'hr_payroll.attendance_location': false });
+    expect(body.featureFlags).toEqual({
+      'core_admin.feedback': true,
+      'hr_payroll.attendance_location': false,
+    });
 
     const tag = res.headers['etag'] as string;
     expect(tag).toMatch(/^W\/"/);

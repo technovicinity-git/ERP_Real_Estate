@@ -72,6 +72,7 @@ export function createApp(deps: ControlAppDeps): Express {
       agentRoutes(deps.services.licenses, deps.counters, {
         studio: deps.services.studio,
         releases: deps.services.releases,
+        support: deps.services.support,
       }),
     );
   // Token server of our image registry (P9-04): /v1/registry/token.

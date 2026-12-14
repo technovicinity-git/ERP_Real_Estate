@@ -16,9 +16,10 @@ export const setupKeys = {
   company: () => ['setup', 'company'] as const,
 };
 
-export function useSetupChecklist() {
+export function useSetupChecklist(options: { enabled?: boolean } = {}) {
   const http = useHttp();
   return useQuery({
+    enabled: options.enabled ?? true,
     queryKey: setupKeys.checklist(),
     queryFn: ({ signal }) =>
       http.get('/setup/checklist', { schema: SetupChecklistResponseSchema, signal }),

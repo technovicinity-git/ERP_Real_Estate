@@ -4,7 +4,15 @@
 import type { MessageKey } from '@nexus/i18n';
 
 export interface NavItem {
-  id: 'overview' | 'clients' | 'catalog' | 'monitoring' | 'alerts' | 'releases' | 'security';
+  id:
+    | 'overview'
+    | 'clients'
+    | 'catalog'
+    | 'monitoring'
+    | 'alerts'
+    | 'support'
+    | 'releases'
+    | 'security';
   label: MessageKey;
   href: string;
   permission?: string;
@@ -31,6 +39,7 @@ const NAV: NavGroup[] = [
         permission: 'cp.monitoring.read',
       },
       { id: 'alerts', label: 'cp.nav.alerts', href: '/alerts', permission: 'cp.monitoring.read' },
+      { id: 'support', label: 'cp.nav.support', href: '/support', permission: 'cp.support.read' },
       {
         id: 'releases',
         label: 'cp.nav.releases',

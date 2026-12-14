@@ -9,6 +9,7 @@ export * from './dashboards.js';
 export * from './dates.js';
 export * from './entities.js';
 export * from './errors.js';
+export * from './feedback.js';
 export * from './filter.js';
 export * from './group-housing.js';
 export * from './group-housing-alloc.js';

@@ -1,6 +1,7 @@
 export * from './core.js';
 export * from './engines.js';
 export * from './events.js';
+export * from './feedback.js';
 export * from './files.js';
 export * from './messaging.js';
 export * from './metadata.js';

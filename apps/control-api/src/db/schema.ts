@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  customType,
   date,
   index,
   inet,
@@ -508,5 +509,46 @@ export const registryTokens = pgTable(
   (t) => [
     uniqueIndex('registry_tokens_hash_key').on(t.tokenHash),
     index('registry_tokens_instance_idx').on(t.instanceId),
+  ],
+);
+
+/** Raw bytes (a feedback screenshot, at most 700 KiB like the runtime's own limit). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+/**
+ * Feedback the users of a client installation sent from the app (P9-13, 14 §14), forwarded by
+ * its agent. `remote_id` is the runtime's row id: forwarding again (a lost answer) changes
+ * nothing. Support works through them in the console (`cp.support.*`).
+ */
+export const supportFeedback = pgTable(
+  'support_feedback',
+  {
+    id: uuid('id').primaryKey().$defaultFn(newId),
+    instanceId: uuid('instance_id')
+      .notNull()
+      .references(() => instances.id),
+    remoteId: uuid('remote_id').notNull(),
+    /** problem | idea | question */
+    kind: text('kind').notNull(),
+    message: text('message').notNull(),
+    page: text('page').notNull(),
+    locale: text('locale').notNull(),
+    runtimeVersion: text('runtime_version').notNull(),
+    /** The sender as the client's installation names them (full name, username). */
+    userName: text('user_name').notNull(),
+    username: text('username'),
+    screenshot: bytea('screenshot'),
+    screenshotMime: text('screenshot_mime'),
+    /** When the user sent it (the runtime's clock). */
+    sentAt: tz('sent_at').notNull(),
+    receivedAt: tz('received_at').notNull().defaultNow(),
+    /** new | read | done */
+    status: text('status').notNull().default('new'),
+    statusBy: uuid('status_by'),
+    statusAt: tz('status_at'),
+  },
+  (t) => [
+    uniqueIndex('support_feedback_remote_key').on(t.instanceId, t.remoteId),
+    index('support_feedback_status_idx').on(t.status, t.receivedAt),
   ],
 );

@@ -3,8 +3,8 @@
 //   agent heartbeat                one heartbeat now
 //   agent verify-image <ref>       refuse an image without the vendor's signature (P9-04)
 //   agent run                      heartbeats every license interval (retry sooner when offline)
-//                                  and config-package polling
-//   agent sync                     one heartbeat and one package poll (installer, P9-05)
+//                                  config-package polling and feedback forwarding
+//   agent sync                     one heartbeat, one package poll and feedback forwarding (P9-05/P9-13)
 //   agent status                   license and integrity state as JSON (`nexus status/doctor`)
 //   agent release-check [--current x.y.z] [--version x.y.z]
 //                                  the next release, verified (`nexus update`, P9-06)
@@ -23,6 +23,7 @@ import { pino } from 'pino';
 import { activate } from './activate.js';
 import { loadAgentConfig } from './config.js';
 import { ControlPlaneClient } from './control-plane.js';
+import { forwardFeedbackOnce } from './feedback.js';
 import { heartbeatOnce } from './heartbeat.js';
 import { pollPackagesOnce } from './packages.js';
 import { checkRelease, reportRelease } from './releases.js';
@@ -91,6 +92,18 @@ async function packages() {
   if (result.error) logger.error({ error: result.error }, 'Config package install failed');
 }
 
+/** Pending user feedback to vendor support (P9-13). */
+async function forwardFeedback() {
+  const { license } = await currentFingerprint();
+  const result = await forwardFeedbackOnce({
+    client,
+    license,
+    db: app.db,
+    tenantCode: config.tenantCode,
+  });
+  if (result.sent || result.failed) logger.info(result, 'Feedback forwarded');
+}
+
 /** The line the installer reads (logs may come before it). */
 const result = (value: unknown) =>
   process.stdout.write(`@@nexus-result ${JSON.stringify(value)}\n`);
@@ -137,7 +150,13 @@ async function main() {
   }
   if (command === 'sync') {
     const outcome = await beat();
-    if (outcome.ok) await packages();
+    if (outcome.ok) {
+      await packages();
+      // Feedback never fails a sync: it waits for the next run.
+      await forwardFeedback().catch((err: unknown) =>
+        logger.warn({ err }, 'Feedback forwarding failed'),
+      );
+    }
     result({ heartbeat: outcome.ok ? outcome.answer.status : outcome.reason });
     if (!outcome.ok) process.exitCode = 1;
     return;
@@ -230,6 +249,14 @@ async function main() {
       () => Promise.resolve(config.packagePollMinutes),
       async () => {
         await packages();
+        return true;
+      },
+    );
+    void loop(
+      'Feedback forwarding',
+      () => Promise.resolve(config.packagePollMinutes),
+      async () => {
+        await forwardFeedback();
         return true;
       },
     );

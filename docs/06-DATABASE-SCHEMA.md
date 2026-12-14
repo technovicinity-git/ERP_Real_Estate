@@ -171,6 +171,12 @@ message_templates(standard columns, template_key, channel[email|sms|in_app], loc
   -- P1-10: the client's wording of a module template; unique (tenant, key, channel, locale) among
   --   rows not deleted; no row = the module default from the manifest.
 comments(id, tenant_id, entity, record_id, body, mentions uuid[], created_by, created_at)
+feedback(standard columns, kind[problem|idea|question], message, page_path, locale, runtime_version,
+         screenshot bytea null, screenshot_mime null, status[pending|sent], sent_at, attempts, last_error)
+  -- Built (P9-13, core migration 0023): what users send from the account menu; RLS by tenant.
+  --   message 3–4000 chars; screenshot PNG/JPEG ≤ 716,800 bytes (check constraints); partial index
+  --   on pending rows. The agent forwards pending rows to the control plane and marks them sent
+  --   (attempts/last_error on refusal, gives up after 10). The audit leaves the screenshot out.
 
 -- audit
 audit_log(id bigserial, tenant_id, company_id, user_id, action[create|update|delete|restore|transition|approve|post|reverse|print|export|import|

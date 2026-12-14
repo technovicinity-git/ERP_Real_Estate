@@ -30,6 +30,8 @@ import type { DashboardService } from './dashboards/service.js';
 import type { CommentService } from './entities/comments.js';
 import { entityRoutes } from './entities/routes.js';
 import type { EntityService } from './entities/service.js';
+import { feedbackRoutes } from './feedback/routes.js';
+import type { FeedbackService } from './feedback/service.js';
 import type { FilesService } from './files/files-service.js';
 import { filesRoutes } from './files/routes.js';
 import { healthRouter, type Readiness } from './health.js';
@@ -107,6 +109,8 @@ export interface AppDeps {
   numberSeries?: NumberSeriesAdmin;
   /** Company profile and the setup checklist (P9-10); needs `auth`. */
   setup?: SetupService;
+  /** In-app feedback (P9-13); needs `auth`. */
+  feedback?: FeedbackService;
   /** Access Control & user administration (P1-04b); needs `auth`. */
   admin?: AdminRouteDeps;
   /** Generic entity CRUD `/e/:entity` (P2-07) and record comments (P2-11); needs `auth`. */
@@ -184,6 +188,7 @@ export function createApp(deps: AppDeps): Express {
     if (deps.files) api.use(filesRoutes(deps.files));
     if (deps.numberSeries) api.use(numberSeriesRoutes(deps.numberSeries));
     if (deps.setup) api.use(setupRoutes(deps.setup));
+    if (deps.feedback) api.use(feedbackRoutes(deps.feedback));
     // Workflow routes first: `/e/:entity/:id/workflow` would otherwise not be reached.
     if (deps.workflow) api.use(workflowRoutes(deps.workflow));
     // Before entity routes: `/e/:entity/export` would match `/e/:entity/:id`.

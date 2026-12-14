@@ -3,6 +3,7 @@ import { getTranslator, LOCALE_NAMES } from '@nexus/i18n';
 import { PageHeader } from '@nexus/ui';
 
 import { HomeDashboard } from '../../features/dashboards/DashboardView';
+import { SetupCard } from '../../features/setup/SetupCard';
 import { CurrentCompany } from '../../features/shell/CurrentCompany';
 import { FavoriteToggle } from '../../features/shell/FavoriteToggle';
 import { getRequestLocale } from '../../lib/locale';
@@ -26,6 +27,7 @@ export default async function HomePage() {
           </>
         }
       />
+      <SetupCard />
       <HomeDashboard />
     </div>
   );

@@ -43,7 +43,7 @@ export const HELP_GUIDES: readonly HelpGuide[] = [
   {
     slug: 'admin-settings',
     part: 'admin',
-    menuPrefixes: ['/admin/settings', '/admin/number-series'],
+    menuPrefixes: ['/admin/settings', '/admin/number-series', '/admin/feedback'],
   },
   { slug: 'admin-server', part: 'admin', menuPrefixes: ['/admin/'] },
 ];
@@ -104,6 +104,8 @@ const SCREEN_HELP: readonly { path: string; slug: string; anchor?: string; exact
   { path: '/admin/message-templates', slug: 'admin-messaging', anchor: 'templates' },
   { path: '/admin/message-log', slug: 'admin-messaging', anchor: 'log' },
   { path: '/admin/settings', slug: 'admin-settings', anchor: 'settings' },
+  { path: '/admin/feedback', slug: 'admin-settings', anchor: 'feedback' },
+  { path: '/whats-new', slug: 'getting-started', anchor: 'help' },
 ];
 
 export const SCREEN_HELP_TARGETS = SCREEN_HELP;

@@ -21,6 +21,7 @@ const CORE_TABLES = [
   'branches',
   'companies',
   'delegations',
+  'feedback',
   'files',
   'integration_providers',
   'integrity_state',

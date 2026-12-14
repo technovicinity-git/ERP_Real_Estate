@@ -50,6 +50,7 @@ import { DashboardService } from '../../src/dashboards/service.js';
 import { CommentService } from '../../src/entities/comments.js';
 import { EntityHookRegistry } from '../../src/entities/hooks.js';
 import { EntityService } from '../../src/entities/service.js';
+import { FeedbackService } from '../../src/feedback/service.js';
 import type { FilesService } from '../../src/files/files-service.js';
 import { Readiness } from '../../src/health.js';
 import { ImportService, readImportSheet } from '../../src/imports/service.js';
@@ -356,6 +357,10 @@ export async function buildAuthApp(
       entities,
       documentTypes: () => createCatalog(options.license).documentTypes,
       now: () => world.clock.now,
+    }),
+    feedback: new FeedbackService({
+      db: world.app.db,
+      flags: (tenantId) => settings.flags(tenantId),
     }),
     print: new PrintService(entities, printData),
     ...(options.storage ? { imports: new ImportService(entities, options.storage) } : {}),

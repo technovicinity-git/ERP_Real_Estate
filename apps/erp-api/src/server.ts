@@ -44,6 +44,7 @@ import { DashboardService } from './dashboards/service.js';
 import { CommentService } from './entities/comments.js';
 import { EntityHookRegistry } from './entities/hooks.js';
 import { EntityService } from './entities/service.js';
+import { FeedbackService } from './feedback/service.js';
 import { FilesService } from './files/files-service.js';
 import { createRecordAccess } from './files/record-access.js';
 import { Readiness } from './health.js';
@@ -308,6 +309,10 @@ async function main(): Promise<void> {
       db: database.db,
       entities: entityService,
       documentTypes: () => catalog.documentTypes,
+    }),
+    feedback: new FeedbackService({
+      db: database.db,
+      flags: (tenantId) => settingsService.flags(tenantId),
     }),
     entities: { service: entityService, comments: new CommentService(entityService) },
     print: new PrintService(entityService, printData),
