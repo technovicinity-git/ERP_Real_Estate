@@ -46,7 +46,7 @@ import {
 } from '@nexus/ui';
 import { type FormEvent, useId, useState } from 'react';
 
-import { ProjectChoicePicker, useProjectChoice } from '../project-choice';
+import { ProjectChoicePicker, useProjectChoice } from '../../projects/project-choice';
 
 const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
 const AMOUNT = /^\d{1,16}(\.\d{1,2})?$/;

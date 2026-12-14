@@ -132,7 +132,7 @@ Parameter panel (remember last used) → Run → result table with group subtota
 ### 4.6 Settings page
 Grouped sections with left nav, explanation text for each setting, "changed" indicators, save bar sticky at bottom, reset to default.
 
-### 4.7 One-project pages (availability, construction)
+### 4.7 One-project pages (availability, construction, group housing projects)
 A page that works on one project at a time picks it with the shared `ProjectPicker` (`packages/ui`), never a plain drop-down:
 - **Search** by code or name, in English and Bangla (the other language's name also finds it); the id is never searched.
 - **Groups:** ongoing (launched, under construction), planning, completed (completed, handed over); closed projects are not offered. With 6 or more projects, the user's 3 most recent come first under *Recent*.
@@ -140,7 +140,9 @@ A page that works on one project at a time picks it with the shared `ProjectPick
 - **Picking** puts the project in the address (`router.replace`, so reload, Back and shared links keep it) and drops parameters that belonged to the old project (e.g. `building`).
 - **One project only:** its code and name as text, no picker.
 
-In erp-web: `useProjectChoice` + `<ProjectChoicePicker>` (`features/real-estate/project-choice.tsx`).
+- **Group housing** (planning, joint account, task board, replacement, allocation): the section page opens the user's last group project (or the only one) directly; otherwise it shows the projects as cards with the search above them. On a project's pages the picker sits next to the tabs and switching keeps the tab (a new history entry, so Back returns to the previous project). Group housing keeps its own recent list.
+
+In erp-web: `useProjectChoice` + `<ProjectChoicePicker>` (`features/projects/project-choice.tsx`).
 
 ## 5. Key real-estate screens (UX specifics)
 

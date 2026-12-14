@@ -45,6 +45,7 @@ import {
 } from 'react';
 
 import { adminErrorMessage } from '../admin/common';
+import { ProjectChoicePicker, useProjectChoice } from '../projects/project-choice';
 import { useOnline } from '../shell/use-online';
 import {
   activeFilterCount,
@@ -62,7 +63,6 @@ import {
   type Zoom,
   ZOOMS,
 } from './availability-model';
-import { ProjectChoicePicker, useProjectChoice } from './project-choice';
 import { UnitPanel } from './UnitPanel';
 
 const ZOOM_STORAGE = 'nexus.re.grid.zoom';
