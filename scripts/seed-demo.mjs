@@ -900,6 +900,12 @@ if (banks[0])
   });
 
 step('Settings: late fees, cancellation, transfer fee');
+// Like every record here, a value the client already set (a re-run, or changed by hand) is kept:
+// only settings never set get the demo value (a set one has a lock version and would need it).
+const current = new Map(
+  (await admin.get('/admin/settings')).modules.flatMap((m) => m.settings.map((s) => [s.key, s])),
+);
+let kept = 0;
 for (const [key, value] of [
   ['real_estate.late_fee_method', 'percent_per_month'],
   ['real_estate.late_fee_rate', '2'],
@@ -910,9 +916,14 @@ for (const [key, value] of [
   ['real_estate.cancellation_admin_fee', '10000'],
   ['real_estate.transfer_fee', '25000'],
 ]) {
+  if (current.get(key)?.version != null) {
+    kept += 1;
+    continue;
+  }
   const r = await admin.call('PUT', `/admin/settings/${key}`, { value });
   if (r.status !== 200) console.log(`  ! ${key}: ${r.status} ${JSON.stringify(r.data)}`);
 }
+if (kept) console.log(`  ${kept} already set: kept`);
 
 step('Roles');
 const roles = (await admin.get('/admin/roles')).items;
