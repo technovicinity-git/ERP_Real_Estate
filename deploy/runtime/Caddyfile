@@ -19,7 +19,16 @@
 	header ?Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
 	header ?Cross-Origin-Opener-Policy same-origin
 	handle /api/* {
-		reverse_proxy api:4000
+		# Every erp-api replica (API_REPLICAS), found through Docker's DNS (P9-09).
+		reverse_proxy {
+			dynamic a {
+				name api
+				port 4000
+				refresh 5s
+			}
+			lb_policy least_conn
+			lb_try_duration 5s
+		}
 	}
 	handle {
 		reverse_proxy web:3000

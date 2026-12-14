@@ -162,7 +162,7 @@ function LicensesSection({ instanceId, clientId }: { instanceId: string; clientI
         {list.data?.length === 0 ? (
           <EmptyState title={t('cp.licenses.empty')} description={t('cp.licenses.emptyHint')} />
         ) : (
-          <div className="overflow-x-auto rounded-card border">
+          <div className="relative overflow-x-auto rounded-card border">
             <Table>
               <TableHeader>
                 <TableRow>

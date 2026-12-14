@@ -1,4 +1,4 @@
-# Release images (docs/10 §3, §6; P9-01, P9-04, P9-08): on a version tag, build the four runtime images
+# Release images (docs/10 §3, §6; P9-01, P9-04, P9-08): on a version tag, build the five runtime images
 # for linux/amd64 and linux/arm64
 # with the release keys compiled in, push them to our registry, sign each digest with the
 # vendor's cosign key and check the signature the way the agent will. Unsigned images never reach
@@ -76,7 +76,7 @@ jobs:
             docker buildx build -f deploy/images/Dockerfile --target "$target" --build-arg RELEASE=1 \
               --secret id=integrity_key,env=INTEGRITY_SIGNING_KEY --provenance=false --sbom=false "$@" .
           }
-          for target in erp-api erp-worker erp-web agent; do
+          for target in erp-api erp-worker erp-web agent pgbouncer; do
             ref="$REGISTRY/nexus/$target:${VERSION#v}"
             for arch in amd64 arm64; do
               build --platform "linux/$arch" --load -t "nexus-scan/$target:$arch"

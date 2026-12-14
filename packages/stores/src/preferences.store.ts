@@ -18,6 +18,8 @@ export interface PreferencesState extends Preferences {
   setDensity: (density: Density) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;
+  /** Remember that this device has shown the release's "What's new" (P9-13). */
+  setSeenVersion: (version: string) => void;
 }
 
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
@@ -47,6 +49,7 @@ export function createPreferencesStore(
         setDensity: (density) => set({ density }, false, 'preferences/setDensity'),
         setSidebarCollapsed: (sidebarCollapsed) =>
           set({ sidebarCollapsed }, false, 'preferences/setSidebarCollapsed'),
+        setSeenVersion: (seenVersion) => set({ seenVersion }, false, 'preferences/setSeenVersion'),
         toggleSidebar: () =>
           set(
             (s) => ({ sidebarCollapsed: !s.sidebarCollapsed }),
@@ -58,8 +61,16 @@ export function createPreferencesStore(
     ),
   );
   store.subscribe((state, prev) => {
-    if (state.density !== prev.density || state.sidebarCollapsed !== prev.sidebarCollapsed) {
-      onChange({ density: state.density, sidebarCollapsed: state.sidebarCollapsed });
+    if (
+      state.density !== prev.density ||
+      state.sidebarCollapsed !== prev.sidebarCollapsed ||
+      state.seenVersion !== prev.seenVersion
+    ) {
+      onChange({
+        density: state.density,
+        sidebarCollapsed: state.sidebarCollapsed,
+        seenVersion: state.seenVersion,
+      });
     }
   });
   return store;

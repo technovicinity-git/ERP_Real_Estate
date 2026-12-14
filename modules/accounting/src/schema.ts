@@ -118,6 +118,23 @@ export const accLedgerEntries = pgTable('acc_ledger_entries', {
   sourceId: uuid('source_id'),
 });
 
+/**
+ * Ledger totals per book, account, cost centre and day (P9-09, migration 0004), kept by an
+ * insert trigger on the immutable ledger. The balance reports sum these instead of every entry.
+ */
+export const accLedgerDaily = pgTable('acc_ledger_daily', {
+  tenantId: uuid('tenant_id').notNull(),
+  companyId: uuid('company_id').notNull(),
+  accountId: uuid('account_id').notNull(),
+  costCenterId: uuid('cost_center_id'),
+  postingDate: date('posting_date').notNull(),
+  /** Entries of the year-end closing voucher (left out of P&L). */
+  yearEnd: boolean('year_end').notNull(),
+  baseDebit: money('base_debit').notNull().default('0'),
+  baseCredit: money('base_credit').notNull().default('0'),
+  entries: integer('entries').notNull().default(0),
+});
+
 export const accAccountMappings = pgTable('acc_account_mappings', {
   ...standardColumns({ companyScoped: true }),
   mappingKey: text('mapping_key').notNull(),

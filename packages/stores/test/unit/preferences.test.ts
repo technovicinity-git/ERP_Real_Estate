@@ -29,6 +29,12 @@ describe('preferences store', () => {
     });
   });
 
+  it('remembers the release whose notes were shown', () => {
+    const store = createPreferencesStore();
+    store.getState().setSeenVersion('1.1.0');
+    expect(parsePreferences(cookieValue()).seenVersion).toBe('1.1.0');
+  });
+
   it('setDensity / setSidebarCollapsed / toggleSidebar', () => {
     const store = createPreferencesStore();
     store.getState().setDensity('compact');
@@ -45,7 +51,11 @@ describe('preferences store', () => {
     expect(cookieValue()).toBe('density=compact&sidebar=0');
     expect(document.documentElement.dataset['density']).toBe('compact');
     store.getState().toggleSidebar();
-    expect(parsePreferences(cookieValue())).toEqual({ density: 'compact', sidebarCollapsed: true });
+    expect(parsePreferences(cookieValue())).toEqual({
+      density: 'compact',
+      sidebarCollapsed: true,
+      seenVersion: null,
+    });
   });
 
   it('only real changes trigger the side effect', () => {
@@ -54,14 +64,21 @@ describe('preferences store', () => {
     store.getState().setDensity('comfortable');
     expect(onChange).not.toHaveBeenCalled();
     store.getState().setDensity('compact');
-    expect(onChange).toHaveBeenCalledWith({ density: 'compact', sidebarCollapsed: false });
+    expect(onChange).toHaveBeenCalledWith({
+      density: 'compact',
+      sidebarCollapsed: false,
+      seenVersion: null,
+    });
   });
 });
 
 describe('preferences cookie', () => {
   it('round-trips', () => {
-    const prefs = { density: 'compact', sidebarCollapsed: true } as const;
-    expect(parsePreferences(serializePreferences(prefs))).toEqual(prefs);
+    for (const prefs of [
+      { density: 'compact', sidebarCollapsed: true, seenVersion: null },
+      { density: 'comfortable', sidebarCollapsed: false, seenVersion: '1.2.10' },
+    ] as const)
+      expect(parsePreferences(serializePreferences(prefs))).toEqual(prefs);
   });
 
   it.each([
@@ -69,20 +86,22 @@ describe('preferences cookie', () => {
     ['', DEFAULT_PREFERENCES],
     ['garbage;;', DEFAULT_PREFERENCES],
     ['density=huge&sidebar=yes', DEFAULT_PREFERENCES],
-    ['density=compact', { density: 'compact', sidebarCollapsed: false }],
-    ['sidebar=1', { density: 'comfortable', sidebarCollapsed: true }],
+    ['density=compact', { density: 'compact', sidebarCollapsed: false, seenVersion: null }],
+    ['sidebar=1', { density: 'comfortable', sidebarCollapsed: true, seenVersion: null }],
+    ['seen=1.4.0', { ...DEFAULT_PREFERENCES, seenVersion: '1.4.0' }],
+    ['seen=<script>', DEFAULT_PREFERENCES],
     // the framework may hand over the value URL-decoded or not — same result
     [
       'density%3Dcompact%26sidebar%3D1'.replace(/%3D/g, '=').replace(/%26/g, '&'),
-      { density: 'compact', sidebarCollapsed: true },
+      { density: 'compact', sidebarCollapsed: true, seenVersion: null },
     ],
   ])('parsePreferences(%j) falls back safely', (value, expected) => {
     expect(parsePreferences(value)).toEqual(expected);
   });
 
   it('uses only cookie-safe characters', () => {
-    expect(serializePreferences({ density: 'compact', sidebarCollapsed: true })).toMatch(
-      /^[A-Za-z0-9=&]+$/,
-    );
+    expect(
+      serializePreferences({ density: 'compact', sidebarCollapsed: true, seenVersion: '1.0.0' }),
+    ).toMatch(/^[A-Za-z0-9=&.]+$/);
   });
 });

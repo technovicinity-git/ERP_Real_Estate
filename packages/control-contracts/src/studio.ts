@@ -115,10 +115,17 @@ export const DiffResponseSchema = z.object({
 export type DiffResponse = z.infer<typeof DiffResponseSchema>;
 
 export const StarterTemplateSchema = z.object({
-  id: z.uuid(),
+  /** Null for the built-in templates shipped with the control plane (P9-10). */
+  id: z.uuid().nullable(),
   key: z.string(),
   name: z.string(),
   description: z.string().nullable(),
+  /** Bangla name/description of a built-in template; saved templates have one language. */
+  nameBn: z.string().nullable().default(null),
+  descriptionBn: z.string().nullable().default(null),
+  builtIn: z.boolean().default(false),
+  /** The selection preset a built-in template configures (`PRESET_DEFINITIONS`). */
+  preset: z.string().nullable().default(null),
   operations: z.number().int(),
   updatedAt: z.string(),
 });

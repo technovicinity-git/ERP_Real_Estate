@@ -122,7 +122,15 @@ export function PermissionMatrix({
               ) : null}
             </div>
             {m.entities.length ? (
-              <div className="overflow-x-auto rounded-card border">
+              <div
+                role="region"
+                aria-labelledby={headingId}
+                // A read-only matrix has nothing focusable inside; on a phone it scrolls
+                // sideways, so the region itself takes focus (axe scrollable-region-focusable).
+                // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+                tabIndex={0}
+                className="relative overflow-x-auto rounded-card border"
+              >
                 <table className="w-full border-collapse text-sm" aria-labelledby={headingId}>
                   <thead>
                     <tr className="border-b bg-surface-muted text-xs text-muted-foreground">

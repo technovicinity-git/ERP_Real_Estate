@@ -43,6 +43,10 @@ test.describe('tax setup', () => {
         '/e/bd_compliance/withholding_rate',
       );
       await expect(page.getByText(/whose codes you don’t have yet/)).toBeVisible();
+      // On a phone the success toast can lie over the button: click once it has gone (a
+      // pointer resting over the toaster pauses it).
+      await page.mouse.move(0, 0);
+      await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15_000 });
       await page.getByRole('button', { name: 'Load the standard rates' }).click();
       await expect(page.getByText('You already have every standard rate.')).toBeVisible();
       expect(api.bd.loads).toBe(2);

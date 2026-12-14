@@ -329,7 +329,11 @@ const invoice = {
       validation: { maxLength: 80 },
     }),
     NOTE,
-    ro('quotation_id', 'lookup', t('From quotation', 'কোটেশন থেকে'), lookup(ENTITIES.quotation)),
+    // Off with the quotations feature (P9-10): its lookup target goes with it.
+    ro('quotation_id', 'lookup', t('From quotation', 'কোটেশন থেকে'), {
+      ...lookup(ENTITIES.quotation),
+      fieldGroup: 'quotations',
+    }),
     ro('status', 'select', t('Status', 'অবস্থা'), {
       default: 'draft',
       options: [DRAFT, POSTED, CANCELLED],

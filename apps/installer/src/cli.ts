@@ -52,6 +52,7 @@ Install options
   --version <x.y.z>       Release to install (default ${DEFAULT_VERSION})
   --http-port / --https-port
   --project <name>        Compose project (default nexus; a second install needs its own)
+  --pgbouncer             Pool the app's database connections (many users; docs/10 §9)
   --skip-checks  --no-install-docker  --no-timer
   --dev --images-tag <tag>  Test install with locally built images (no license, http only)
 
@@ -103,6 +104,7 @@ function installOptions(args: Args): InstallOptions {
     adminFullName: flag(args, 'admin-name') ?? 'Administrator',
     httpPort: number(args, 'http-port', 80),
     httpsPort: number(args, 'https-port', 443),
+    pgbouncer: has(args, 'pgbouncer'),
     skipChecks: has(args, 'skip-checks'),
     installDocker: !has(args, 'no-install-docker'),
     timer: !has(args, 'no-timer'),

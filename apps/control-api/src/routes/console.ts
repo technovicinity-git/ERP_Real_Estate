@@ -46,8 +46,10 @@ import type { RegistryTokenService } from '../registry/service.js';
 import type { ReleaseService } from '../releases/service.js';
 import type { Signer } from '../signing/keyring.js';
 import type { StudioService } from '../studio/service.js';
+import type { SupportService } from '../support/service.js';
 import { monitoringRoutes } from './monitoring.js';
 import { studioRoutes } from './studio.js';
+import { supportRoutes } from './support.js';
 
 const Id = z.object({ id: z.uuid() });
 const Key = z.object({ key: z.string().regex(/^[a-z][a-z0-9_.]*$/) });
@@ -64,12 +66,15 @@ export interface ConsoleServices {
   monitoring?: MonitoringService;
   /** Pull tokens of the image registry (P9-04). */
   registry?: RegistryTokenService;
+  /** Feedback forwarded by installations (P9-13). */
+  support?: SupportService;
 }
 
 export function consoleRoutes(s: ConsoleServices): Router {
   const r = Router();
   r.use(studioRoutes(s.studio));
   if (s.releases && s.monitoring) r.use(monitoringRoutes(s.releases, s.monitoring));
+  if (s.support) r.use(supportRoutes(s.support));
 
   // ------------------------------------------------------------------ clients
   r.get(

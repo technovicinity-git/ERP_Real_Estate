@@ -549,3 +549,31 @@ describe('year-end close (P4-08)', () => {
     expect(tb.totals.closingDebit).toBe(tb.totals.closingCredit);
   });
 });
+
+describe('daily ledger totals (P9-09)', () => {
+  it('equal the ledger per account, cost centre, day and year-end flag after every posting', async () => {
+    // Everything above posted: demo books, budgets, depreciation, disposal, year-end close and
+    // its reversal. The balance reports read these totals, so they must match the entries.
+    const diff = await world.owner.db.execute(sql`
+      with l as (
+        select company_id, account_id, cost_center_id, posting_date,
+               coalesce(source_entity = 'acc.year_end', false) as year_end,
+               sum(base_debit) as d, sum(base_credit) as c, count(*)::int as n
+          from acc_ledger_entries where tenant_id = ${world.tenantId}::uuid
+         group by 1, 2, 3, 4, 5)
+      select count(*)::int as bad, (select count(*)::int from l) as days
+        from l full join (select * from acc_ledger_daily where tenant_id = ${world.tenantId}::uuid) s
+          on s.company_id = l.company_id and s.account_id = l.account_id
+         and s.cost_center_id is not distinct from l.cost_center_id
+         and s.posting_date = l.posting_date and s.year_end = l.year_end
+       where l.d is distinct from s.base_debit or l.c is distinct from s.base_credit
+          or l.n is distinct from s.entries`);
+    const row = diff.rows[0] as { bad: number; days: number };
+    expect(row.days).toBeGreaterThan(20);
+    expect(row.bad).toBe(0);
+    const closing = await world.owner.db.execute(
+      sql`select count(*)::int as n from acc_ledger_daily where tenant_id = ${world.tenantId}::uuid and year_end`,
+    );
+    expect((closing.rows[0] as { n: number }).n).toBeGreaterThan(0);
+  });
+});

@@ -44,6 +44,7 @@ import { DashboardService } from './dashboards/service.js';
 import { CommentService } from './entities/comments.js';
 import { EntityHookRegistry } from './entities/hooks.js';
 import { EntityService } from './entities/service.js';
+import { FeedbackService } from './feedback/service.js';
 import { FilesService } from './files/files-service.js';
 import { createRecordAccess } from './files/record-access.js';
 import { Readiness } from './health.js';
@@ -62,8 +63,10 @@ import { AssignmentTargetRegistry } from './rbac/assignment-targets.js';
 import { ValkeyPermissionCache } from './rbac/cache.js';
 import { createCatalog, moduleLabels } from './rbac/catalog.js';
 import { PermissionService } from './rbac/permission-service.js';
+import { syncRoleTemplates } from './rbac/role-templates.js';
 import { ReportService } from './reports/service.js';
 import { SettingsService } from './settings/settings-service.js';
+import { SetupService } from './setup/service.js';
 import { WorkflowHookRegistry, WorkflowService } from './workflow/service.js';
 
 // Startup in an async function, not top-level await: release builds are CommonJS bundles
@@ -82,6 +85,7 @@ async function main(): Promise<void> {
   const logger = createLogger(config);
   const database = createDb({
     connectionString: config.databaseUrl,
+    max: config.databasePoolMax,
     // An idle connection dropped (e.g. DB restart). The pool reconnects on the next query;
     // /readyz reports the outage while it lasts.
     onPoolError: (err) => logger.warn({ err }, 'Idle database connection failed'),
@@ -147,15 +151,27 @@ async function main(): Promise<void> {
     // Licensed installs re-verify each installed package's signed token (05 §6, P9-02).
     verify: installedPackageVerifier(license, licenseKeys(production)),
     onIntegrity: (ok, problems) => reportIntegrity(database.db, 'metadata', ok, problems),
-    onChange: (tenantId, loaded) => {
+    onChange: async (tenantId, loaded) => {
       for (const e of loaded.errors)
         logger.error({ issue: e }, 'Installed package no longer merges');
       // Templates a package added are sendable at once (P2-13).
       messaging.messaging.setTemplates(effectiveMessageTemplates(loaded));
-      return permissions.setCatalog(
-        tenantId,
-        modules.catalog(metadataPermissions(loaded.metadata)),
-      );
+      const tenantCatalog = modules.catalog(metadataPermissions(loaded.metadata));
+      // Role templates become roles the admin can assign (09 §2.2, P9-10). A failure is
+      // logged and retried with the next metadata change; it never blocks loading.
+      try {
+        const synced = await syncRoleTemplates({
+          db: database.db,
+          tenantId,
+          templates: loaded.metadata.roleTemplates,
+          catalog: tenantCatalog,
+        });
+        if (synced.created.length || synced.updated.length)
+          logger.info({ tenantId, ...synced }, 'Roles updated from role templates');
+      } catch (error) {
+        logger.error({ err: error, tenantId }, 'Role templates could not be applied');
+      }
+      return permissions.setCatalog(tenantId, tenantCatalog);
     },
   });
   // Module hooks for generic CRUD (P2-07): modules register theirs as they are built.
@@ -289,6 +305,15 @@ async function main(): Promise<void> {
     files,
     // Number series (P1-09): document types of enabled modules/features only.
     numberSeries: new NumberSeriesAdmin(database.db, catalog.documentTypes),
+    setup: new SetupService({
+      db: database.db,
+      entities: entityService,
+      documentTypes: () => catalog.documentTypes,
+    }),
+    feedback: new FeedbackService({
+      db: database.db,
+      flags: (tenantId) => settingsService.flags(tenantId),
+    }),
     entities: { service: entityService, comments: new CommentService(entityService) },
     print: new PrintService(entityService, printData),
     imports: new ImportService(entityService, fileStorage),

@@ -244,7 +244,7 @@ function Runner({ report }: { report: ReportSummary }) {
             </Card>
           ) : null}
           {rows.length ? (
-            <div className="overflow-x-auto rounded-md border">
+            <div className="relative overflow-x-auto rounded-md border">
               <Table scrollLabel={title}>
                 <TableHeader>
                   <TableRow>

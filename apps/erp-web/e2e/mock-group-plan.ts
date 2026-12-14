@@ -6,7 +6,10 @@
 // database side (postings, exact derivation, reconciliation, concurrent funding).
 import type {
   BoqCategory,
+  CollectionGrid,
   FundingDashboard,
+  MemberLedger,
+  PlanningOverview,
   PlanVersionDetail,
   TaskBoard,
   TaskCard,
@@ -119,6 +122,112 @@ export class MockGroupPlan {
       approvedOn: null,
       reviewComment: null,
       updatedAt: NOW,
+    };
+  }
+
+  private overview(): PlanningOverview {
+    const open = {
+      id: PLAN_ID,
+      versionNo: 1,
+      status: this.status,
+      changeReason: null,
+      budgetTotal: this.budgetTotal,
+      submittedAt: null,
+      approvedOn: null,
+    };
+    return {
+      project: PROJECT,
+      versions: [open],
+      approved: null,
+      open,
+      installmentPlan: null,
+      milestones: [
+        {
+          id: uuid(0x9b30),
+          version: 1,
+          name: 'Piling complete',
+          nameBn: 'পাইলিং সম্পন্ন',
+          plannedDate: '2027-03-31',
+          reachedOn: null,
+          tasks: 0,
+        },
+      ],
+      rosterActive: 120,
+    };
+  }
+
+  private collection(): CollectionGrid {
+    const months = ['2026-10', '2026-11', '2026-12'];
+    const states = ['paid', 'partial', 'due'] as const;
+    return {
+      project: PROJECT,
+      year: 2026,
+      months,
+      method: 'equal_per_unit',
+      rows: [
+        {
+          rosterId: ROSTER,
+          memberNo: 'M-0042',
+          name: 'Rahim Uddin',
+          units: 1,
+          cells: months.map((month, i) => ({
+            month,
+            expected: '35000.00',
+            paid: ['35000.00', '20000.00', '0.00'][i] ?? '0.00',
+            state: states[i] ?? 'future',
+          })),
+          expected: '105000.00',
+          paid: '55000.00',
+        },
+      ],
+      totals: months.map((month) => ({ month, expected: '4200000.00', paid: '4000000.00' })),
+    };
+  }
+
+  private ledger(): MemberLedger {
+    return {
+      project: PROJECT,
+      member: {
+        rosterId: ROSTER,
+        memberNo: 'M-0042',
+        name: 'Rahim Uddin',
+        phone: '01711000042',
+        units: 1,
+        status: 'active',
+      },
+      summary: {
+        scheduled: '1260000.00',
+        dueToDate: '105000.00',
+        paid: '55000.00',
+        overdue: '15000.00',
+        advance: '0.00',
+      },
+      entries: [
+        {
+          date: '2026-10-05',
+          docNo: 'RV-2026-00201',
+          narration: 'Member deposit DP-2026-00201',
+          debit: '0.00',
+          credit: '35000.00',
+          balance: '35000.00',
+        },
+        {
+          date: '2026-11-06',
+          docNo: 'RV-2026-00256',
+          narration: 'Member deposit DP-2026-00256',
+          debit: '0.00',
+          credit: '20000.00',
+          balance: '55000.00',
+        },
+      ],
+      agrees: true,
+      schedule: ['2026-10', '2026-11', '2026-12'].map((month, i) => ({
+        month,
+        amount: '35000.00',
+        paid: ['35000.00', '20000.00', '0.00'][i] ?? '0.00',
+        kind: 'plan' as const,
+      })),
+      deposits: [],
     };
   }
 
@@ -325,6 +434,9 @@ export class MockGroupPlan {
         },
       });
     }
+    if (path === `${p}/planning`) return json(route, 200, this.overview());
+    if (path === `${p}/collection`) return json(route, 200, this.collection());
+    if (path === `${p}/ledger/${ROSTER}`) return json(route, 200, this.ledger());
     if (path === `${p}/board`) return json(route, 200, this.board());
     const task = /^\/group-housing\/tasks\/([0-9a-f-]{36})(\/[a-z]+)?$/.exec(path);
     if (task) {

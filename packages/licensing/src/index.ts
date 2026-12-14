@@ -1,4 +1,5 @@
 // @nexus/licensing — License verify, fingerprint, heartbeat, guards (docs/05 §10).
+export * from './feedback.js';
 export * from './fingerprint.js';
 export * from './image.js';
 export * from './integrity.js';

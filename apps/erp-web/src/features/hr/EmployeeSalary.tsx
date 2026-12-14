@@ -66,7 +66,7 @@ function SalaryView({ data }: { data: EmployeeSalaryResponse }) {
             aria-label={t('hr.salary.breakdown')}
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            className="overflow-x-auto"
+            className="relative overflow-x-auto"
           >
             <table className="w-full text-sm">
               <caption className="sr-only">{t('hr.salary.breakdown')}</caption>

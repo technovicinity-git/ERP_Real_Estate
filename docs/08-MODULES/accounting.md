@@ -54,6 +54,10 @@ Every accounting record belongs to a **book** = a company row. `kind = 'company'
 - **Fixed assets** (feature `accounting.fixed_assets`): asset entity (straight line over months, or reducing balance at a yearly rate; salvage value; opening depreciation for assets brought in); one depreciation journal per company and month on the month's last day (Dr expense / Cr accumulated, per cost centre), never below salvage; daily job `accounting.depreciation` (Auto; idempotent) or "Run depreciation" on the **Fixed assets** screen (`/accounting/assets`); disposal reverses cost and depreciation and books the gain or loss (template account 4207, mapping `acc.asset_disposal`). Cost and life are fixed once depreciation is posted.
 - **Year-end close** (`acc.period.close`, Fiscal years screen): refused while the year has unposted vouchers or an earlier year is open; posts a closing journal on the last day (income and expense per account and cost centre → retained earnings, mapping `acc.retained_earnings`), locks every period, opens the next fiscal year. Reopen (with a reason; not when a later year is closed) reverses the closing journal and unlocks the last month.
 
+## 1.5 Built (P9-09)
+- **Daily ledger totals** (`acc_ledger_daily`, migration 0004, 06 §4): the trial balance, P&L, balance sheet, budget vs actual and a general ledger's opening balance read per-day totals instead of every entry. On 10M entries the trial balance takes 0.10 s instead of 2.05 s. A party ledger still reads the entries through the party index.
+- **Voucher search** uses trigram indexes on `doc_no` and `narration`.
+
 ## 2. Entities
 `acc_accounts, acc_fiscal_years, acc_periods, acc_vouchers, acc_voucher_lines, acc_ledger_entries, acc_bank_accounts, acc_cheque_books, acc_cheques, acc_bank_reconciliations, acc_budgets, acc_assets, acc_depreciation_runs, acc_account_mappings (module posting maps)`.
 

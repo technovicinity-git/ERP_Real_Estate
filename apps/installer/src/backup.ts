@@ -22,6 +22,7 @@ import { APP_SERVICES, type Docker } from './docker.js';
 import type { EnvFile } from './env-file.js';
 import { InstallerError } from './errors.js';
 import { tail } from './exec.js';
+import { IMAGE_ENV } from './images.js';
 import type { Layout } from './layout.js';
 
 export interface BackupMeta {
@@ -117,13 +118,10 @@ export async function createBackup(ctx: BackupContext, label?: string): Promise<
       files[name] = { bytes: statSync(full).size, sha256: await sha256File(full) };
     }
     const images: Record<string, string> = {};
-    for (const [k, v] of Object.entries({
-      'erp-api': ctx.env.get('NEXUS_IMAGE_ERP_API'),
-      'erp-worker': ctx.env.get('NEXUS_IMAGE_ERP_WORKER'),
-      'erp-web': ctx.env.get('NEXUS_IMAGE_ERP_WEB'),
-      agent: ctx.env.get('NEXUS_IMAGE_AGENT'),
-    }))
+    for (const [k, key] of Object.entries(IMAGE_ENV)) {
+      const v = ctx.env.get(key);
       if (v) images[k] = v;
+    }
     const meta: BackupMeta = {
       id,
       label: label ?? null,

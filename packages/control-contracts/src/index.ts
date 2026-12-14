@@ -5,3 +5,4 @@ export * from './permissions.js';
 export * from './presets.js';
 export * from './records.js';
 export * from './studio.js';
+export * from './support.js';

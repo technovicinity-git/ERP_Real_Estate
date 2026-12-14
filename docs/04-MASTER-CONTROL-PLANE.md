@@ -16,7 +16,7 @@ The vendor-only system. Hosted by you. Clients never get this code.
 | Releases | Runtime versions, changelog, channels (`stable`, `beta`), rollout to instances |
 | Plugins | Client plugin builds, signing, assignment |
 | Monitoring | Heartbeats, errors, disk/DB size, version drift, license anomalies |
-| Support | Tickets (simple), remote access requests (with client consent token), audit |
+| Support | Tickets (simple), remote access requests (with client consent token), audit. **Built (P9-13):** *User feedback* inbox — what client users send from *Send feedback*, forwarded by the agent; filter by status, screenshot, mark read/done (`cp.support.read/write`) |
 | Vendor users | Roles: Owner, Admin, Consultant, Support, Finance. Roles are bundles of **permission keys**; Studio checks keys, never role names (AGENTS rule 12). Studio keys (`studio` prefix, decided with the P0-13 wireframes; the full set is written in P3-08): `studio.form.edit`, `studio.workflow.edit`, `studio.report.edit`, `studio.print.edit`, `studio.package.publish` |
 
 ## 2. Control Plane data model (main tables)
@@ -45,6 +45,11 @@ releases(id, version, channel, changelog, image_digests jsonb, min_db_version,
          released_at, yanked)
 plugins(id, client_id, key, version, bundle_url, hash, signature)
 audit_log(id, actor_id, action, entity, entity_id, before jsonb, after jsonb, at, ip)
+support_feedback(id, instance_id, remote_id, kind, message, page, locale, runtime_version,
+                 user_name, username, screenshot bytea, screenshot_mime, sent_at, received_at,
+                 status[new|read|done], status_by, status_at)
+  -- Built (P9-13, migration 0008): user feedback forwarded by each installation's agent;
+  --   unique (instance_id, remote_id) makes a repeated forward a no-op.
 ```
 
 ## 3. Studio (customization UI)
@@ -140,7 +145,7 @@ features: [{
 
 #### Studio UI
 - Tree with checkboxes, search, "expand all", price total live-updated, and a **"what will be removed"** panel (entities, menus, reports, permissions) for each deselection.
-- **Edition presets**: Starter / Standard / Enterprise, plus starter templates (Apartment Developer, Plot Developer, Rental Manager, **Group Housing Developer** = `group_housing` with all features + `real_estate.apartment` + `real_estate.landowner` + `real_estate.land_acquisition`) as starting selections; then adjust per client.
+- **Edition presets**: Starter / Standard / Enterprise, plus starter templates (Apartment Developer, Plot Developer, Rental Manager, **Group Housing Developer** = `group_housing` with all features + `real_estate.landowner` + `real_estate.land_acquisition`) as starting selections; then adjust per client. Since P9-10 a template preset also names its **built-in Studio starter template** (§3.4); Apartment Developer = `real_estate` + `landowner` + `agents` + `construction` + `crm` + `accounting.budgets` + `bd_compliance`; Plot Developer = `real_estate` + `land_acquisition` + `agents` + `crm` + `accounting.budgets` + `bd_compliance`. Flats, plots and shops are not features: they are the project and unit types (data), which the starter templates set up.
 - Dependency handling: selecting a feature auto-selects what it depends on (shown); deselecting something others depend on asks to deselect dependents too, or blocks.
 - Selection is saved with the client's subscription → goes into the **signed license** (`modules`, `features`, `disabledItems`, `disabledFeatureData`) and the **config package**.
 - The **license is authoritative**. `features` is a full explicit list of **every** enabled feature (no implicit defaults). A package can never enable anything; the runtime uses license ∩ package.
@@ -180,6 +185,15 @@ The client cannot re-enable anything: the selection lives in the **signed** lice
 ### 3.4 Reuse
 - "Save as starter template" and "Apply starter template" (merge into draft).
 - Copy configuration from another instance (e.g. staging → production) with diff review.
+
+#### Built (P9-10): built-in starter templates
+- **Two templates ship with the control plane** (`apps/control-api/src/studio/starter.ts`), listed first in Studio ▸ Templates with a *built-in* tag, EN/BN name and description; applying one appends its operations to the draft like a saved template. A saved template can't take a built-in key (409 `DUPLICATE`). Each names the preset it configures (`preset`), and the preset names it (`starterTemplate`).
+- **Apartment Developer BD** (13 settings and field operations + 6 role templates): late fee 2 % a month after 7 grace days, capped at 10 %; cheque bounce charge ৳500; transfer fee ৳50,000; cancellation admin fee ৳25,000; forfeiture 10 %; revenue on handover; reminders 7 days before; property VAT added; the plot measurements `size_katha` and `road_width_ft` hidden on units.
+- **Plot Developer BD** (23 settings and field operations + 7 role templates): the same policies with hold 72 h, transfer fee ৳25,000, admin fee ৳10,000 and revenue on deed registration; projects and units default to `plot`; the unit is called *Plot*, the building *Block*; floor, bedrooms, bathrooms, balconies and parking hidden.
+- **Role templates**: Sales executive (own leads and bookings), Collection officer, Accountant (no voucher approval or posting — maker-checker), Project manager (project scope), Management (all, approvals), Auditor (read and export only), and for plots a Land officer. Grants are permission globs where the feature may be absent (`re.construction.*`), exact keys otherwise. The runtime turns them into roles (09 §2.2).
+- **Checked against the release**: a unit test merges each template on its preset's selection with the runtime's merge — no errors, no warnings, Studio checks clean, every grant means something there (no unknown key, no glob that matches nothing, nothing vendor-locked), every role grants at least one key. The same test merges every preset and the whole catalog with any one feature off; that found three features whose entities looked up another feature's entity (fixed: `real_estate.unit.landowner_agreement_id` and `sales.invoice.quotation_id` are field groups of their feature; group-housing features declare `dependsOn`, 08 group-housing).
+- **Studio validation** now reports role-template grants that do nothing in the instance (warning) or are vendor-locked (error) for the role templates a draft puts (`roleTemplateIssues`, `@nexus/core-metadata`).
+- **Onboarding a client in a day**: subscription with the preset → license → Studio ▸ apply the template, adjust, publish → install (`nexus install`) → the client admin follows the ERP's setup checklist (Admin ▸ Setup checklist, 07 §4.6): company profile, users and roles, books, bank accounts, number series, projects, units, price lists, payment plans, optional SMS/e-mail and lead sources.
 
 ## 4. Package publish flow
 ```

@@ -12,5 +12,5 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function Page({ params }: { params: Promise<{ key: string }> }) {
   const { key } = await params;
-  return <DashboardView dashboardKey={key} />;
+  return <DashboardView dashboardKey={key} headingLevel={1} />;
 }

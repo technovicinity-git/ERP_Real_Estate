@@ -4,7 +4,7 @@ For non-property revenue (consultancy, interior work, service charges, scrap sal
 
 ## Features
 - Customers (shared `parties`), price lists (simple), sales invoices with lines (item/service, qty, rate, discount, VAT), credit notes, receipts against invoices (reuse collection/receipt patterns), customer statement.
-- Optional quotation → invoice.
+- Optional quotation → invoice. The invoice's `quotation_id` is field group `quotations` of `sales.quotations` (P9-10), so it leaves with the feature.
 - Accounting: Dr Customer, Cr Revenue, Cr VAT Output.
 - Print templates: invoice, Mushak-6.3 (VAT challan) via BD compliance.
 

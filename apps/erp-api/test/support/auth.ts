@@ -50,6 +50,7 @@ import { DashboardService } from '../../src/dashboards/service.js';
 import { CommentService } from '../../src/entities/comments.js';
 import { EntityHookRegistry } from '../../src/entities/hooks.js';
 import { EntityService } from '../../src/entities/service.js';
+import { FeedbackService } from '../../src/feedback/service.js';
 import type { FilesService } from '../../src/files/files-service.js';
 import { Readiness } from '../../src/health.js';
 import { ImportService, readImportSheet } from '../../src/imports/service.js';
@@ -69,8 +70,10 @@ import { MemoryPermissionCache, type PermissionCache } from '../../src/rbac/cach
 import { moduleLabels } from '../../src/rbac/catalog.js';
 import { createCatalog } from '../../src/rbac/catalog.js';
 import { PermissionService } from '../../src/rbac/permission-service.js';
+import { syncRoleTemplates } from '../../src/rbac/role-templates.js';
 import { ReportService } from '../../src/reports/service.js';
 import { SettingsService } from '../../src/settings/settings-service.js';
+import { SetupService } from '../../src/setup/service.js';
 import {
   type EffectRunner,
   WorkflowHookRegistry,
@@ -253,12 +256,18 @@ export async function buildAuthApp(
     db: world.app.db,
     modules,
     checkIntervalMs: 0,
-    onChange: (tenantId, loaded) => {
+    onChange: async (tenantId, loaded) => {
       messaging.messaging.setTemplates(effectiveMessageTemplates(loaded));
-      return permissions.setCatalog(
+      const catalog = modules.catalog(metadataPermissions(loaded.metadata));
+      // As in server.ts (P9-10).
+      await syncRoleTemplates({
+        db: world.app.db,
         tenantId,
-        modules.catalog(metadataPermissions(loaded.metadata)),
-      );
+        templates: loaded.metadata.roleTemplates,
+        catalog,
+        now: () => world.clock.now,
+      });
+      return permissions.setCatalog(tenantId, catalog);
     },
   });
   await metadata.get(world.tenantId);
@@ -343,6 +352,16 @@ export async function buildAuthApp(
     modules,
     workflow,
     entities: { service: entities, comments: new CommentService(entities) },
+    setup: new SetupService({
+      db: world.app.db,
+      entities,
+      documentTypes: () => createCatalog(options.license).documentTypes,
+      now: () => world.clock.now,
+    }),
+    feedback: new FeedbackService({
+      db: world.app.db,
+      flags: (tenantId) => settings.flags(tenantId),
+    }),
     print: new PrintService(entities, printData),
     ...(options.storage ? { imports: new ImportService(entities, options.storage) } : {}),
     reports: reportService,

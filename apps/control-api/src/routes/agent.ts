@@ -7,6 +7,7 @@ import {
   ActivateResponseSchema,
   AGENT_SIGNATURE_HEADER,
   canonicalJson,
+  ForwardFeedbackRequestSchema,
   HeartbeatRequestSchema,
   verifyDetached,
 } from '@nexus/licensing';
@@ -18,14 +19,19 @@ import type { LicenseService } from '../licensing/service.js';
 import { validated } from '../middleware/validate.js';
 import type { ReleaseService } from '../releases/service.js';
 import type { StudioService } from '../studio/service.js';
+import type { SupportService } from '../support/service.js';
 
 export function agentRoutes(
   licenses: LicenseService,
   counters: CounterStore,
-  extra: { studio?: StudioService | undefined; releases?: ReleaseService | undefined } = {},
+  extra: {
+    studio?: StudioService | undefined;
+    releases?: ReleaseService | undefined;
+    support?: SupportService | undefined;
+  } = {},
   perMinute = 30,
 ): Router {
-  const { studio, releases } = extra;
+  const { studio, releases, support } = extra;
   const r = Router();
   const Params = z.object({ instanceId: z.uuid() });
 
@@ -42,7 +48,12 @@ export function agentRoutes(
       throw new AppError('UNAUTHENTICATED', 'The agent signature is not valid');
     return license;
   };
-  r.use(express.json({ limit: '64kb' }));
+  // Forwarded feedback may carry a screenshot (≤ 700 KB as base64); every other body is small.
+  const small = express.json({ limit: '64kb' });
+  const feedback = express.json({ limit: '1mb' });
+  r.use((req, res, next) =>
+    (req.method === 'POST' && req.path.startsWith('/feedback/') ? feedback : small)(req, res, next),
+  );
   r.use(async (req, res, next) => {
     const state = await counters.hit(`cp:agent:${req.ip ?? 'unknown'}`, 60);
     if (state.count > perMinute) {
@@ -170,6 +181,28 @@ export function agentRoutes(
           )
             throw new AppError('UNAUTHENTICATED', 'The agent signature is not valid');
           await releases.reportUpdate(params.instanceId, license.id, body, req.ip ?? null);
+          res.status(204).end();
+        },
+      ),
+    );
+  }
+
+  // ------------------------------------------------ user feedback (P9-13)
+  if (support) {
+    r.post(
+      '/feedback/:instanceId',
+      validated(
+        { params: Params, body: ForwardFeedbackRequestSchema },
+        async ({ params, body }, req, res) => {
+          const agentKey = await licenses.agentKeyFor(params.instanceId, body.lid);
+          const fresh = Math.abs(Date.parse(body.ts) - licenses.clock().getTime()) <= 15 * 60_000;
+          if (
+            !agentKey ||
+            !fresh ||
+            !verifyDetached(canonicalJson(body), req.get(AGENT_SIGNATURE_HEADER) ?? '', agentKey)
+          )
+            throw new AppError('UNAUTHENTICATED', 'The agent signature is not valid');
+          await support.receive(params.instanceId, body.item);
           res.status(204).end();
         },
       ),

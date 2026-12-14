@@ -700,7 +700,10 @@ function ReportPreview({
       ) : null}
       {out && !out.errors.length ? (
         <>
-          <div className="overflow-x-auto rounded-card border" data-testid="report-preview">
+          <div
+            className="relative overflow-x-auto rounded-card border"
+            data-testid="report-preview"
+          >
             <Table>
               <TableHeader>
                 <TableRow>
@@ -766,8 +769,12 @@ function ReportPreview({
           {advanced && out.sql ? (
             <details>
               <summary className="cursor-pointer text-sm">{t('cp.studio.report.sql')}</summary>
-              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard (axe scrollable-region-focusable) */}
-              <pre tabIndex={0} className="overflow-x-auto rounded-card border p-2 text-xs">
+              <pre
+                // A scrollable region must be reachable by keyboard (axe scrollable-region-focusable).
+                // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+                tabIndex={0}
+                className="relative overflow-x-auto rounded-card border p-2 text-xs"
+              >
                 {out.sql}
               </pre>
             </details>

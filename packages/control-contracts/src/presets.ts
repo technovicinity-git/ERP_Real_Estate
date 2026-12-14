@@ -1,5 +1,7 @@
 // Starting selections (docs/04 §3.3): editions and starter templates. Keys a release doesn't ship
 // are dropped when applied (`selectionFrom`), so templates can name features ahead of their module.
+// A template preset names its built-in Studio starter template (settings, role templates, field
+// defaults — apps/control-api/src/studio/starter, P9-10).
 
 export interface PresetDefinition {
   key: string;
@@ -7,6 +9,8 @@ export interface PresetDefinition {
   label: { en: string; bn: string };
   /** Wanted modules/features; '*' = everything in the catalog. Requirements are added. */
   keys: readonly string[] | '*';
+  /** The built-in Studio starter template (P9-10) that configures this selection. */
+  starterTemplate?: string;
 }
 
 export const PRESET_DEFINITIONS: readonly PresetDefinition[] = [
@@ -37,13 +41,14 @@ export const PRESET_DEFINITIONS: readonly PresetDefinition[] = [
     label: { en: 'Apartment Developer BD', bn: 'অ্যাপার্টমেন্ট ডেভেলপার' },
     keys: [
       'real_estate',
-      'real_estate.apartment',
       'real_estate.landowner',
       'real_estate.agents',
+      'real_estate.construction',
       'crm',
       'accounting.budgets',
       'bd_compliance',
     ],
+    starterTemplate: 'apartment_developer_bd',
   },
   {
     key: 'plot_developer',
@@ -51,12 +56,13 @@ export const PRESET_DEFINITIONS: readonly PresetDefinition[] = [
     label: { en: 'Plot Developer BD', bn: 'প্লট ডেভেলপার' },
     keys: [
       'real_estate',
-      'real_estate.plots',
       'real_estate.land_acquisition',
       'real_estate.agents',
       'crm',
+      'accounting.budgets',
       'bd_compliance',
     ],
+    starterTemplate: 'plot_developer_bd',
   },
   {
     key: 'rental_manager',
@@ -71,7 +77,6 @@ export const PRESET_DEFINITIONS: readonly PresetDefinition[] = [
     keys: [
       'group_housing',
       'group_housing.*',
-      'real_estate.apartment',
       'real_estate.landowner',
       'real_estate.land_acquisition',
     ],

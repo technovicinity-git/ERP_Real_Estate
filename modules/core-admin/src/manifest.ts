@@ -69,6 +69,9 @@ export const manifest = defineModule({
         risk: 'medium',
       },
     ]),
+    // In-app feedback (P9-13): sending needs only a session (the user's own message); reading
+    // what the users of this installation sent needs this key.
+    ...entityPermissions('core.feedback', { en: 'feedback', bn: 'মতামত' }, ['read']),
     ...entityPermissions('core.company', { en: 'companies', bn: 'কোম্পানি' }, [
       'read',
       'create',
@@ -150,6 +153,8 @@ export const manifest = defineModule({
     ...menuPermissions([
       { key: 'home.dashboard', label: { en: 'Dashboard', bn: 'ড্যাশবোর্ড' } },
       { key: 'home.approvals', label: { en: 'Approvals', bn: 'অনুমোদন' } },
+      { key: 'admin.setup', label: { en: 'Setup checklist', bn: 'সেটআপ চেকলিস্ট' } },
+      { key: 'admin.company', label: { en: 'Company profile', bn: 'কোম্পানির প্রোফাইল' } },
       { key: 'admin.users', label: { en: 'Users', bn: 'ব্যবহারকারী' } },
       { key: 'admin.roles', label: { en: 'Roles & permissions', bn: 'রোল ও অনুমতি' } },
       { key: 'admin.sod', label: { en: 'Separation of duties', bn: 'দায়িত্ব পৃথকীকরণ' } },
@@ -159,6 +164,7 @@ export const manifest = defineModule({
       { key: 'admin.message_templates', label: { en: 'Message templates', bn: 'বার্তার টেমপ্লেট' } },
       { key: 'admin.message_log', label: { en: 'Message log', bn: 'বার্তা লগ' } },
       { key: 'admin.settings', label: { en: 'Settings', bn: 'সেটিংস' } },
+      { key: 'admin.feedback', label: { en: 'Feedback sent', bn: 'পাঠানো মতামত' } },
       { key: 'masters.parties', label: { en: 'Parties', bn: 'পক্ষসমূহ' } },
       { key: 'masters.cost_centers', label: { en: 'Cost centres', bn: 'খরচ কেন্দ্র' } },
     ]),
@@ -377,6 +383,24 @@ export const manifest = defineModule({
         },
         items: [
           {
+            key: 'admin.setup',
+            label: {
+              en: 'Setup checklist',
+              bn: 'সেটআপ চেকলিস্ট',
+            },
+            icon: 'approval',
+            path: '/admin/setup',
+          },
+          {
+            key: 'admin.company',
+            label: {
+              en: 'Company profile',
+              bn: 'কোম্পানির প্রোফাইল',
+            },
+            icon: 'settings',
+            path: '/admin/company',
+          },
+          {
             key: 'admin.users',
             label: {
               en: 'Users',
@@ -457,8 +481,28 @@ export const manifest = defineModule({
             icon: 'settings',
             path: '/admin/settings',
           },
+          {
+            key: 'admin.feedback',
+            label: {
+              en: 'Feedback sent',
+              bn: 'পাঠানো মতামত',
+            },
+            icon: 'history',
+            path: '/admin/feedback',
+          },
         ],
         order: 900,
+      },
+    ],
+    featureFlags: [
+      {
+        // The client decides whether its users may send feedback (it leaves their server).
+        key: 'core_admin.feedback',
+        label: {
+          en: 'Users can send feedback to Nexus support',
+          bn: 'ব্যবহারকারীরা Nexus সাপোর্টে মতামত পাঠাতে পারবেন',
+        },
+        default: true,
       },
     ],
   },

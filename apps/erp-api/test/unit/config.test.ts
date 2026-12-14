@@ -17,6 +17,7 @@ describe('loadConfig', () => {
       port: 4000,
       logLevel: 'info',
       databaseUrl: REQUIRED.DATABASE_URL,
+      databasePoolMax: 20,
       valkeyUrl: REQUIRED.VALKEY_URL,
       trustProxy: 'loopback',
       auth: {

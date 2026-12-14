@@ -62,6 +62,20 @@ const act = (
 
 type FeatureDefinitionInput = NonNullable<Parameters<typeof defineModule>[0]['features']>[number];
 
+/**
+ * Features whose entities look up another feature's records (P9-10): a group stands on a land,
+ * unit sales, committees, deposits, replacements and allocations are about members of groups.
+ * Selecting one adds what it needs; the catalog won't take the needed one away.
+ */
+const FEATURE_DEPENDS: Record<string, string[]> = {
+  groups: ['group_housing.lands'],
+  unit_sales: ['group_housing.groups', 'group_housing.lands'],
+  committees: ['group_housing.groups'],
+  funding: ['group_housing.groups'],
+  replacement: ['group_housing.groups'],
+  allocation: ['group_housing.groups'],
+};
+
 const feature = (
   key: string,
   en: string,
@@ -72,6 +86,7 @@ const feature = (
   key: `group_housing.${key}`,
   label: { en, bn },
   description,
+  ...(FEATURE_DEPENDS[key] ? { dependsOn: FEATURE_DEPENDS[key] } : {}),
   owns,
 });
 

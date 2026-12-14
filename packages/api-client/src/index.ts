@@ -29,6 +29,7 @@ export { type CreateRecordOptions, useCreateRecord } from './hooks/entity/useCre
 export { useEntityList } from './hooks/entity/useEntityList.js';
 export { useEntityRecord } from './hooks/entity/useEntityRecord.js';
 export { type UpdateRecordInput, useUpdateRecord } from './hooks/entity/useUpdateRecord.js';
+export * from './hooks/feedback/index.js';
 export * from './hooks/files/index.js';
 export * from './hooks/group-housing/index.js';
 export * from './hooks/hr/index.js';
@@ -44,6 +45,7 @@ export * from './hooks/purchase/index.js';
 export * from './hooks/real-estate/index.js';
 export * from './hooks/reports/index.js';
 export * from './hooks/sales/index.js';
+export * from './hooks/setup/index.js';
 export * from './hooks/workflow/index.js';
 export * from './http.js';
 export * from './idempotency.js';

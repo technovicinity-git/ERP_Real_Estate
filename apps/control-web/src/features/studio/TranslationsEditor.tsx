@@ -92,7 +92,7 @@ export function TranslationsEditor({ ctx, ops, canEdit, saving, onSave }: Design
           {t('cp.studio.tr.missingOnly', { n: missing })}
         </label>
       </div>
-      <div className="overflow-x-auto rounded-card border">
+      <div className="relative overflow-x-auto rounded-card border">
         <Table>
           <TableHeader>
             <TableRow>

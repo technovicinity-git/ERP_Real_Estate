@@ -101,7 +101,7 @@ export function NumberSeries() {
           <>
             <FiscalYearSetting data={list.data} companyId={companyId} canUpdate={canUpdate} />
             {list.data.items.length ? (
-              <div className="overflow-x-auto rounded-card border bg-surface">
+              <div className="relative overflow-x-auto rounded-card border bg-surface">
                 <Table aria-label={t('admin.numbering.title')}>
                   <TableHeader>
                     <TableRow>

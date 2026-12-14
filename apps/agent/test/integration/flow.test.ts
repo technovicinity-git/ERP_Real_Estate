@@ -10,7 +10,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { hashPassword } from '@nexus/core-auth';
-import { createDb, type DbHandle, metaPackages, runMigrations, seedInstance } from '@nexus/db';
+import {
+  createDb,
+  type DbHandle,
+  feedback,
+  metaPackages,
+  runMigrations,
+  seedInstance,
+  users,
+} from '@nexus/db';
 import {
   installedPackageVerifier,
   integritySummary,
@@ -35,7 +43,7 @@ import { CATALOG_MANIFESTS } from '../../../control-api/src/catalog/manifests.js
 import { CatalogService } from '../../../control-api/src/catalog/service.js';
 import { ClientService } from '../../../control-api/src/clients/service.js';
 import { createControlDb, migrateControlDb } from '../../../control-api/src/db/client.js';
-import { configPackages } from '../../../control-api/src/db/schema.js';
+import { configPackages, supportFeedback } from '../../../control-api/src/db/schema.js';
 import { instanceUpdates } from '../../../control-api/src/db/schema.js';
 import { LicenseService } from '../../../control-api/src/licensing/service.js';
 import { ReleaseService } from '../../../control-api/src/releases/service.js';
@@ -45,8 +53,10 @@ import {
   Signer,
 } from '../../../control-api/src/signing/keyring.js';
 import { StudioService } from '../../../control-api/src/studio/service.js';
+import { SupportService } from '../../../control-api/src/support/service.js';
 import { activate } from '../../src/activate.js';
 import { ControlPlaneClient } from '../../src/control-plane.js';
+import { forwardFeedbackOnce, MAX_ATTEMPTS } from '../../src/feedback.js';
 import { heartbeatOnce } from '../../src/heartbeat.js';
 import { pollPackagesOnce } from '../../src/packages.js';
 import { checkRelease, reportRelease } from '../../src/releases.js';
@@ -74,6 +84,7 @@ let services: {
   studio: StudioService;
   releases: ReleaseService;
   signer: Signer;
+  support: SupportService;
 };
 let keys: PublicKeySet;
 let state: AgentState;
@@ -126,7 +137,15 @@ beforeAll(async () => {
   const licenses = new LicenseService(control.db, signer, clients, catalog);
   const studio = new StudioService(control.db, clients, catalog, signer);
   const releases = new ReleaseService(control.db, signer);
-  services = { clients, catalog, licenses, studio, releases, signer };
+  services = {
+    clients,
+    catalog,
+    licenses,
+    studio,
+    releases,
+    signer,
+    support: new SupportService(control.db),
+  };
   keys = {
     ...signer.publicKeys('license'),
     ...signer.publicKeys('package'),
@@ -344,6 +363,7 @@ describe('runtime updates (P9-06)', () => {
     'erp-worker': `sha256:${'2'.repeat(64)}`,
     'erp-web': `sha256:${'3'.repeat(64)}`,
     agent: `sha256:${'4'.repeat(64)}`,
+    pgbouncer: `sha256:${'5'.repeat(64)}`,
   };
 
   it('the agent hands the updater only a release the release key signed; the outcome is recorded', async () => {
@@ -401,6 +421,82 @@ describe('runtime updates (P9-06)', () => {
     expect(rows).toEqual([
       expect.objectContaining({ toVersion: '1.1.0', status: 'rolled_back', backupId: 'b1' }),
     ]);
+  });
+});
+
+describe('feedback forwarding (P9-13)', () => {
+  it('pending feedback reaches vendor support once, with its screenshot; refused items retry, then stop', async () => {
+    const lic = await runtimeLicense();
+    const [admin] = await runtimeOwner.db.select({ id: users.id }).from(users).limit(1);
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const base = {
+      tenantId,
+      createdBy: admin!.id,
+      updatedBy: admin!.id,
+      locale: 'bn',
+      runtimeVersion: '1.0.0',
+    };
+    const [good, bad] = await runtimeOwner.db
+      .insert(feedback)
+      .values([
+        {
+          ...base,
+          kind: 'problem',
+          message: 'রসিদের শেষ লাইন কাটা যায়',
+          pagePath: '/collections/receipts',
+          screenshot: png,
+          screenshotMime: 'image/png',
+        },
+        // A page the control plane refuses (too long): counted as an attempt, retried later.
+        { ...base, kind: 'idea', message: 'More filters', pagePath: `/${'x'.repeat(400)}` },
+      ])
+      .returning({ id: feedback.id });
+    const deps = { client: client(), license: lic, db: runtimeApp.db, tenantCode: 'abc' };
+
+    expect(await forwardFeedbackOnce(deps)).toEqual({ sent: 1, failed: 1 });
+    expect(await forwardFeedbackOnce(deps)).toEqual({ sent: 0, failed: 1 });
+    const received = await control.db.select().from(supportFeedback);
+    expect(received).toEqual([
+      expect.objectContaining({
+        instanceId,
+        remoteId: good!.id,
+        kind: 'problem',
+        message: 'রসিদের শেষ লাইন কাটা যায়',
+        locale: 'bn',
+        userName: 'Admin',
+        username: 'admin',
+        screenshotMime: 'image/png',
+        status: 'new',
+      }),
+    ]);
+    expect(received[0]!.screenshot!.equals(png)).toBe(true);
+    const rows = await runtimeOwner.db
+      .select({ id: feedback.id, status: feedback.status, attempts: feedback.attempts })
+      .from(feedback);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { id: good!.id, status: 'sent', attempts: 0 },
+        { id: bad!.id, status: 'pending', attempts: 2 },
+      ]),
+    );
+
+    // After MAX_ATTEMPTS the item stays on the client's server and is no longer sent.
+    await runtimeOwner.db.update(feedback).set({ attempts: MAX_ATTEMPTS });
+    expect(await forwardFeedbackOnce(deps)).toEqual({ sent: 0, failed: 0 });
+
+    // Unreachable control plane: the run stops and nothing is counted.
+    await runtimeOwner.db.update(feedback).set({ attempts: 0 });
+    await expect(
+      forwardFeedbackOnce({ ...deps, client: client('http://127.0.0.1:9') }),
+    ).rejects.toThrow(/Cannot reach/);
+    const [after] = await runtimeOwner.db
+      .select({ attempts: feedback.attempts })
+      .from(feedback)
+      .where(eq(feedback.id, bad!.id));
+    expect(after!.attempts).toBe(0);
   });
 });
 

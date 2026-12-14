@@ -196,7 +196,7 @@ function WorkflowEditor({
             <h3 id="wf-states" className="text-sm font-semibold">
               {t('cp.studio.wf.states')}
             </h3>
-            <div className="overflow-x-auto rounded-card border">
+            <div className="relative overflow-x-auto rounded-card border">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -345,7 +345,7 @@ function WorkflowEditor({
             <h3 id="wf-transitions" className="text-sm font-semibold">
               {t('cp.studio.wf.transitions')}
             </h3>
-            <div className="overflow-x-auto rounded-card border">
+            <div className="relative overflow-x-auto rounded-card border">
               <Table>
                 <TableHeader>
                   <TableRow>

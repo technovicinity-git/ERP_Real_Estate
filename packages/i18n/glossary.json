@@ -1,0 +1,50 @@
+{
+  "$comment": "Bangla terminology (P9-12). Every message whose English uses a term (placeholders and code removed) must use one of its Bangla forms; the `avoid` spellings must not appear in any Bangla message. Checked by test/unit/glossary.test.ts; exported for the native-speaker review by `pnpm --filter @nexus/i18n review:export`. Change a term here and in the dictionary together.",
+  "terms": [
+    { "en": "\\bmoney receipts?\\b", "bn": ["মানি রিসিট"], "avoid": ["রিসিপ্ট"] },
+    { "en": "\\bvouchers?\\b", "bn": ["ভাউচার"], "avoid": ["ভৌচার"] },
+    { "en": "\\binstall?ments?\\b", "bn": ["কিস্তি"], "avoid": ["ইনস্টলমেন্ট"] },
+    { "en": "\\bprojects?\\b", "bn": ["প্রকল্প"], "avoid": ["প্রজেক্ট"] },
+    { "en": "\\bcustomers?\\b", "bn": ["গ্রাহক"], "avoid": ["কাস্টমার"] },
+    { "en": "\\bsuppliers?\\b", "bn": ["সরবরাহকারী"], "avoid": ["সাপ্লায়ার"] },
+    { "en": "\\bbookings?\\b", "bn": ["বুকিং"] },
+    { "en": "\\bpermissions?\\b", "bn": ["অনুমতি"], "avoid": ["পারমিশন"] },
+    { "en": "\\broles?\\b", "bn": ["রোল"] },
+    { "en": "\\be-?mail\\b", "bn": ["ই-মেইল"], "avoid": ["ইমেইল", "ইমেল"] },
+    { "en": "\\buser ?names?\\b", "bn": ["ইউজারনেম"], "avoid": ["ইউজার নেম"] },
+    { "en": "\\bSMS\\b", "bn": ["এসএমএস"] },
+    {
+      "en": "\\bcompan(y|ies)\\b",
+      "bn": ["কোম্পানি", "প্রতিষ্ঠান"],
+      "avoid": ["কোম্পানী"],
+      "note": "কোম্পানি for the legal company in the ERP; প্রতিষ্ঠান for a client organisation."
+    },
+    { "en": "\\breports?\\b", "bn": ["রিপোর্ট"], "avoid": ["প্রতিবেদন"] },
+    { "en": "\\bapprov", "bn": ["অনুমোদ"], "avoid": ["অ্যাপ্রুভ"] },
+    { "en": "\\bcancel", "bn": ["বাতিল"], "avoid": ["ক্যানসেল"] },
+    { "en": "\\bpasswords?\\b", "bn": ["পাসওয়ার্ড"] },
+    { "en": "\\bdashboards?\\b", "bn": ["ড্যাশবোর্ড"] },
+    { "en": "\\bbranch(es)?\\b", "bn": ["শাখা"], "avoid": ["ব্রাঞ্চ"] },
+    { "en": "\\bwarehouses?\\b", "bn": ["গুদাম"] },
+    {
+      "en": "\\bledgers?\\b",
+      "bn": ["খতিয়ান", "লেজার হিসাব"],
+      "note": "খতিয়ান for the book; লেজার হিসাব for a ledger account."
+    },
+    { "en": "\\bcheques?\\b", "bn": ["চেক"] },
+    { "en": "\\bplots?\\b", "bn": ["প্লট"] },
+    { "en": "\\bflats?\\b", "bn": ["ফ্ল্যাট"] },
+    { "en": "\\blands?\\b", "bn": ["জমি"] },
+    { "en": "\\binvoices?\\b", "bn": ["চালান"] },
+    { "en": "\\bpayroll\\b", "bn": ["বেতন"] },
+    { "en": "\\bleads?\\b", "bn": ["লিড"] },
+    { "en": "\\bsales?\\b", "bn": ["বিক্রয়", "বিক্রি"] },
+    { "en": "\\bsign (in|out)\\b", "bn": ["সাইন"] },
+    {
+      "en": "\\bemployees?\\b",
+      "bn": ["কর্মী", "জন"],
+      "except": ["hr.import.markAbsent"]
+    },
+    { "en": "\\bmembers?\\b", "bn": ["সদস্য", "জন"] }
+  ]
+}

@@ -16,6 +16,7 @@ describe('loadWorkerConfig', () => {
       nodeEnv: 'development',
       logLevel: 'info',
       databaseUrl: REQUIRED.DATABASE_URL,
+      databasePoolMax: 10,
       valkeyUrl: REQUIRED.VALKEY_URL,
       tenantCode: 'demo',
       concurrency: 4,

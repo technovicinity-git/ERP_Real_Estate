@@ -69,13 +69,15 @@ test.describe('rental', () => {
       unknown
     >;
     expect(sent).toMatchObject({ amount: '60000', mode: 'cheque', chequeNo: '445566' });
-    // Oldest due first: the first month's rent is paid in full, the deposit (due today) waits.
+    // Oldest due first: the rent is paid in full, the deposit (due today) gets what is left.
+    // The lease started 40 days ago, so one or two rent months are due depending on the date:
+    // the deposit is then unpaid or part paid, never paid.
     await expect(
       invoice(/Rent \d{4}-\d{2}/)
         .last()
         .getByText('Paid', { exact: true }),
     ).toBeVisible();
-    await expect(invoice(/Security deposit/).getByText('Unpaid', { exact: true })).toBeVisible();
+    await expect(invoice(/Security deposit/).getByText(/^(Unpaid|Part paid)$/)).toBeVisible();
 
     // Cancel the receipt: a reason is required.
     await page.getByRole('button', { name: /Cancel receipt MR-/ }).click();

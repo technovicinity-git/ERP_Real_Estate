@@ -160,7 +160,7 @@ function Editor({
       <ErrorAlert error={save.error} />
       <SodWarnings warnings={warnings} />
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <TabsList className="w-full justify-start overflow-x-auto">
+        <TabsList className="relative w-full justify-start overflow-x-auto">
           <TabsTrigger value="permissions">{t('admin.roles.tab.permissions')}</TabsTrigger>
           <TabsTrigger value="resources">{t('admin.roles.tab.resources')}</TabsTrigger>
           <TabsTrigger value="fields">{t('admin.roles.tab.fields')}</TabsTrigger>

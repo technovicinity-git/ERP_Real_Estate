@@ -308,8 +308,10 @@ export const unit = {
         ['landowner', 'Landowner share', 'জমির মালিকের অংশ'],
       ),
     }),
+    // Off with the landowner feature (P9-10): its lookup target goes with it.
     f('landowner_agreement_id', 'lookup', t('Landowner agreement', 'জমির মালিকের চুক্তি'), {
       readOnly: true,
+      fieldGroup: 'landowner',
       ...lookup('real_estate.landowner_agreement'),
     }),
     f('block_reason', 'text', t('Block reason', 'ব্লকের কারণ'), { readOnly: true }),

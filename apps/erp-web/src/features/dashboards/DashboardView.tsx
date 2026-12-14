@@ -58,8 +58,16 @@ export function HomeDashboard() {
   );
 }
 
-export function DashboardView({ dashboardKey }: { dashboardKey: string }) {
+/** `headingLevel` 1 when the dashboard is the page (its own route), 2 inside the home page. */
+export function DashboardView({
+  dashboardKey,
+  headingLevel = 2,
+}: {
+  dashboardKey: string;
+  headingLevel?: 1 | 2;
+}) {
   const { t, locale } = useI18n();
+  const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const id = useId();
   const [range, setRange] = useState<{ from?: string; to?: string }>({});
   const [draft, setDraft] = useState<{ from?: string; to?: string }>({});
@@ -68,9 +76,12 @@ export function DashboardView({ dashboardKey }: { dashboardKey: string }) {
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 id={`${id}-title`} className="text-lg font-semibold">
+        <Heading
+          id={`${id}-title`}
+          className={headingLevel === 1 ? 'text-2xl font-semibold' : 'text-lg font-semibold'}
+        >
           {data.data ? resolveText(data.data.label, locale) : t('dashboard.title')}
-        </h2>
+        </Heading>
         <form
           className="flex flex-wrap items-end gap-2"
           onSubmit={(e) => {

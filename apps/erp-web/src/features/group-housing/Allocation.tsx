@@ -128,7 +128,7 @@ function InventoryCard({ projectId }: { projectId: string }) {
           // A scrollable region must be reachable by keyboard (axe scrollable-region-focusable).
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
-          className="overflow-x-auto rounded-card border"
+          className="relative overflow-x-auto rounded-card border"
         >
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-xs text-muted-foreground">

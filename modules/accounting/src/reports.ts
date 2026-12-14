@@ -30,6 +30,7 @@ import {
   accBudgetLines,
   accBudgets,
   accFiscalYears,
+  accLedgerDaily as ld,
   accLedgerEntries as le,
   coreCostCenters,
   coreParties,
@@ -130,7 +131,8 @@ export class ReportService {
 
   /**
    * Ledger sums per account: net before `from` (`opening`), debits and credits from `from` to
-   * `to`. Without `from` everything up to `to` is movement.
+   * `to`. Without `from` everything up to `to` is movement. Read from the daily totals
+   * (`acc_ledger_daily`, P9-09), which hold exactly the ledger's sums per day.
    */
   async sums(
     repo: RepoContext,
@@ -140,27 +142,27 @@ export class ReportService {
     const from = range.from ?? null;
     const rows = await repo.tx
       .select({
-        accountId: le.accountId,
+        accountId: ld.accountId,
         opening: from
-          ? sql<string>`coalesce(sum(case when ${le.postingDate} < ${from} then ${le.baseDebit} - ${le.baseCredit} else 0 end), 0)::text`
+          ? sql<string>`coalesce(sum(case when ${ld.postingDate} < ${from} then ${ld.baseDebit} - ${ld.baseCredit} else 0 end), 0)::text`
           : sql<string>`'0'`,
         debit: from
-          ? sql<string>`coalesce(sum(case when ${le.postingDate} >= ${from} then ${le.baseDebit} else 0 end), 0)::text`
-          : sql<string>`coalesce(sum(${le.baseDebit}), 0)::text`,
+          ? sql<string>`coalesce(sum(case when ${ld.postingDate} >= ${from} then ${ld.baseDebit} else 0 end), 0)::text`
+          : sql<string>`coalesce(sum(${ld.baseDebit}), 0)::text`,
         credit: from
-          ? sql<string>`coalesce(sum(case when ${le.postingDate} >= ${from} then ${le.baseCredit} else 0 end), 0)::text`
-          : sql<string>`coalesce(sum(${le.baseCredit}), 0)::text`,
+          ? sql<string>`coalesce(sum(case when ${ld.postingDate} >= ${from} then ${ld.baseCredit} else 0 end), 0)::text`
+          : sql<string>`coalesce(sum(${ld.baseCredit}), 0)::text`,
       })
-      .from(le)
+      .from(ld)
       .where(
         and(
-          eq(le.companyId, companyOf(repo)),
-          lte(le.postingDate, range.to),
-          ...(options.excludeClosing ? [notClosing] : []),
-          ...(options.costCenterId ? [eq(le.costCenterId, options.costCenterId)] : []),
+          eq(ld.companyId, companyOf(repo)),
+          lte(ld.postingDate, range.to),
+          ...(options.excludeClosing ? [eq(ld.yearEnd, false)] : []),
+          ...(options.costCenterId ? [eq(ld.costCenterId, options.costCenterId)] : []),
         ),
       )
-      .groupBy(le.accountId);
+      .groupBy(ld.accountId);
     return new Map(rows.map((r) => [r.accountId, r]));
   }
 
@@ -285,12 +287,28 @@ export class ReportService {
       ...(party ? [eq(le.partyId, party.id)] : []),
       ...(p.costCenterId ? [eq(le.costCenterId, p.costCenterId)] : []),
     );
-    const [open] = await repo.tx
-      .select({
-        bal: sql<string>`coalesce(sum(${le.baseDebit} - ${le.baseCredit}), 0)::text`,
-      })
-      .from(le)
-      .where(and(scope, lt(le.postingDate, from)));
+    // Opening balance: from the daily totals unless a party narrows it (P9-09) — an account's
+    // whole history before `from` is otherwise every entry it ever had.
+    const [open] = party
+      ? await repo.tx
+          .select({
+            bal: sql<string>`coalesce(sum(${le.baseDebit} - ${le.baseCredit}), 0)::text`,
+          })
+          .from(le)
+          .where(and(scope, lt(le.postingDate, from)))
+      : await repo.tx
+          .select({
+            bal: sql<string>`coalesce(sum(${ld.baseDebit} - ${ld.baseCredit}), 0)::text`,
+          })
+          .from(ld)
+          .where(
+            and(
+              eq(ld.companyId, companyOf(repo)),
+              inArray(ld.accountId, ids),
+              ...(p.costCenterId ? [eq(ld.costCenterId, p.costCenterId)] : []),
+              lt(ld.postingDate, from),
+            ),
+          );
     const rows = await repo.tx
       .select({
         id: le.id,

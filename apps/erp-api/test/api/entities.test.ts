@@ -524,3 +524,26 @@ describe('cf indexes are used (P2-05 EXPLAIN)', () => {
     expect(sortPlan).toMatch(/Index Scan.*cfx_hr_employees_bonus/);
   });
 });
+
+describe('large lists (P9-09)', () => {
+  it('counts up to the page plus 10,000 rows, then reports a lower bound', async () => {
+    await world.owner.db.execute(sql`
+      insert into parties (id, tenant_id, code, name, party_type)
+      select gen_random_uuid(), ${world.tenantId}::uuid, 'BULK-' || lpad(g::text, 5, '0'),
+             'Bulk party ' || g, 'customer'
+        from generate_series(1, 10100) g`);
+    type Page = { data: { code: string }[]; meta: Record<string, unknown> };
+    const first = (await admin.get('/e/core_admin.party?pageSize=50&sort=-code&q=BULK'))
+      .body as Page;
+    expect(first.meta).toEqual({ page: 1, pageSize: 50, total: 10050, totalCapped: true });
+    // Plain `desc` on a required column (index order) still lists the highest code first.
+    expect(first.data[0]?.code).toBe('BULK-10100');
+    const deep = (await admin.get('/e/core_admin.party?pageSize=50&page=3')).body as Page;
+    // Deeper pages count further (window 10,150 here): all 10,102 parties, exactly.
+    expect(deep.meta).toEqual({ page: 3, pageSize: 50, total: 10102 });
+    // A filter that matches fewer rows than the window is counted exactly.
+    const few = (await admin.get('/e/core_admin.party?pageSize=50&q=BULK-0001')).body as Page;
+    expect(few.meta).toEqual({ page: 1, pageSize: 50, total: 10 });
+    await world.owner.db.execute(sql`delete from parties where code like 'BULK-%'`);
+  }, 120_000);
+});

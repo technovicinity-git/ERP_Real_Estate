@@ -196,7 +196,7 @@ function CompareTables({
           {t('admin.roles.tab.permissions')}
         </h2>
         {shownGrants.length ? (
-          <div className="overflow-x-auto rounded-card border bg-surface">
+          <div className="relative overflow-x-auto rounded-card border bg-surface">
             <Table aria-labelledby="compare-permissions">
               <TableHeader>
                 <TableRow>
@@ -231,7 +231,7 @@ function CompareTables({
           {t('admin.roles.tab.fields')}
         </h2>
         {shownFields.length ? (
-          <div className="overflow-x-auto rounded-card border bg-surface">
+          <div className="relative overflow-x-auto rounded-card border bg-surface">
             <Table aria-labelledby="compare-fields">
               <TableHeader>
                 <TableRow>

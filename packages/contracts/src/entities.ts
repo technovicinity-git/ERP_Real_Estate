@@ -49,7 +49,13 @@ export const LookupTitlesSchema = z.record(z.string(), z.record(z.string(), z.st
 
 export const EntityListResponseSchema = z.object({
   data: z.array(EntityRecordSchema),
-  meta: z.object({ page: z.number().int(), pageSize: z.number().int(), total: z.number().int() }),
+  meta: z.object({
+    page: z.number().int(),
+    pageSize: z.number().int(),
+    total: z.number().int(),
+    /** `total` is a lower bound: counting stopped there (large tables, P9-09). */
+    totalCapped: z.boolean().optional(),
+  }),
   titles: LookupTitlesSchema,
 });
 export type EntityListResponse = z.infer<typeof EntityListResponseSchema>;

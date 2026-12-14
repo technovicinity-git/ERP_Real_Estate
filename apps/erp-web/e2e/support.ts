@@ -77,7 +77,18 @@ export async function expectNoA11yViolations(page: Page) {
     .analyze();
   expect(
     results.violations.map(
-      (v) => `${v.id}: ${v.help} @ ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      (v) =>
+        `${v.id}: ${v.help} @ ${v.nodes
+          .map((n) => {
+            // Colour contrast: say which colours and what ratio, not just where.
+            const d = n.any[0]?.data as
+              { fgColor?: string; bgColor?: string; contrastRatio?: number } | undefined;
+            const colours = d?.fgColor
+              ? ` (${d.fgColor} on ${d.bgColor ?? '?'} = ${d.contrastRatio ?? '?'}:1)`
+              : '';
+            return n.target.join(' ') + colours;
+          })
+          .join(', ')}`,
     ),
   ).toEqual([]);
 }

@@ -27,13 +27,24 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
+      testIgnore: /vitals\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } },
     },
     {
       name: 'tablet',
+      testIgnore: /vitals\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 }, hasTouch: true },
     },
-    { name: 'phone', use: { ...devices['Pixel 7'] } },
+    { name: 'phone', testIgnore: /vitals\.spec\.ts/, use: { ...devices['Pixel 7'] } },
+    // Web Vitals budgets (docs/14 §9) on the laptop profile, after the other projects and one
+    // screen at a time: measured on a quiet machine, not next to a thousand other tests.
+    {
+      name: 'vitals',
+      testMatch: /vitals\.spec\.ts/,
+      dependencies: ['desktop', 'tablet', 'phone'],
+      fullyParallel: false,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } },
+    },
   ],
   webServer: {
     command: `pnpm exec next start -p ${PORT}`,

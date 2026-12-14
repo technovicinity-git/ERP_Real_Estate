@@ -296,7 +296,7 @@ export function BankReconciliation() {
                           {t('acc.recon.bookEmpty')}
                         </p>
                       ) : (
-                        <div className="overflow-x-auto rounded-card border">
+                        <div className="relative overflow-x-auto rounded-card border">
                           <Table>
                             <TableHeader>
                               <TableRow>
@@ -345,7 +345,7 @@ export function BankReconciliation() {
                             : t('acc.recon.importFirst')}
                         </p>
                       ) : (
-                        <div className="overflow-x-auto rounded-card border">
+                        <div className="relative overflow-x-auto rounded-card border">
                           <Table>
                             <TableHeader>
                               <TableRow>
@@ -432,7 +432,7 @@ export function BankReconciliation() {
                       <h2 id="recon-matched" className="text-sm font-semibold">
                         {t('acc.recon.recent')}
                       </h2>
-                      <div className="overflow-x-auto rounded-card border">
+                      <div className="relative overflow-x-auto rounded-card border">
                         <Table>
                           <TableHeader>
                             <TableRow>

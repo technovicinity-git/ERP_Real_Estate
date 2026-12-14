@@ -228,7 +228,7 @@ export const manifest = defineModule({
     },
     {
       key: 'acc.receipt',
-      label: { en: 'Receipt voucher', bn: 'রিসিপ্ট ভাউচার' },
+      label: { en: 'Receipt voucher', bn: 'রসিদ ভাউচার' },
       prefix: 'RV',
       defaultFormat: '{PREFIX}-{FY}-{#####}',
       defaultReset: 'fiscal_yearly',

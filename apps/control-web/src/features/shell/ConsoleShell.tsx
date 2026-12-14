@@ -8,6 +8,7 @@ import {
   BuildingIcon,
   DashboardIcon,
   DownloadIcon,
+  HelpIcon,
   LockIcon,
   MenuIcon,
   ProjectIcon,
@@ -38,6 +39,7 @@ const ICONS = {
   catalog: <ProjectIcon size={20} />,
   monitoring: <ReportIcon size={20} />,
   alerts: <AlertIcon size={20} />,
+  support: <HelpIcon size={20} />,
   releases: <DownloadIcon size={20} />,
   security: <LockIcon size={20} />,
 } as const;

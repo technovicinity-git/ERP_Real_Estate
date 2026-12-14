@@ -39,6 +39,11 @@ export interface DynamicListOptions {
   includeDeleted?: boolean;
   /** Skip the count query (e.g. lookups). */
   noTotal?: boolean;
+  /**
+   * Count at most this many rows (P9-09): an exact count of millions of rows costs a scan of
+   * them all on every page. When reached, `total` is this number and `totalCapped` is true.
+   */
+  countLimit?: number;
 }
 
 export interface DynamicRepository {
@@ -59,7 +64,7 @@ export interface DynamicRepository {
   list(
     ctx: RepoContext,
     options?: DynamicListOptions,
-  ): Promise<{ rows: DynamicRow[]; total: number }>;
+  ): Promise<{ rows: DynamicRow[]; total: number; totalCapped?: boolean }>;
   insert(
     ctx: RepoContext,
     values: Record<string, unknown>,
@@ -308,11 +313,15 @@ export function dynamicRepository(config: DynamicTableConfig): DynamicRepository
         sql`select ${alias}.* from ${table} ${alias} where ${where} order by ${sql.join(order, sql`, `)} limit ${Math.min(options.limit ?? 50, 1000)} offset ${options.offset ?? 0}`,
       );
       if (options.noTotal) return { rows, total: rows.length };
+      const cap = options.countLimit;
       const [count] = (await run(
         ctx,
-        sql`select count(*)::int as n from ${table} ${alias} where ${where}`,
+        cap
+          ? sql`select count(*)::int as n from (select 1 from ${table} ${alias} where ${where} limit ${cap}) c`
+          : sql`select count(*)::int as n from ${table} ${alias} where ${where}`,
       )) as unknown as { n: number }[];
-      return { rows, total: count?.n ?? 0 };
+      const total = count?.n ?? 0;
+      return cap && total >= cap ? { rows, total, totalCapped: true } : { rows, total };
     },
 
     async insert(ctx, values, options = {}) {

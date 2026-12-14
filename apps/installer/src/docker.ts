@@ -6,7 +6,7 @@ import { type Runner, type RunOptions, type RunResult, tail } from './exec.js';
 
 export const PROJECT = 'nexus';
 /** The app services an update stops and restarts; the proxy keeps serving the maintenance page. */
-export const APP_SERVICES = ['api', 'worker', 'web', 'agent'] as const;
+export const APP_SERVICES = ['api', 'worker', 'web', 'agent', 'pgbouncer'] as const;
 
 export interface ServiceState {
   service: string;

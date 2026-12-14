@@ -28,6 +28,7 @@ import { ensureRegistryKey, RegistryTokenService } from '../../src/registry/serv
 import { ReleaseService } from '../../src/releases/service.js';
 import { generateSigningKey, LocalFileKeyProvider, Signer } from '../../src/signing/keyring.js';
 import { StudioService } from '../../src/studio/service.js';
+import { SupportService } from '../../src/support/service.js';
 
 export const AUTH: ControlAuthConfig = {
   idleTimeoutMinutes: 30,
@@ -119,6 +120,7 @@ export async function buildApp(
     releases,
     monitoring,
     registry,
+    support: new SupportService(world.app.db, now),
   };
   const app = createApp({
     logger,

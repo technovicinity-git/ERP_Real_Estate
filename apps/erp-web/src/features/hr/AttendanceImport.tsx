@@ -300,7 +300,7 @@ function Sample({ preview }: { preview: AttendanceImportPreviewResponse }) {
       aria-label={caption}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
-      className="overflow-x-auto rounded-card border"
+      className="relative overflow-x-auto rounded-card border"
     >
       <table className="w-full text-sm">
         <caption className="p-2 text-start text-xs text-muted-foreground">{caption}</caption>

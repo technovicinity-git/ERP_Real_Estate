@@ -60,7 +60,7 @@ export function AccountMappings() {
           void accounts.refetch();
         }}
       >
-        <div className="overflow-x-auto rounded-card border">
+        <div className="relative overflow-x-auto rounded-card border">
           <Table>
             <TableHeader>
               <TableRow>

@@ -94,7 +94,7 @@ export const invoicePrintTemplate: PrintTemplateInput = {
 export const receiptPrintTemplate: PrintTemplateInput = {
   key: RECEIPT_PRINT,
   entity: ENTITIES.receipt,
-  label: t('Money receipt', 'মানি রিসিপ্ট'),
+  label: t('Money receipt', 'মানি রিসিট'),
   paper: 'A5',
   orientation: 'landscape',
   marginsMm: { top: 10, right: 10, bottom: 10, left: 10 },
@@ -142,7 +142,7 @@ const INVOICE_TEXT: Record<string, [string, string]> = {
 };
 
 const RECEIPT_TEXT: Record<string, [string, string]> = {
-  title: ['Money receipt', 'মানি রিসিপ্ট'],
+  title: ['Money receipt', 'মানি রিসিট'],
   date: ['Date', 'তারিখ'],
   bin: ['BIN', 'বিআইএন'],
   draft: ['DRAFT — not yet posted', 'খসড়া — এখনো পোস্ট হয়নি'],

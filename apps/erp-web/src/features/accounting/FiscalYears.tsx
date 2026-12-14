@@ -139,7 +139,7 @@ export function FiscalYears() {
                   </Button>
                 ) : null}
               </h2>
-              <div className="overflow-x-auto rounded-card border">
+              <div className="relative overflow-x-auto rounded-card border">
                 <Table>
                   <TableHeader>
                     <TableRow>

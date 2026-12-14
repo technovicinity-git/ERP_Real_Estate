@@ -61,6 +61,7 @@ packages/
   plugin-sdk/         Plugin interface for client-specific code
   ui/                 Shared React components, form renderer, data grid
   icons/              Reusable SVG icon components (generated with SVGR)
+  release-tools/      Release build only (CI and image builds): esbuild bundles, obfuscation, V8 bytecode, integrity manifests
   server-kit/         Express plumbing shared by erp-api and control-api: logger, request id, errors, health, rate-limit counters
   api-client/         Typed fetch wrapper, query-key factories, TanStack Query custom hooks
   stores/             Shared Zustand stores (UI, session, preferences)

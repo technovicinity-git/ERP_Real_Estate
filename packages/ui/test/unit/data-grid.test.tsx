@@ -107,6 +107,15 @@ describe('DataGrid', () => {
     expect(p.onPageChange).toHaveBeenCalledWith(2);
   });
 
+  it('a capped total (P9-09) reads "N+" and Next stays enabled on the last counted page', async () => {
+    const u = user();
+    const p = grid({ total: 10050, totalCapped: true, page: 201, pageSize: 50 });
+    expect(screen.getByText('10050+ records')).toBeTruthy();
+    expect(screen.getByText('Page 201 of 201+')).toBeTruthy();
+    await u.click(screen.getByRole('button', { name: 'Next' }));
+    expect(p.onPageChange).toHaveBeenCalledWith(202);
+  });
+
   it('renders 10,000 rows windowed: only the rows in view are in the DOM', () => {
     const rows = visitRows(10_000);
     const started = performance.now();

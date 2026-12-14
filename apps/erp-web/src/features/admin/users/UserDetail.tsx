@@ -77,7 +77,7 @@ export function UserDetail({ id }: { id: string }) {
               }
             />
             <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-              <TabsList className="w-full justify-start overflow-x-auto">
+              <TabsList className="relative w-full justify-start overflow-x-auto">
                 {tabs
                   .filter((x) => x.show)
                   .map((x) => (

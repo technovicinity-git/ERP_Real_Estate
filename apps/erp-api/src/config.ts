@@ -17,6 +17,8 @@ const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   /** App role (`nexus_api`) — never the owner; see docs/06 §1. */
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  /** Connections this process keeps to PostgreSQL (or PgBouncer) — docs/10 §9, P9-09. */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(200).default(20),
   /** The instance's tenant (V1: one per instance, 02 §5) — the code given to db:seed. */
   ERP_TENANT_CODE: z.string().regex(/^[a-z0-9][a-z0-9-]{1,31}$/),
   /** Valkey (Redis protocol): login rate limits and failure counters (09 §1). */
@@ -123,6 +125,7 @@ export interface Config {
   port: number;
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL'];
   databaseUrl: string;
+  databasePoolMax: number;
   valkeyUrl: string;
   trustProxy: string;
   auth: AuthConfig;
@@ -155,6 +158,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: e.ERP_API_PORT,
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.DATABASE_URL,
+    databasePoolMax: e.DATABASE_POOL_MAX,
     valkeyUrl: e.VALKEY_URL,
     trustProxy: e.TRUST_PROXY,
     auth: {

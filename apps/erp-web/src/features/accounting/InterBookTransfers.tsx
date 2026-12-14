@@ -142,7 +142,7 @@ export function InterBookTransfers() {
           />
         ) : (
           <div
-            className="overflow-x-auto rounded-card border"
+            className="relative overflow-x-auto rounded-card border"
             role="region"
             // A scrollable region must be reachable by keyboard (axe scrollable-region-focusable).
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex

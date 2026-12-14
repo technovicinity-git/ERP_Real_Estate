@@ -9,8 +9,11 @@ import { JwsError, type PublicKeySet, verifyJws } from './jws.js';
 
 export const RELEASE_JWS_TYPE = 'nexus-release+jws';
 
-/** The images every release ships (Dockerfile targets, registry repositories `nexus/<name>`). */
-export const RELEASE_IMAGES = ['erp-api', 'erp-worker', 'erp-web', 'agent'] as const;
+/**
+ * The images every release ships (Dockerfile targets, registry repositories `nexus/<name>`).
+ * pgbouncer (P9-09) is the optional connection pooler: built, scanned and signed with the rest.
+ */
+export const RELEASE_IMAGES = ['erp-api', 'erp-worker', 'erp-web', 'agent', 'pgbouncer'] as const;
 export type ReleaseImage = (typeof RELEASE_IMAGES)[number];
 
 const SEMVER = /^\d+\.\d+\.\d+$/;

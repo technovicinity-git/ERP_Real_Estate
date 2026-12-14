@@ -7,6 +7,7 @@ import type {
   Instance,
   LicenseRecord,
   Subscription,
+  SupportFeedbackItem,
 } from '@nexus/control-contracts';
 import {
   defineModule,
@@ -307,6 +308,39 @@ export class MockConsole {
     };
   }
 
+  /** Support inbox (P9-13): feedback forwarded by installations. */
+  support: SupportFeedbackItem[] = [
+    {
+      id: '0190f5a2-0000-7000-8000-0000000009f1',
+      client: { id: '0190f5a2-0000-7000-8000-0000000000c1', name: 'ABC Properties' },
+      instance: { id: '0190f5a2-0000-7000-8000-0000000000d1', name: 'Production' },
+      kind: 'problem',
+      message: 'রসিদের শেষ লাইন প্রিন্টে কাটা যায়',
+      page: '/collections/receipts',
+      locale: 'bn',
+      runtimeVersion: '1.0.0',
+      userName: 'Salma Akter',
+      hasScreenshot: true,
+      sentAt: NOW,
+      receivedAt: NOW,
+      status: 'new',
+    },
+    {
+      id: '0190f5a2-0000-7000-8000-0000000009f2',
+      client: { id: '0190f5a2-0000-7000-8000-0000000000c1', name: 'ABC Properties' },
+      instance: { id: '0190f5a2-0000-7000-8000-0000000000d1', name: 'Production' },
+      kind: 'idea',
+      message: 'Filter approvals by project',
+      page: '/approvals',
+      locale: 'en',
+      runtimeVersion: '1.0.0',
+      userName: 'Rahim Uddin',
+      hasScreenshot: false,
+      sentAt: NOW,
+      receivedAt: NOW,
+      status: 'done',
+    },
+  ];
   releases: Record<string, unknown>[] = [
     {
       id: '0190f5a2-0000-7000-8000-0000000007a1',
@@ -557,6 +591,8 @@ export class MockConsole {
       );
       return this.json(route, 200, { license: this.licenses[0] });
     }
+    // The publisher's own tokens (releases page, cp.release.write): none in the mock.
+    if (key === 'GET /registry-tokens') return this.json(route, 200, { data: [] });
     if (key === `GET /instances/${INSTANCE_ID}/registry-tokens`)
       return this.json(route, 200, { data: this.registryTokens });
     if (key === `POST /instances/${INSTANCE_ID}/registry-tokens`) {
@@ -586,7 +622,34 @@ export class MockConsole {
       return this.json(route, 200, { registryToken: this.registryTokens[0] });
     }
     if (key === 'GET /alerts') return this.json(route, 200, { data: [] });
-    if (key === 'GET /studio/templates') return this.json(route, 200, { data: [] });
+    if (key === 'GET /studio/templates')
+      return this.json(route, 200, {
+        data: [
+          {
+            id: null,
+            key: 'plot_developer_bd',
+            name: 'Plot Developer BD',
+            description: 'Land plots in blocks sold by the katha.',
+            nameBn: 'প্লট ডেভেলপার (বাংলাদেশ)',
+            descriptionBn: 'ব্লকে কাঠা হিসেবে বিক্রি হওয়া প্লট।',
+            builtIn: true,
+            preset: 'plot_developer',
+            operations: 1,
+            updatedAt: NOW,
+          },
+        ],
+      });
+    if (key === `POST /studio/${INSTANCE_ID}/apply-template`) {
+      // Built-in template (P9-10): one setting, appended to the draft.
+      this.draft = {
+        operations: [
+          ...this.draft.operations,
+          { op: 'setSetting', key: 'real_estate.hold_hours', value: 72 },
+        ],
+        version: this.draft.version + 1,
+      };
+      return this.json(route, 200, this.studioContext());
+    }
     if (key === `GET /studio/${INSTANCE_ID}`) return this.json(route, 200, this.studioContext());
     if (key === `PUT /studio/${INSTANCE_ID}/draft`) {
       if (body['version'] !== this.draft.version) {
@@ -664,6 +727,37 @@ export class MockConsole {
         sql: 'select "t"."full_name" as "name" from "hr_employees" "t" where "t"."tenant_id" = $1',
         errors: [],
       });
+    }
+    if (key === 'GET /support/feedback') {
+      const status = query.get('status');
+      const items = this.support.filter((f) => !status || f.status === status);
+      return this.json(route, 200, {
+        items,
+        meta: {
+          page: 1,
+          pageSize: 25,
+          total: items.length,
+          unread: this.support.filter((f) => f.status === 'new').length,
+        },
+      });
+    }
+    if (/^GET \/support\/feedback\/[^/]+\/screenshot$/.test(key)) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          'base64',
+        ),
+      });
+      return true;
+    }
+    const mark = /^PATCH \/support\/feedback\/([^/]+)$/.exec(key);
+    if (mark) {
+      const item = this.support.find((f) => f.id === mark[1]);
+      if (item) item.status = body['status'] as SupportFeedbackItem['status'];
+      await route.fulfill({ status: 204 });
+      return true;
     }
     if (key === 'GET /monitoring') return this.json(route, 200, this.monitoring());
     if (key === 'POST /monitoring/evaluate')

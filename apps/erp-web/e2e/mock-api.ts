@@ -9,7 +9,9 @@ import { FakeNotifications } from '../test/fixtures/notifications';
 import { MockAccounting } from './mock-accounting';
 import { MockAdmin } from './mock-admin';
 import { MockBd } from './mock-bd';
+import { MockCatalog } from './mock-catalog';
 import { MockCrm } from './mock-crm';
+import { MockFeedback } from './mock-feedback';
 import { MockGroupHousing } from './mock-group-housing';
 import { memberMe } from './mock-group-portal';
 import { MockHr } from './mock-hr';
@@ -21,6 +23,7 @@ import { MockPayments } from './mock-payments';
 import { MockPurchase } from './mock-purchase';
 import { MockRealEstate } from './mock-real-estate';
 import { MockSalesGeneral } from './mock-sales-general';
+import { MockSetup } from './mock-setup';
 
 export const E2E_PASSWORD = 'Right-password-1';
 export const E2E_TEMP_PASSWORD = 'Temp-password-1';
@@ -52,6 +55,10 @@ export class MockApi {
   readonly notifications = new FakeNotifications();
   /** Number series (P1-09). */
   readonly numbering = new MockNumbering();
+  /** In-app feedback (P9-13). */
+  readonly feedback = new MockFeedback();
+  /** Setup checklist and company profile (P9-10). */
+  readonly setup = new MockSetup();
   /** Metadata API, generic records, client settings (P2-08/P2-11). */
   readonly meta = new MockMeta();
   /** Accounting: vouchers, account picker, masters (P4-03). */
@@ -71,6 +78,8 @@ export class MockApi {
   readonly payments = new MockPayments();
   /** Group housing lands, members and Groups (P5b-02/03). */
   groupHousing = new MockGroupHousing();
+  /** Real metadata for any other entity, empty lists (the UX sweep turns it on). */
+  readonly catalog = new MockCatalog();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
   useAdminModel = false;
 
@@ -124,8 +133,11 @@ export class MockApi {
     };
   }
 
-  async handle(route: Route) {
-    const request = route.request();
+  async handle(original: Route) {
+    const request = original.request();
+    // UX sweep: a 404 from a hand-written mock for metadata it doesn't cover falls back to the
+    // real metadata (mock-catalog.ts).
+    const route = this.catalog.on ? this.catalog.fallback(original) : original;
     const url = new URL(request.url());
     const path = url.pathname.replace(/^\/api\/v1/, '');
     const key = `${request.method()} ${path}`;
@@ -430,6 +442,23 @@ export class MockApi {
               ? undefined
               : (request.postDataJSON() as unknown),
             url.searchParams,
+          );
+        }
+        if (this.feedback.claims(path)) {
+          return this.feedback.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'POST' ? (request.postDataJSON() as unknown) : undefined,
+            url.searchParams,
+          );
+        }
+        if (path === '/setup/checklist' || path === '/admin/company') {
+          return this.setup.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
           );
         }
         if (path.startsWith('/admin/number-series')) {

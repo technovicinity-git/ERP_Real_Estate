@@ -68,7 +68,9 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
             <FormField label={t('crm.keys.key')}>
               {(p) => <Input {...p} readOnly value={key} className="font-mono text-xs" />}
             </FormField>
-            <pre className="overflow-x-auto rounded-control bg-muted p-2 text-xs">{sample}</pre>
+            <pre className="relative overflow-x-auto rounded-control bg-muted p-2 text-xs">
+              {sample}
+            </pre>
             <DialogFooter>
               <Button
                 type="button"
