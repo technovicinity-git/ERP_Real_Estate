@@ -232,6 +232,14 @@ GET    /admin/features                             enabled features & data modes
 | `PATCH /admin/number-series/:id` | `core.number_series.update` | `{version, name?, active?, docType?, format?, resetPolicy?, branchId?, startValue?}`; numbering fields after the first issued number → 409 `INVALID_STATE` `series_in_use`; stale version → 409 |
 | `PUT /admin/number-series/settings` | `core.number_series.update` | `{fiscalYearLabel}` — the company's `{FY}` style; audited (`settings_change`, entity `core.company`) |
 
+**Implemented (P9-10)** — getting a client ready; contracts in `@nexus/contracts` `setup.ts`.
+
+| Route | Permission | Notes |
+|---|---|---|
+| `GET /admin/company` | `core.company.read` | The request company's profile: `name, legalName, bin, tin, tradeLicense, address {line1, line2, city, postcode, phone, email} \| null, baseCurrency, fiscalYearStart, version` |
+| `PUT /admin/company` | `core.company.update` | Same fields + `version`; BIN/TIN digits and dashes (400 `VALIDATION_FAILED`), stale version → 409 `VERSION_CONFLICT`; audited (`settings_change`, entity `core.company`, before/after). Prints get `company.address` as one line plus `company.phone` / `company.email` |
+| `GET /setup/checklist` | `menu.admin.setup` | `{steps[{key, group, done, optional, count, href}], done, total}` computed from data on each call: `company` (legal name, BIN or TIN, address), `users` (active staff other than super admins in the company), `roles` (each of them holds a role here), `books` (fiscal year + accounts), `bank_accounts`, `number_series` (document types of licensed modules without an active series; `count` = missing), `projects`, `units`, `price_lists`, `payment_plans`, optional `lead_sources`, `sms`, `email`. A step appears only with the menu key of its screen and when its entities are licensed; record counts go through the generic entity service (row scope applies). `done/total` count required steps |
+
 
 **Implemented (P1-04b)** — users and access control; contracts in `@nexus/contracts` `admin.ts`, responses parsed through them. Every route is guarded by a permission (`requirePermission`), never a role.
 

@@ -5,9 +5,9 @@ The flagship module. Depends on: `core_admin`, `accounting`, `crm` (optional), `
 ## 1. Sub-features (feature flags)
 | Flag | Description |
 |---|---|
-| `real_estate.apartment` | Buildings/floors/flats |
-| `real_estate.plot` | Land plots / plot layout |
-| `real_estate.commercial` | Shops/offices/parking |
+| `real_estate.apartment` | Buildings/floors/flats — **not a feature** (P9-10): flats, plots and shops are the project/unit types, set up by the starter templates (04 §3.4) |
+| `real_estate.plot` | Land plots / plot layout — not a feature, as above (Plot Developer BD: units default to `plot`, building = *Block*) |
+| `real_estate.commercial` | Shops/offices/parking — not a feature, as above |
 | `real_estate.landowner` | Joint-venture landowner agreements and share allocation |
 | `real_estate.land_acquisition` | Land parcels (mouza/dag/khatian), deeds, mutation, purchase cost |
 | `real_estate.construction` | Construction budget, progress, cost tracking per project |
@@ -15,6 +15,8 @@ The flagship module. Depends on: `core_admin`, `accounting`, `crm` (optional), `
 | `real_estate.rental` | Lease contracts and rent billing |
 | `real_estate.online_payment` | SSLCommerz payment links for installments |
 | `real_estate.customer_portal` | Customer login to see statement — uses the same member portal area as group housing (group-housing §13): customers are users of kind `member`, data scope `self` |
+
+**P9-10:** the unit's `landowner_agreement_id` is field group `landowner` of `real_estate.landowner`, so it leaves with the feature (before, a selection without landowners failed to merge: its lookup pointed at a disabled entity).
 
 ## 1.1 Built (P5-01..P5-04, P5-06)
 - **Inventory** (P5-01): entities `real_estate.project` (cost centre created on save; row scope by project via `scopeFields`), `building` (floors created/updated from `floors_count` and `basements`), `floor` (read-only), `unit`. "Generate units" creates a building's units floor by floor (`A-5`, basements `A-B1`). The **unit status service** (`RealEstateService.changeStatus`) is the only way a status changes — the generic API refuses it and a database trigger refuses a raw UPDATE; every change is in the insert-only status history and the audit log. Transitions as in §2.4 plus `blocked ⇄ available` and `not_for_sale ⇄ available`. Block / unblock with a reason (`re.unit.block`). A unit can be deleted only while available or blocked; its price fields and place are fixed once held.

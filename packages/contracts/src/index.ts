@@ -32,4 +32,5 @@ export * from './real-estate-rental.js';
 export * from './real-estate-sales.js';
 export * from './reports.js';
 export * from './sales.js';
+export * from './setup.js';
 export * from './workflow.js';

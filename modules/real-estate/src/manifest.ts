@@ -118,6 +118,7 @@ export const manifest = defineModule({
         ],
         forms: ['landowner_agreement.default'],
         views: ['landowner_agreement.list'],
+        fieldGroups: { 'real_estate.unit': ['landowner'] },
         menus: ['re.landowners'],
         reports: [...FEATURE_REPORTS.landowner],
       },

@@ -107,3 +107,30 @@ test('Studio: custom field, base field override, custom entity, publish (EN + BN
   await expectNoA11yViolations(page);
   await screenshot(page, 'studio-bn');
 });
+
+test('Studio: a built-in starter template, in English and Bangla, added to the draft (P9-10)', async ({
+  page,
+  api,
+  context,
+  baseURL,
+}) => {
+  await page.goto(`/instances/${INSTANCE_ID}/studio?section=reuse`);
+  await ready(page);
+  await page.getByRole('combobox', { name: 'Template' }).click();
+  await page.getByRole('option', { name: /Plot Developer BD · built-in/ }).click();
+  await expect(page.getByText('Land plots in blocks sold by the katha.')).toBeVisible();
+  await expectNoA11yViolations(page);
+  await page.getByRole('button', { name: 'Add to draft' }).click();
+  await expect(page.getByText('Template added to the draft.')).toBeVisible();
+  expect(api.console.draft.operations).toEqual([
+    { op: 'setSetting', key: 'real_estate.hold_hours', value: 72 },
+  ]);
+
+  await context.addCookies([{ name: 'nexus_locale', value: 'bn', url: baseURL ?? '' }]);
+  await page.reload();
+  await ready(page);
+  await page.getByRole('combobox', { name: 'টেমপ্লেট' }).click();
+  await page.getByRole('option', { name: /প্লট ডেভেলপার \(বাংলাদেশ\) · বিল্ট-ইন/ }).click();
+  await expect(page.getByText('ব্লকে কাঠা হিসেবে বিক্রি হওয়া প্লট।')).toBeVisible();
+  await screenshot(page, 'bn-studio-starter-template');
+});

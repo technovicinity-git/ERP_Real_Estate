@@ -314,7 +314,7 @@ function ReusePanel({
   version: number;
   canEdit: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const templates = useTemplates();
   const instances = useInstances(clientId);
   const apply = useApplyTemplate(instanceId);
@@ -327,6 +327,14 @@ function ReusePanel({
   const [newName, setNewName] = useState('');
   const ids = { tpl: useId(), from: useId(), src: useId(), key: useId(), name: useId() };
   const others = (instances.data ?? []).filter((i) => i.id !== instanceId);
+  const tplName = (tp: { name: string; nameBn: string | null }) =>
+    locale === 'bn' && tp.nameBn ? tp.nameBn : tp.name;
+  const chosen = (templates.data ?? []).find((tp) => tp.key === tplKey);
+  const chosenText = chosen
+    ? locale === 'bn' && chosen.descriptionBn
+      ? chosen.descriptionBn
+      : chosen.description
+    : null;
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <section
@@ -350,11 +358,14 @@ function ReusePanel({
           <SelectContent>
             {(templates.data ?? []).map((tp) => (
               <SelectItem key={tp.key} value={tp.key}>
-                {tp.name} · {t('cp.studio.opsCount', { count: tp.operations })}
+                {tplName(tp)}
+                {tp.builtIn ? ` · ${t('cp.studio.builtIn')}` : ''} ·{' '}
+                {t('cp.studio.opsCount', { count: tp.operations })}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+        {chosenText ? <p className="text-sm text-muted-foreground">{chosenText}</p> : null}
         {canEdit ? (
           <div>
             <Button

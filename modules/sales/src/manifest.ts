@@ -70,6 +70,7 @@ export const manifest = defineModule({
         forms: quotationForms.map((f) => f.key),
         views: quotationViews.map((v) => v.key),
         workflows: [quotationWorkflow.key],
+        fieldGroups: { [ENTITIES.invoice]: ['quotations'] },
         menus: ['sal.quotations'],
       },
     },

@@ -150,6 +150,8 @@ export const manifest = defineModule({
     ...menuPermissions([
       { key: 'home.dashboard', label: { en: 'Dashboard', bn: 'ড্যাশবোর্ড' } },
       { key: 'home.approvals', label: { en: 'Approvals', bn: 'অনুমোদন' } },
+      { key: 'admin.setup', label: { en: 'Setup checklist', bn: 'সেটআপ চেকলিস্ট' } },
+      { key: 'admin.company', label: { en: 'Company profile', bn: 'কোম্পানির প্রোফাইল' } },
       { key: 'admin.users', label: { en: 'Users', bn: 'ব্যবহারকারী' } },
       { key: 'admin.roles', label: { en: 'Roles & permissions', bn: 'রোল ও অনুমতি' } },
       { key: 'admin.sod', label: { en: 'Separation of duties', bn: 'দায়িত্ব পৃথকীকরণ' } },
@@ -376,6 +378,24 @@ export const manifest = defineModule({
           bn: 'প্রশাসন',
         },
         items: [
+          {
+            key: 'admin.setup',
+            label: {
+              en: 'Setup checklist',
+              bn: 'সেটআপ চেকলিস্ট',
+            },
+            icon: 'approval',
+            path: '/admin/setup',
+          },
+          {
+            key: 'admin.company',
+            label: {
+              en: 'Company profile',
+              bn: 'কোম্পানির প্রোফাইল',
+            },
+            icon: 'settings',
+            path: '/admin/company',
+          },
           {
             key: 'admin.users',
             label: {

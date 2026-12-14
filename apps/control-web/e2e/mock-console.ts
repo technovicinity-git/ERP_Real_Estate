@@ -586,7 +586,34 @@ export class MockConsole {
       return this.json(route, 200, { registryToken: this.registryTokens[0] });
     }
     if (key === 'GET /alerts') return this.json(route, 200, { data: [] });
-    if (key === 'GET /studio/templates') return this.json(route, 200, { data: [] });
+    if (key === 'GET /studio/templates')
+      return this.json(route, 200, {
+        data: [
+          {
+            id: null,
+            key: 'plot_developer_bd',
+            name: 'Plot Developer BD',
+            description: 'Land plots in blocks sold by the katha.',
+            nameBn: 'প্লট ডেভেলপার (বাংলাদেশ)',
+            descriptionBn: 'ব্লকে কাঠা হিসেবে বিক্রি হওয়া প্লট।',
+            builtIn: true,
+            preset: 'plot_developer',
+            operations: 1,
+            updatedAt: NOW,
+          },
+        ],
+      });
+    if (key === `POST /studio/${INSTANCE_ID}/apply-template`) {
+      // Built-in template (P9-10): one setting, appended to the draft.
+      this.draft = {
+        operations: [
+          ...this.draft.operations,
+          { op: 'setSetting', key: 'real_estate.hold_hours', value: 72 },
+        ],
+        version: this.draft.version + 1,
+      };
+      return this.json(route, 200, this.studioContext());
+    }
     if (key === `GET /studio/${INSTANCE_ID}`) return this.json(route, 200, this.studioContext());
     if (key === `PUT /studio/${INSTANCE_ID}/draft`) {
       if (body['version'] !== this.draft.version) {

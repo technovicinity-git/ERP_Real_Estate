@@ -16,6 +16,7 @@ import type { Request } from 'express';
 
 import type { EntityService } from '../entities/service.js';
 import { inTransaction } from '../repo-context.js';
+import { contactOf, formatAddress } from '../setup/service.js';
 import type { PrintDataRegistry } from './data.js';
 
 export class PrintService {
@@ -77,7 +78,8 @@ export class PrintService {
             })
             .from(companies)
             .where(eq(companies.id, req.ctx.companyId!));
-          return c ?? {};
+          // One line for prints (the profile stores it in parts, P9-10).
+          return c ? { ...c, address: formatAddress(c.address), ...contactOf(c.address) } : {};
         })
       : {};
     const provider = this.extra?.get(template.key);

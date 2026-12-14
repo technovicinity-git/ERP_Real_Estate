@@ -227,7 +227,7 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 | P9-07 | Backup scheduling, retention, restore test | M | Built (nightly timer, 14/8/12 retention, encrypted offsite copy to the client's S3 bucket, weekly restore test into a scratch database, status in doctor and the heartbeat; verified with Docker and a local S3 server) |
 | P9-08 | Security pass: Semgrep, Trivy, headers, rate limits, pen-test fixes | M | No high findings — Built (no Semgrep ERROR, no HIGH/CRITICAL in `pnpm audit`, Trivy clean on erp-api, erp-web and agent; erp-worker keeps only Debian advisories with no published fix, reviewed in 09 §5.1; scans gate CI and the release; the external pen-test stays before the first production client) |
 | P9-09 | Performance pass with demo dataset (k6), indexes, PgBouncer option | M | NFRs in 01 §7 met — Built (300 users on 4 CPUs with 10M ledger rows: list p95 249 ms, save p95 249 ms, reports p95 445 ms; daily ledger totals, bounded counts, index-order sorts, trigram search; PgBouncer profile and image; tuning written by the installer; 10 §9) |
-| P9-10 | Starter template "Apartment Developer BD" + "Plot Developer BD" packages | M | New client configured in < 1 day |
+| P9-10 | Starter template "Apartment Developer BD" + "Plot Developer BD" packages | M | New client configured in < 1 day — Built (two built-in Studio templates validated against their presets; role templates become roles at runtime; company profile screen; setup checklist; 04 §3.4, 09 §2.2, 07 §4.6) |
 | P9-11 | User docs (EN/BN) + admin guide + implementation playbook | M | |
 | P9-12 | UX hardening pass: run §12 checklist across all screens, fix gaps; axe + Lighthouse budgets; BN copy review by native speaker | L | 14 | All screens pass checklists; LCP/INP/CLS within budget |
 | P9-13 | Usability testing with 5 users per persona; fix findings; in-app feedback, onboarding checklist, what's-new panel | M | 14 §10, §14 | Task success ≥ 90%; receive payment < 30 s |
@@ -270,6 +270,16 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 - **Scan gate = fixable HIGH/CRITICAL.** Advisories with no published fix are reviewed and documented, and the release scan fails as soon as a fix exists. Debian 13 bases for all images. Scanners (Semgrep CE, Trivy) are free and run in CI from pinned images.
 - **7-day minimum release age** for npm packages and GitHub Actions (Dependabot cooldown).
 - **ARM images (asked 2026-12-13 for Oracle Cloud's free tier).** Every image and the `nexus` tool are published for linux/amd64 and linux/arm64; Render's free tier cannot run the product (30-day database, no disk, no worker). arm64 is built under QEMU on the normal GitHub runner (free minutes, slower release) rather than on arm64 runners.
+
+**Decisions (P9-10, 2026-12-14):**
+- **Templates in code, not in the database.** The two starter templates ship with the control plane and are checked by a unit test against the release's manifests, so a manifest change that breaks them fails the build. Saved templates stay in `starter_templates`.
+- **Flats and plots are data, not features.** The documented `real_estate.apartment`/`plot`/`commercial` flags were never built; project and unit types cover them. The presets named those keys and silently lost them; they now name only shipped keys (tested).
+- **BD policy defaults are a starting point**, chosen as common practice (2 % a month late fee after 7 days, ৳500 cheque bounce charge, 10 % forfeiture, transfer fee by stock type, revenue at handover for flats and at deed registration for plots). The vendor edits them per client in the Studio before publishing.
+- **Role templates are materialised by the runtime** on every metadata change instead of by an admin action, so a new client has working roles at first sign-in. Client-edited roles are never overwritten.
+- **The setup checklist is computed, never stored**, so a step done by an import or a package counts as done. Steps of unlicensed modules and of screens the user can't open are left out.
+- **A company profile screen** was missing: prints read the legal name, BIN and address, but nothing could set them after install. It also fixes `{{company.address}}` printing a JSON object.
+- **Merge sweep in the tests**: every preset, and the whole catalog with any single feature off, must merge. It found three latent breaks (landowner agreement lookup on units, quotation lookup on invoices, group-housing features without `dependsOn`).
+- Cost: nothing new — no dependency, no service.
 
 **Decisions (P9-09, 2026-12-13):**
 - **Measured on a capped PC, not a rented server.** The containers were limited to 4 CPUs, the size of a typical client VPS. This costs nothing and can be repeated: `tools/perf` rebuilds the dataset in about 10 minutes.

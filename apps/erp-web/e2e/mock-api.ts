@@ -21,6 +21,7 @@ import { MockPayments } from './mock-payments';
 import { MockPurchase } from './mock-purchase';
 import { MockRealEstate } from './mock-real-estate';
 import { MockSalesGeneral } from './mock-sales-general';
+import { MockSetup } from './mock-setup';
 
 export const E2E_PASSWORD = 'Right-password-1';
 export const E2E_TEMP_PASSWORD = 'Temp-password-1';
@@ -52,6 +53,8 @@ export class MockApi {
   readonly notifications = new FakeNotifications();
   /** Number series (P1-09). */
   readonly numbering = new MockNumbering();
+  /** Setup checklist and company profile (P9-10). */
+  readonly setup = new MockSetup();
   /** Metadata API, generic records, client settings (P2-08/P2-11). */
   readonly meta = new MockMeta();
   /** Accounting: vouchers, account picker, masters (P4-03). */
@@ -430,6 +433,14 @@ export class MockApi {
               ? undefined
               : (request.postDataJSON() as unknown),
             url.searchParams,
+          );
+        }
+        if (path === '/setup/checklist' || path === '/admin/company') {
+          return this.setup.handle(
+            route,
+            request.method(),
+            path,
+            request.method() === 'GET' ? undefined : (request.postDataJSON() as unknown),
           );
         }
         if (path.startsWith('/admin/number-series')) {

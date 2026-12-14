@@ -55,6 +55,8 @@ import type { PermissionService } from './rbac/permission-service.js';
 import { reportRoutes } from './reports/routes.js';
 import type { ReportService } from './reports/service.js';
 import type { SettingsService } from './settings/settings-service.js';
+import { setupRoutes } from './setup/routes.js';
+import type { SetupService } from './setup/service.js';
 import { workflowRoutes } from './workflow/routes.js';
 import type { WorkflowService } from './workflow/service.js';
 
@@ -103,6 +105,8 @@ export interface AppDeps {
   files?: FilesService;
   /** Number series administration (P1-09). */
   numberSeries?: NumberSeriesAdmin;
+  /** Company profile and the setup checklist (P9-10); needs `auth`. */
+  setup?: SetupService;
   /** Access Control & user administration (P1-04b); needs `auth`. */
   admin?: AdminRouteDeps;
   /** Generic entity CRUD `/e/:entity` (P2-07) and record comments (P2-11); needs `auth`. */
@@ -179,6 +183,7 @@ export function createApp(deps: AppDeps): Express {
     if (deps.admin) api.use(adminRoutes(deps.admin));
     if (deps.files) api.use(filesRoutes(deps.files));
     if (deps.numberSeries) api.use(numberSeriesRoutes(deps.numberSeries));
+    if (deps.setup) api.use(setupRoutes(deps.setup));
     // Workflow routes first: `/e/:entity/:id/workflow` would otherwise not be reached.
     if (deps.workflow) api.use(workflowRoutes(deps.workflow));
     // Before entity routes: `/e/:entity/export` would match `/e/:entity/:id`.

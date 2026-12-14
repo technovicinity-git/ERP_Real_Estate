@@ -44,6 +44,7 @@ export * from './hooks/purchase/index.js';
 export * from './hooks/real-estate/index.js';
 export * from './hooks/reports/index.js';
 export * from './hooks/sales/index.js';
+export * from './hooks/setup/index.js';
 export * from './hooks/workflow/index.js';
 export * from './http.js';
 export * from './idempotency.js';

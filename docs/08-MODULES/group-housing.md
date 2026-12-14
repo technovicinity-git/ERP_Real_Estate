@@ -32,6 +32,8 @@ Moving money between the two (e.g. the company covering a cost overrun, §8) is 
 | `group_housing.allocation` | Apartment inventory vs entitlements, lottery, allocation, handover, project closure | 10 |
 | `group_housing.portal` | Member self-service portal (inside erp-web, §13) | 13 |
 
+**Feature dependencies (P9-10):** `groups` needs `lands` (a Group stands on a land); `unit_sales` needs `groups` and `lands`; `committees`, `funding`, `replacement` and `allocation` need `groups` (their records are about members and the roster). Selecting one adds what it needs; before, deselecting `lands` or `groups` left lookups to disabled entities and the metadata didn't merge.
+
 ### Built so far (P5b-00 … P5b-13)
 - **Wireframes (P5b-00):** BOQ & budget editor, joint account dashboard, execution task board, replacement wizard, lottery draw and member portal are in `docs/wireframes/gh-*.md` **Approved** 2026-12-07 as proposed (open questions decided per the proposed answers).
 - **Fund books (P5b-01):** see accounting §1.1; the fund book of a project is opened by project setup (P5b-05).

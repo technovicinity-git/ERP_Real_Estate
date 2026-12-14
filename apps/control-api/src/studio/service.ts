@@ -25,6 +25,7 @@ import {
   type ModuleSet,
   OverlayPackageSchema,
   resolveModules,
+  roleTemplateIssues,
   selectionToEnabled,
   studioChecks,
   touchedObjects,
@@ -53,8 +54,11 @@ import {
 import type { ReleaseService } from '../releases/service.js';
 import type { Signer } from '../signing/keyring.js';
 import { printPreview, printRoots, reportPreview } from './preview.js';
+import { BUILT_IN_TEMPLATES, builtInTemplate } from './starter.js';
 
 type PackageRow = typeof configPackages.$inferSelect;
+/** Built-in templates change only with a control-plane release. */
+const BUILT_IN_UPDATED_AT = '2026-12-14T00:00:00.000Z';
 type Ops = Record<string, unknown>[];
 
 export function packageView(row: PackageRow): PackageRecord {
@@ -242,6 +246,7 @@ export class StudioService {
             touched: touchedObjects(operations),
           }),
           ...printIssues(merged.metadata, touchedObjects(operations)),
+          ...roleIssues(merged.metadata, modules, touchedObjects(operations)),
         ];
     const issues: StudioIssue[] = [...merged.errors, ...merged.warnings, ...extra].map((i) => ({
       level: i.level,
@@ -530,26 +535,49 @@ export class StudioService {
 
   // ------------------------------------------------------------ templates & copy
 
+  /** Built-in templates (P9-10) first, then the ones saved from drafts. */
   async templates(): Promise<StarterTemplate[]> {
     const rows = await this.db
       .select()
       .from(starterTemplates)
       .where(isNull(starterTemplates.deletedAt))
       .orderBy(starterTemplates.name);
-    return rows.map((r) => ({
-      id: r.id,
-      key: r.key,
-      name: r.name,
-      description: r.description,
-      operations: r.operations.length,
-      updatedAt: r.updatedAt.toISOString(),
-    }));
+    return [
+      ...BUILT_IN_TEMPLATES.map((t) => ({
+        id: null,
+        key: t.key,
+        name: t.name.en,
+        description: t.description.en,
+        nameBn: t.name.bn,
+        descriptionBn: t.description.bn,
+        builtIn: true,
+        preset: t.preset,
+        operations: t.operations.length,
+        updatedAt: BUILT_IN_UPDATED_AT,
+      })),
+      ...rows.map((r) => ({
+        id: r.id,
+        key: r.key,
+        name: r.name,
+        description: r.description,
+        nameBn: null,
+        descriptionBn: null,
+        builtIn: false,
+        preset: null,
+        operations: r.operations.length,
+        updatedAt: r.updatedAt.toISOString(),
+      })),
+    ];
   }
 
   async saveTemplate(
     input: { key: string; name: string; description?: string | undefined; fromInstanceId: string },
     actor: Actor,
   ): Promise<StarterTemplate> {
+    if (builtInTemplate(input.key))
+      throw new AppError('DUPLICATE', 'A built-in template has this key', {
+        details: [{ path: 'key', code: 'duplicate', message: 'A built-in template has this key' }],
+      });
     const ops = ((await this.draftRow(input.fromInstanceId))?.operations ?? []) as Ops;
     if (!ops.length)
       throw new AppError('BUSINESS_RULE', 'The draft is empty — nothing to save as a template', {
@@ -584,6 +612,10 @@ export class StudioService {
           key: row!.key,
           name: row!.name,
           description: row!.description,
+          nameBn: null,
+          descriptionBn: null,
+          builtIn: false,
+          preset: null,
           operations: ops.length,
           updatedAt: row!.updatedAt.toISOString(),
         };
@@ -600,13 +632,19 @@ export class StudioService {
     version: number,
     actor: Actor,
   ): Promise<StudioContext> {
-    const [tpl] = await this.db
-      .select()
-      .from(starterTemplates)
-      .where(and(eq(starterTemplates.key, key), isNull(starterTemplates.deletedAt)));
-    if (!tpl) throw notFound('Template');
+    const builtIn = builtInTemplate(key);
+    let ops: Ops;
+    if (builtIn) ops = structuredClone(builtIn.operations);
+    else {
+      const [tpl] = await this.db
+        .select()
+        .from(starterTemplates)
+        .where(and(eq(starterTemplates.key, key), isNull(starterTemplates.deletedAt)));
+      if (!tpl) throw notFound('Template');
+      ops = tpl.operations as Ops;
+    }
     const current = ((await this.draftRow(instanceId))?.operations ?? []) as Ops;
-    return this.saveDraft(instanceId, version, [...current, ...(tpl.operations as Ops)], actor);
+    return this.saveDraft(instanceId, version, [...current, ...ops], actor);
   }
 
   /** Replaces the draft with another instance's draft or last published package (e.g. staging → production). */
@@ -689,6 +727,15 @@ const codeRefView = (c: {
   ...(c.entity ? { entity: c.entity } : {}),
   module: c.module,
 });
+
+/** Grants of the role templates the draft puts that do nothing here or are vendor-locked (P9-10). */
+function roleIssues(md: EffectiveMetadata, modules: ModuleSet, touched: Set<string>): MergeIssue[] {
+  const catalog = modules.catalog(metadataPermissions(md));
+  return roleTemplateIssues(
+    md.roleTemplates.filter((r) => touched.has(`roleTemplates:${r.key}`)),
+    catalog,
+  );
+}
 
 /** Template problems of the print templates the draft puts, as merge-style issues. */
 function printIssues(md: EffectiveMetadata, touched: ReadonlySet<string>): MergeIssue[] {

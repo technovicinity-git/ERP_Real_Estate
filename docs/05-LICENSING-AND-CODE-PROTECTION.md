@@ -71,7 +71,7 @@ Pipeline in CI (never on client machines):
   "fingerprint": "sha256:9a1b...",       // bound at activation
   "edition": "standard",
   "modules": ["core_admin","accounting","real_estate","crm","purchase","inventory","hr_payroll","bd_compliance","payments_sslcommerz"],
-  "features": ["real_estate.apartment","real_estate.rental","real_estate.landowner","accounting.budgets"],  // full explicit list of every enabled feature
+  "features": ["real_estate.construction","real_estate.rental","real_estate.landowner","accounting.budgets"],  // full explicit list of every enabled feature
   "disabledItems": ["report:re.landowner_allocation", "print:re.allotment_letter_v1"],
   "disabledFeatureData": { "hr_payroll": "readonly", "real_estate.agents": "hidden" },
   "limits": { "namedUsers": 50, "companies": 3, "branches": 10 },
