@@ -255,6 +255,7 @@ function ListBody({
           view={baseView}
           rows={list.data?.data ?? []}
           total={list.data?.meta.total ?? 0}
+          totalCapped={list.data?.meta.totalCapped ?? false}
           page={page}
           pageSize={pageSize}
           onPageChange={setPage}

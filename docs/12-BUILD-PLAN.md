@@ -226,7 +226,7 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 | P9-06 | Update flow with backup + auto rollback | L | Failed health check rolls back — Built (verified with Docker: an unhealthy new version is rolled back to the previous images with the database restored from the pre-update backup, and reported to the control plane) |
 | P9-07 | Backup scheduling, retention, restore test | M | Built (nightly timer, 14/8/12 retention, encrypted offsite copy to the client's S3 bucket, weekly restore test into a scratch database, status in doctor and the heartbeat; verified with Docker and a local S3 server) |
 | P9-08 | Security pass: Semgrep, Trivy, headers, rate limits, pen-test fixes | M | No high findings — Built (no Semgrep ERROR, no HIGH/CRITICAL in `pnpm audit`, Trivy clean on erp-api, erp-web and agent; erp-worker keeps only Debian advisories with no published fix, reviewed in 09 §5.1; scans gate CI and the release; the external pen-test stays before the first production client) |
-| P9-09 | Performance pass with demo dataset (k6), indexes, PgBouncer option | M | NFRs in 01 §7 met |
+| P9-09 | Performance pass with demo dataset (k6), indexes, PgBouncer option | M | NFRs in 01 §7 met — Built (300 users on 4 CPUs with 10M ledger rows: list p95 249 ms, save p95 249 ms, reports p95 445 ms; daily ledger totals, bounded counts, index-order sorts, trigram search; PgBouncer profile and image; tuning written by the installer; 10 §9) |
 | P9-10 | Starter template "Apartment Developer BD" + "Plot Developer BD" packages | M | New client configured in < 1 day |
 | P9-11 | User docs (EN/BN) + admin guide + implementation playbook | M | |
 | P9-12 | UX hardening pass: run §12 checklist across all screens, fix gaps; axe + Lighthouse budgets; BN copy review by native speaker | L | 14 | All screens pass checklists; LCP/INP/CLS within budget |
@@ -270,6 +270,14 @@ Starts after P5-01/P5-02 (projects, units, land) and P4 (accounting). Every **co
 - **Scan gate = fixable HIGH/CRITICAL.** Advisories with no published fix are reviewed and documented, and the release scan fails as soon as a fix exists. Debian 13 bases for all images. Scanners (Semgrep CE, Trivy) are free and run in CI from pinned images.
 - **7-day minimum release age** for npm packages and GitHub Actions (Dependabot cooldown).
 - **ARM images (asked 2026-12-13 for Oracle Cloud's free tier).** Every image and the `nexus` tool are published for linux/amd64 and linux/arm64; Render's free tier cannot run the product (30-day database, no disk, no worker). arm64 is built under QEMU on the normal GitHub runner (free minutes, slower release) rather than on arm64 runners.
+
+**Decisions (P9-09, 2026-12-13):**
+- **Measured on a capped PC, not a rented server.** The containers were limited to 4 CPUs, the size of a typical client VPS. This costs nothing and can be repeated: `tools/perf` rebuilds the dataset in about 10 minutes.
+- **Our own PgBouncer image** (Debian's package) instead of a public one: the public images failed the release's Trivy gate. It ships as a fifth signed image and is opt-in (`--pgbouncer`), because two API replicas with 20 connections each stay well under PostgreSQL's 100.
+- **Daily ledger totals by trigger**, not a materialized view or a nightly job, so reports stay exact the moment a voucher posts. The ledger is insert-only, so the trigger only ever adds. A posting waits only for another posting to the same account and day.
+- **Counted totals stop at the page plus 10,000 rows.** The grid shows "N+" past that. An exact count of millions of rows on every page costs more than it tells anyone.
+- **`ILIKE` marked LEAKPROOF** on every migration run, so search indexes work under row-level security. Its only errors depend on the search text, never on row data (09 §4).
+- **k6 runs from its pinned Docker image** (AGPL, used only as a tool, never shipped). Every tool used is free.
 
 ---
 

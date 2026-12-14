@@ -62,6 +62,7 @@ All containers: non-root, read-only rootfs (except volumes), restart unless-stop
   - **Two CPU types** since P9-08: every image is a multi-platform index for linux/amd64 and linux/arm64, and Docker pulls the server's own. The JavaScript is built once on the build machine's CPU (`--platform=$BUILDPLATFORM`); the target platform gets its own native packages (argon2 by `npm install --cpu`, erp-web's sharp swapped by `release-tools/scripts/retarget-natives.cjs`), bytecode compiled on its own Node, Chromium, and the installer executable. The digest kept for a release, and signed, is the index. Local ARM build: `docker buildx build --platform linux/arm64 --load -f deploy/images/Dockerfile --target erp-api .` (emulated on an x64 PC).
   - Debian 13 since P9-08: the Debian 12 distroless images carried OpenSSL and glibc advisories that Debian 13 does not (§7.2).
   - `erp-web`: distroless with the Next.js standalone server.
+  - `pgbouncer` (P9-09): Debian 13 slim with Debian's PgBouncer package. `deploy/images/pgbouncer-entrypoint.sh` writes the configuration from the environment: transaction pooling, SCRAM authentication, port 6432, run as user `postgres`. We build it ourselves because the public PgBouncer images carried fixable HIGH and CRITICAL advisories (§7.2).
 
   Build from the repository root:
 
@@ -70,11 +71,12 @@ All containers: non-root, read-only rootfs (except volumes), restart unless-stop
   ```
 
   Add `--build-arg RELEASE=1` for a release: it needs `deploy/release-keys`.
-- **Runtime compose:** `deploy/runtime/compose.yaml`; the installer embeds it and writes it to the install folder (P9-05). Images come from `NEXUS_IMAGE_ERP_API|ERP_WORKER|ERP_WEB|AGENT` (client installs: pinned by digest; default `nexus/<image>:local`). `compose.build.yaml` adds the build sections for a PC that builds from this repository. It runs:
+- **Runtime compose:** `deploy/runtime/compose.yaml`; the installer embeds it and writes it to the install folder (P9-05). Images come from `NEXUS_IMAGE_ERP_API|ERP_WORKER|ERP_WEB|AGENT|PGBOUNCER` (client installs: pinned by digest; default `nexus/<image>:local`). `compose.build.yaml` adds the build sections for a PC that builds from this repository. It runs:
   - postgres, valkey and caddy;
   - one-shot `migrate` and `seed` jobs from the erp-api image;
-  - api, worker and web;
-  - the agent, under the `licensed` profile.
+  - api (`API_REPLICAS` copies; Caddy finds each one through Docker's DNS), worker and web;
+  - the agent, under the `licensed` profile;
+  - PgBouncer, under the `pgbouncer` profile (§9).
 
   Every app container has a read-only root filesystem, `no-new-privileges` and log rotation. Caddy routes `/api/*` to the API and everything else to the web app.
 - **Run anywhere with Docker** (a test or demo PC; the machine needs only Docker):
@@ -110,6 +112,7 @@ Install steps: check OS/resources → install Docker if missing → activate lic
   6. Seed: tenant, company and super admin. Names are passed to the job and never stored; the one-time password is printed once.
   7. `agent sync` (first heartbeat and the latest config package), then everything starts and must be healthy (`up --wait`).
   8. `installer.json` is written and the update timer installed; the address and password are printed.
+- **Performance settings** (P9-09): `install` writes the §9 keys sized for the server's memory and CPUs. `--pgbouncer` turns on connection pooling. `nexus update` adds any key an older install lacks and never changes a value already set.
 - **Development install:** `--dev --images-tag <tag>` uses locally built images, plain http, no license or agent. `--project` sets the compose project (default `nexus`) so a second install (staging, tests) can run on one host.
 - **Other commands:**
   - `status [--json]`: version, services, license and integrity (through `agent status`), the latest backup and update.
@@ -135,7 +138,7 @@ Agent checks control plane daily (or on admin click / push):
 Migrations must be **backward compatible for one version** (expand/contract pattern) to make rollback safe.
 
 ### 5.1 Built (P9-06): update with backup and automatic rollback
-- **Who does what.** Updates run **on the host**, by `nexus update`. A systemd timer runs `nexus update --auto` every night at 03:30 Asia/Dhaka with a random delay of up to 45 min; `NEXUS_AUTO_UPDATE=false` in `.env` turns timer runs off. The agent container never gets the Docker socket. Instead `agent release-check --current <v> [--version <v>]` asks the control plane (`GET /v1/releases/:instanceId/latest`, agent-signed). It accepts an offer only when the license is active or in grace, the manifest verifies with the compiled-in **release key** (`nexus-release+jws`), all four images are pinned by digest, and the version is newer. It prints the answer as a `@@nexus-result <json>` line.
+- **Who does what.** Updates run **on the host**, by `nexus update`. A systemd timer runs `nexus update --auto` every night at 03:30 Asia/Dhaka with a random delay of up to 45 min; `NEXUS_AUTO_UPDATE=false` in `.env` turns timer runs off. The agent container never gets the Docker socket. Instead `agent release-check --current <v> [--version <v>]` asks the control plane (`GET /v1/releases/:instanceId/latest`, agent-signed). It accepts an offer only when the license is active or in grace, the manifest verifies with the compiled-in **release key** (`nexus-release+jws`), all five images are pinned by digest, and the version is newer. It prints the answer as a `@@nexus-result <json>` line.
 - **Steps:**
   1. Lock: one update or restore at a time.
   2. Check each offered digest's cosign signature, then pull by digest.
@@ -189,7 +192,7 @@ Separate secrets: registry credentials, cosign key (KMS), control plane API toke
 
 ### 7.1 Built (P9-04): release workflow and image registry
 - **Release workflow** (`.github/workflows/release.yml`, on tag `vX.Y.Z`):
-  1. Build the four images with `RELEASE=1`.
+  1. Build the five images (`erp-api`, `erp-worker`, `erp-web`, `agent`, `pgbouncer`) with `RELEASE=1`.
   2. Push them to `vars.NEXUS_REGISTRY` as `nexus/<image>:<version>`, using the publisher token.
   3. `cosign sign --key env://COSIGN_KEY --tlog-upload=false` each **digest**. The signature is stored in the registry next to the image, and nothing is written to the public transparency log, because the images are private.
   4. `cosign verify` each digest with `deploy/release-keys/image-signing.pub`, the key the agent trusts.
@@ -212,3 +215,45 @@ Separate secrets: registry credentials, cosign key (KMS), control plane API toke
 
 ## 9. Performance tuning defaults
 Postgres: `shared_buffers=25% RAM`, `effective_cache_size=60%`, `work_mem=16MB`, `max_connections=100` + PgBouncer (transaction mode) if > 150 users. Node: cluster via multiple api replicas behind proxy (2 by default on 4+ vCPU).
+
+### 9.1 Built (P9-09): settings
+`nexus install` writes these keys to `.env` from the server's memory and CPUs (`apps/installer/src/tuning.ts`). Change a value in `.env` and run `docker compose up -d` to apply it.
+
+| Key | Default written | Meaning |
+|---|---|---|
+| `PG_SHARED_BUFFERS` | 25 % of RAM, at most 8 GB | PostgreSQL cache |
+| `PG_EFFECTIVE_CACHE_SIZE` | 60 % of RAM | Planner's view of the OS cache |
+| `PG_WORK_MEM` | 16MB | Memory per sort or hash |
+| `PG_MAINTENANCE_WORK_MEM` | 5 % of RAM, 64 MB to 1 GB | Index builds, vacuum |
+| `PG_MAX_CONNECTIONS` | 100 | |
+| `PG_SHM_SIZE` | 10 % of RAM, 256 MB to 2 GB | Shared memory of the container (parallel queries) |
+| `API_REPLICAS` | 2 with 4 or more CPUs, else 1 | API processes; Caddy balances by least connections |
+| `DATABASE_POOL_MAX` | 20 (worker: 10) | Database connections per API or worker process |
+| `DB_HOST` / `DB_PORT` | `postgres:5432`, or `pgbouncer:6432` with `--pgbouncer` | Where the app connects |
+
+The compose file also sets `random_page_cost=1.1`, `effective_io_concurrency=200` (SSD) and `max_wal_size=2GB`.
+
+**PgBouncer** (`--pgbouncer`, or `COMPOSE_PROFILES=pgbouncer` with `DB_HOST=pgbouncer` and `DB_PORT=6432`) pools the app's connections in transaction mode: `PGBOUNCER_POOL_SIZE` (40) server connections serve up to `PGBOUNCER_MAX_CLIENT_CONN` (1000) app connections. This is safe for Nexus because the tenant setting is transaction-local (`set_config(..., true)`), the app uses no session state and no LISTEN/NOTIFY, and migrations, backups and restores connect to PostgreSQL directly. Use it with more than 150 users or more than two API replicas.
+
+### 9.2 Built (P9-09): what made the NFRs pass
+The first measurement (§9.3) failed every target: list p95 14.5 s, save p95 17 s, report p95 40 s. The fixes:
+- **Daily ledger totals** (`acc_ledger_daily`, accounting migration 0004). Trial balance, P&L, balance sheet, budget vs actual and a general ledger's opening balance summed every ledger entry up to the report date: 1.4 s and three CPU cores per run on 10M entries. They now read one row per book, account, cost centre and day, kept by a statement-level insert trigger on the immutable ledger. Trial balance went from 2.05 s to 0.10 s for one user.
+- **Bounded list counts.** A list counted every matching row (`count(*)`, 150 ms on 2.5M vouchers, on every page). It now counts at most the requested page plus 10,000 rows. Beyond that the API returns `meta.totalCapped: true`, and the grid shows "10,050+ records" and keeps Next enabled.
+- **Sorts in index order.** `desc nulls last` on a never-empty column made PostgreSQL sort the whole table. Required columns now sort in index order. The voucher list by date went from 0.5 s to 0.1 s.
+- **Search indexes.** `?q=` is `ILIKE '%text%'`, which no btree serves. Trigram GIN indexes (`pg_trgm`) now cover parties (code, name, Bangla name, phone), units (code, view note) and vouchers (number, narration). Under row-level security PostgreSQL ignored these indexes, because `ILIKE` is not marked LEAKPROOF. Every migration run now marks it so (06 §5, 09 §4). Voucher search went from 2 s to 8–130 ms.
+
+Add a trigram index in a module migration for any new entity expected to hold more than about 50k rows.
+
+### 9.3 Built (P9-09): performance test
+The demo dataset and k6 script are in `tools/perf`; its README gives the steps.
+- **Dataset:** 100k units in 200 projects, 100k parties, and 2.5M posted vouchers with 10M ledger entries and 10M voucher lines, over 3.5 years. It also has a chart of accounts, four fiscal years, and 300 users, each with a ready session.
+- **Load:** 300 virtual users ramp up over 1 minute, then hold for 5 minutes. Each one opens lists (page 1, project filter, status filter with a sort, deep pages, search, lookups), opens records, creates and edits parties, and runs ledger reports, with 1–4 s of think time between actions.
+- **Machine:** Docker Desktop on a Windows PC. The containers were capped at 4 CPUs in total, as on a 4-vCPU server: PostgreSQL 2, each of 2 API replicas 0.75, Caddy and the worker 0.25 each. In the PgBouncer run, PgBouncer got 0.25 of that: Caddy 0.15, worker 0.1. Valkey and the web app, idle in this test, were not capped. PostgreSQL ran with the settings for an 8 GB server.
+
+| Run | list p95 | open p95 | save p95 | report p95 | errors | requests/s |
+|---|---|---|---|---|---|---|
+| Before the fixes (no CPU cap) | 14.48 s | 10.34 s | 17.18 s | 39.58 s | 0.18 % | 28 |
+| After, 4 CPUs | 249 ms | 174 ms | 249 ms | 445 ms | 0.01 % | 109 |
+| After, 4 CPUs, through PgBouncer | 260 ms | 184 ms | 288 ms | 456 ms | 0.01 % | 109 |
+
+The errors were 3 of about 41,600 requests per run. Through PgBouncer, PostgreSQL served all app traffic with 40 connections. Targets (01 §7): list < 1 s, save < 500 ms. No synchronous report exceeds 5 s, so none had to move to the async report jobs. The slowest steps were general ledger p95 556 ms (a month of one account, with each voucher's other side) and voucher search p95 427 ms.

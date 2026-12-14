@@ -54,7 +54,7 @@ export interface ListQuery {
 
 export interface ListResult {
   data: EntityRecord[];
-  meta: { page: number; pageSize: number; total: number };
+  meta: { page: number; pageSize: number; total: number; totalCapped?: boolean };
   /** Display titles of looked-up records: `{ project_id: { <id>: 'Green View' } }`. */
   titles: Record<string, Record<string, string>>;
 }
@@ -70,6 +70,12 @@ export interface EntityServiceDeps {
 }
 
 type Action = 'read' | 'create' | 'update' | 'delete';
+
+/**
+ * Rows a list counts past the requested page (P9-09): enough for any filter a person pages
+ * through, bounded on tables of millions (vouchers, ledger) where an exact count scans them all.
+ */
+export const LIST_COUNT_WINDOW = 10_000;
 
 const STD_OUT = [
   'id',
@@ -224,8 +230,15 @@ export class EntityService {
         throw error;
       }
       if (!visible(r.field)) throw new AppError('VALIDATION_FAILED', `Unknown field "${s.field}"`);
+      // A column that is never empty sorts in plain index order (`desc` = nulls first), so a
+      // btree on it serves the page; `desc nulls last` would sort the whole table (P9-09).
+      const neverEmpty =
+        !s.field.includes('.') &&
+        (r.field
+          ? r.field.required === true && model.storage(r.field) === 'column'
+          : s.field !== 'created_by' && s.field !== 'updated_by');
       orderBy.push(
-        sql`${r.expr} ${sql.raw(s.dir === 'desc' ? 'desc nulls last' : 'asc nulls last')}`,
+        sql`${r.expr} ${sql.raw(s.dir === 'desc' ? (neverEmpty ? 'desc' : 'desc nulls last') : 'asc nulls last')}`,
       );
     }
     orderBy.push(sql`${model.repo.column('id')} asc`);
@@ -235,18 +248,24 @@ export class EntityService {
       this.db,
       { permission, entity: model.def.permissionsKey },
       async (repo) => {
-        const { rows, total } = await model.repo.list(repo, {
+        const { rows, total, totalCapped } = await model.repo.list(repo, {
           ...(where.length ? { where: sql.join(where, sql` and `) } : {}),
           orderBy,
           limit: query.pageSize,
           offset: (query.page - 1) * query.pageSize,
+          countLimit: query.page * query.pageSize + LIST_COUNT_WINDOW,
           includeDeleted: query.includeDeleted ?? false,
         });
         const rollups = await this.rollups(repo, model, rows);
         const records = rows.map((row) => this.shape(model, row, access, rollups.get(row.id)));
         return {
           data: records,
-          meta: { page: query.page, pageSize: query.pageSize, total },
+          meta: {
+            page: query.page,
+            pageSize: query.pageSize,
+            total,
+            ...(totalCapped ? { totalCapped } : {}),
+          },
           titles: await this.titles(repo, model, records),
         };
       },

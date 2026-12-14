@@ -344,6 +344,7 @@ describe('runtime updates (P9-06)', () => {
     'erp-worker': `sha256:${'2'.repeat(64)}`,
     'erp-web': `sha256:${'3'.repeat(64)}`,
     agent: `sha256:${'4'.repeat(64)}`,
+    pgbouncer: `sha256:${'5'.repeat(64)}`,
   };
 
   it('the agent hands the updater only a release the release key signed; the outcome is recorded', async () => {

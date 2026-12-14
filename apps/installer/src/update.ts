@@ -24,6 +24,7 @@ import {
   writeState,
 } from './layout.js';
 import type { Output } from './output.js';
+import { addTuning } from './tuning.js';
 
 export const HEALTH_TIMEOUT_SECONDS = 120;
 
@@ -150,6 +151,8 @@ export async function update(ctx: UpdateContext, o: UpdateOptions): Promise<Upda
     // ------------------------------------------------------------ switch
     setImages(env, images);
     env.set('NEXUS_VERSION', target);
+    // Installs made before P9-09 get the performance settings (missing keys only).
+    addTuning(env);
     writeEnv(l, env);
     let error: string | null = null;
     const migration = await docker.runJob('migrate');

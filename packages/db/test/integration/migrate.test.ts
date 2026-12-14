@@ -177,6 +177,13 @@ describe('runner', () => {
     expect(rows).toHaveLength(CORE_MIGRATIONS);
   });
 
+  it('marks ILIKE leakproof, so search indexes work under RLS (P9-09)', async () => {
+    await query('alter function pg_catalog.texticlike(text, text) not leakproof');
+    await runMigrations({ connectionString: db.ownerUrl });
+    const rows = await query(`select proleakproof from pg_proc where proname = 'texticlike'`);
+    expect(rows).toEqual([{ proleakproof: true }]);
+  });
+
   it('serializes concurrent runners with an advisory lock', async () => {
     const runs = await Promise.all(
       Array.from({ length: 3 }, () =>

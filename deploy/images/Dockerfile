@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Release images of the client runtime (docs/05 §2, 10 §3; P9-01, P9-04). One file, one target
 # per image: erp-api, erp-worker, agent (bytecode only, no JavaScript source), erp-web (Next.js
-# standalone). Build from the repository root:
+# standalone), pgbouncer (optional pooler). Build from the repository root:
 #   docker build -f deploy/images/Dockerfile --target erp-api -t nexus/erp-api:<version> .
 # Never built on client machines; CI builds, signs (cosign) and pushes them (release workflow).
 # Multi-platform (P9-08): linux/amd64 and linux/arm64 (e.g. Oracle Cloud's free Ampere servers):
@@ -14,6 +14,8 @@
 ARG BUILD_IMAGE=node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 ARG DISTROLESS=gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe
 ARG DISTROLESS_DEBUG=gcr.io/distroless/nodejs24-debian13:debug-nonroot@sha256:98ed3909440ac9143887fd94baf3188961e110a87a287e70c4036d2b346c4571
+# Plain Debian for the PgBouncer image (P9-09).
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # ---------------------------------------------------------------- build: install, build, bundle
 FROM --platform=$BUILDPLATFORM ${BUILD_IMAGE} AS build
@@ -150,3 +152,15 @@ ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
 USER nonroot
 EXPOSE 3000
 CMD ["apps/erp-web/server.js"]
+
+# ---------------------------------------------------------------- pgbouncer (optional pooler, P9-09)
+# Debian's package with every update applied, built and scanned with each release like the app
+# images (third-party PgBouncer images lag behind on security updates). Runs as `postgres`.
+FROM ${DEBIAN_IMAGE} AS pgbouncer
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+ && apt-get install -y --no-install-recommends pgbouncer \
+ && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 deploy/images/pgbouncer-entrypoint.sh /usr/local/bin/nexus-pgbouncer
+USER postgres
+EXPOSE 6432
+ENTRYPOINT ["/usr/local/bin/nexus-pgbouncer"]

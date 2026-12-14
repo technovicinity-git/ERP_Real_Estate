@@ -21,6 +21,7 @@ const SWITCHES = new Set([
   'verify',
   'virtual-host',
   'verify-backup',
+  'pgbouncer',
 ]);
 
 export function parseArgs(argv: readonly string[]): Args {

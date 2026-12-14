@@ -82,6 +82,7 @@ async function main(): Promise<void> {
   const logger = createLogger(config);
   const database = createDb({
     connectionString: config.databaseUrl,
+    max: config.databasePoolMax,
     // An idle connection dropped (e.g. DB restart). The pool reconnects on the next query;
     // /readyz reports the outage while it lasts.
     onPoolError: (err) => logger.warn({ err }, 'Idle database connection failed'),

@@ -81,6 +81,7 @@ async function main(): Promise<void> {
   const logger = createLogger(config);
   const database = createDb({
     connectionString: config.databaseUrl,
+    max: config.databasePoolMax,
     onPoolError: (err) => logger.warn({ err }, 'Idle database connection failed'),
   });
 

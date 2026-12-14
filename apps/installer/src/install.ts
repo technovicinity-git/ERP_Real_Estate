@@ -25,6 +25,7 @@ import { type InstallState, type Layout, writeEnv, writeState } from './layout.j
 import type { Output } from './output.js';
 import { failed, hostChecks } from './system.js';
 import { DEFAULT_BACKUP_TIME, installTimer } from './systemd.js';
+import { addTuning, type Host, thisHost } from './tuning.js';
 
 export interface InstallOptions {
   /** development = test/demo install: local images, no license, plain http. */
@@ -44,6 +45,8 @@ export interface InstallOptions {
   adminFullName: string;
   httpPort: number;
   httpsPort: number;
+  /** Route the app through PgBouncer (transaction pooling, P9-09). */
+  pgbouncer?: boolean | undefined;
   skipChecks: boolean;
   installDocker: boolean;
   timer: boolean;
@@ -120,7 +123,7 @@ function writeStackFiles(l: Layout): void {
   }
 }
 
-export function initialEnv(o: InstallOptions, images: ImageRefs): EnvFile {
+export function initialEnv(o: InstallOptions, images: ImageRefs, host: Host = thisHost()): EnvFile {
   const env = EnvFile.empty()
     .comment('Written by `nexus install` — keep private (secrets). Docs: 10 §3–§5.')
     .set('NEXUS_ENV', o.mode)
@@ -161,6 +164,7 @@ export function initialEnv(o: InstallOptions, images: ImageRefs): EnvFile {
     .set('BACKUP_KEEP_WEEKLY', '8')
     .set('BACKUP_KEEP_MONTHLY', '12')
     .set('BACKUP_KEEP_PRE_UPDATE', '3');
+  addTuning(env, host, o.pgbouncer ?? false);
   return env;
 }
 

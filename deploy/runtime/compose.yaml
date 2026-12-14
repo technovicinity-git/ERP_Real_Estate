@@ -22,7 +22,10 @@ x-app: &app
 x-env: &env
   NODE_ENV: ${NEXUS_ENV:-development}
   LOG_LEVEL: info
-  DATABASE_URL: postgres://nexus_api:${APP_DB_PASSWORD:-change-me-app}@postgres:5432/${POSTGRES_DB:-nexus}
+  # PostgreSQL directly, or PgBouncer when the pgbouncer profile is on (DB_HOST=pgbouncer,
+  # DB_PORT=6432; docs/10 §9, P9-09).
+  DATABASE_URL: postgres://nexus_api:${APP_DB_PASSWORD:-change-me-app}@${DB_HOST:-postgres}:${DB_PORT:-5432}/${POSTGRES_DB:-nexus}
+  DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-20}
   VALKEY_URL: redis://:${VALKEY_PASSWORD:-change-me-valkey}@valkey:6379
   ERP_TENANT_CODE: ${SEED_TENANT_CODE:-demo}
   AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?set AUTH_SECRET_KEY in deploy/runtime/.env}
@@ -40,6 +43,27 @@ services:
   postgres:
     image: postgres:16.16
     restart: unless-stopped
+    # Tuning (docs/10 §9, P9-09): the installer sets these from the server's memory.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-256MB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-1GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-16MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-128MB}
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-100}
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      - -c
+      - max_wal_size=2GB
+    # Parallel queries share memory through /dev/shm.
+    shm_size: ${PG_SHM_SIZE:-512mb}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-nexus}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-postgres}
@@ -82,6 +106,27 @@ services:
       timeout: 5s
       retries: 30
 
+  # Connection pooler, transaction mode (profile pgbouncer; docs/10 §9). The app's role only:
+  # migrations, seed and the agent's package installs keep their direct connection.
+  pgbouncer:
+    <<: *app
+    image: ${NEXUS_IMAGE_PGBOUNCER:-nexus/pgbouncer:local}
+    profiles: [pgbouncer]
+    environment:
+      DB_NAME: ${POSTGRES_DB:-nexus}
+      DB_USER: nexus_api
+      DB_PASSWORD: ${APP_DB_PASSWORD:-change-me-app}
+      POOL_SIZE: ${PGBOUNCER_POOL_SIZE:-40}
+      MAX_CLIENT_CONN: ${PGBOUNCER_MAX_CLIENT_CONN:-1000}
+    healthcheck:
+      # Listening on 6432 (hex 1920); the image has no client tools.
+      test: ['CMD-SHELL', "grep -q ':1920 00000000:0000 0A' /proc/net/tcp"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      postgres: { condition: service_healthy }
+
   # One-shot: the schema of core and every module, then (first start) tenant, company, admin.
   migrate:
     <<: *app
@@ -118,6 +163,9 @@ services:
   api:
     <<: *app
     image: ${NEXUS_IMAGE_ERP_API:-nexus/erp-api:local}
+    # More than one on 4+ CPUs (the installer sets API_REPLICAS; Caddy balances them).
+    deploy:
+      replicas: ${API_REPLICAS:-1}
     environment:
       <<: *env
       ERP_API_PORT: '4000'
@@ -140,6 +188,7 @@ services:
     depends_on:
       seed: { condition: service_completed_successfully }
       valkey: { condition: service_healthy }
+      pgbouncer: { condition: service_healthy, required: false }
 
   worker:
     <<: *app

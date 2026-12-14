@@ -42,10 +42,14 @@ export interface DataGridLabels {
   selectRow: (title: string) => string;
   selected: (count: number) => string;
   page: (page: number, pages: number) => string;
+  /** `Page 3 of 200+` — the total was only counted up to a limit. */
+  pageOfMany: (page: number, pages: number) => string;
   previous: string;
   next: string;
   rowsPerPage: string;
   total: (count: number) => string;
+  /** `10,050+ records` — the total was only counted up to a limit. */
+  totalAtLeast: (count: number) => string;
   all: string;
   empty: string;
   views: string;
@@ -72,6 +76,8 @@ export interface DataGridProps extends Omit<RendererBase, 'labels'> {
   view: ViewDefinition;
   rows: Record<string, unknown>[];
   total: number;
+  /** `total` is a lower bound (the API stopped counting, `meta.totalCapped`). */
+  totalCapped?: boolean;
   page: number;
   pageSize: number;
   onPageChange: (page: number) => void;
@@ -173,6 +179,7 @@ export function DataGrid(props: DataGridProps) {
     view,
     rows,
     total,
+    totalCapped = false,
     page,
     pageSize,
     sort,
@@ -200,6 +207,7 @@ export function DataGrid(props: DataGridProps) {
       } => Boolean(c.field),
     );
   const pages = Math.max(1, Math.ceil(total / pageSize));
+  const pageLabel = totalCapped ? labels.pageOfMany(page, pages) : labels.page(page, pages);
   const ids = rows.map((r) => String(r['id']));
   const allSelected = ids.length > 0 && ids.every((id) => selected.has(id));
   const bulk = props.bulkActions ?? [];
@@ -542,9 +550,11 @@ export function DataGrid(props: DataGridProps) {
       {/* Paging */}
       <nav
         className="flex flex-wrap items-center justify-between gap-2 text-sm"
-        aria-label={labels.page(page, pages)}
+        aria-label={pageLabel}
       >
-        <span className="text-muted-foreground">{labels.total(total)}</span>
+        <span className="text-muted-foreground">
+          {totalCapped ? labels.totalAtLeast(total) : labels.total(total)}
+        </span>
         <div className="flex items-center gap-2">
           {props.onPageSizeChange ? (
             <label className="flex items-center gap-2">
@@ -575,12 +585,12 @@ export function DataGrid(props: DataGridProps) {
           >
             {labels.previous}
           </Button>
-          <span aria-live="polite">{labels.page(page, pages)}</span>
+          <span aria-live="polite">{pageLabel}</span>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={page >= pages}
+            disabled={!totalCapped && page >= pages}
             onClick={() => props.onPageChange(page + 1)}
           >
             {labels.next}

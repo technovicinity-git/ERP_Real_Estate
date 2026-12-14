@@ -17,6 +17,7 @@ export const IMAGE_ENV: Record<ReleaseImage, string> = {
   'erp-worker': 'NEXUS_IMAGE_ERP_WORKER',
   'erp-web': 'NEXUS_IMAGE_ERP_WEB',
   agent: 'NEXUS_IMAGE_AGENT',
+  pgbouncer: 'NEXUS_IMAGE_PGBOUNCER',
 };
 
 export type ImageRefs = Record<ReleaseImage, string>;

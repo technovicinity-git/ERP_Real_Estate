@@ -14,7 +14,13 @@ const d = (c: string) => `sha256:${c.repeat(64)}`;
 const manifest = {
   version: '1.2.0',
   channel: 'stable',
-  imageDigests: { 'erp-api': d('a'), 'erp-worker': d('b'), 'erp-web': d('c'), agent: d('e') },
+  imageDigests: {
+    'erp-api': d('a'),
+    'erp-worker': d('b'),
+    'erp-web': d('c'),
+    agent: d('e'),
+    pgbouncer: d('f'),
+  },
   manifestHash: 'abc',
   minDbVersion: null,
   releasedAt: '2026-12-13T00:00:00.000Z',
@@ -23,7 +29,7 @@ const token = (kid: string, body: Record<string, unknown> = manifest) =>
   signJws({ alg: 'EdDSA', kid, typ: RELEASE_JWS_TYPE }, { ...body, kid }, signer);
 
 describe('verifyRelease', () => {
-  it('accepts a release-key manifest with all four images', async () => {
+  it('accepts a release-key manifest with all five images', async () => {
     const keySet = { 'release-1': pem };
     expect(verifyRelease(await token('release-1'), keySet)).toMatchObject({
       version: '1.2.0',

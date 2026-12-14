@@ -16,6 +16,7 @@ import { install, type InstallOptions, validateInstall } from '../../src/install
 import { type Layout, layout, readEnv, readState } from '../../src/layout.js';
 import { hostChecks } from '../../src/system.js';
 import { timerUnits } from '../../src/systemd.js';
+import { addTuning, tuningFor } from '../../src/tuning.js';
 import { update } from '../../src/update.js';
 import { FakeRunner, healthyDocker, SilentOutput } from './fake.js';
 
@@ -539,5 +540,39 @@ describe('host checks', () => {
     const cpu = checks.find((c) => c.name === 'CPU type');
     expect(['x64', 'arm64']).toContain(process.arch);
     expect(cpu).toEqual({ name: 'CPU type', status: 'ok', detail: process.arch });
+  });
+});
+
+describe('performance settings (P9-09)', () => {
+  const GB = 1024 ** 3;
+  it('size PostgreSQL from memory and erp-api replicas from CPUs', () => {
+    const t = tuningFor({ memoryBytes: 16 * GB, cpus: 8 });
+    expect(t).toMatchObject({
+      PG_SHARED_BUFFERS: '4096MB',
+      PG_EFFECTIVE_CACHE_SIZE: '9830MB',
+      PG_MAINTENANCE_WORK_MEM: '819MB',
+      PG_SHM_SIZE: '1638mb',
+      API_REPLICAS: '2',
+      DB_HOST: 'postgres',
+      DB_PORT: '5432',
+    });
+    const small = tuningFor({ memoryBytes: 4 * GB, cpus: 2 });
+    expect(small).toMatchObject({
+      PG_SHARED_BUFFERS: '1024MB',
+      API_REPLICAS: '1',
+      PG_SHM_SIZE: '409mb',
+    });
+    expect(tuningFor({ memoryBytes: 64 * GB, cpus: 16 }).PG_SHARED_BUFFERS).toBe('8192MB');
+  });
+
+  it('add only missing keys and switch the app to PgBouncer when asked', () => {
+    const env = EnvFile.parse('COMPOSE_PROFILES=licensed\nPG_SHARED_BUFFERS=2GB\n');
+    const added = addTuning(env, { memoryBytes: 8 * GB, cpus: 4 }, true);
+    expect(added).not.toContain('PG_SHARED_BUFFERS');
+    expect(env.get('PG_SHARED_BUFFERS')).toBe('2GB');
+    expect(env.get('DB_HOST')).toBe('pgbouncer');
+    expect(env.get('DB_PORT')).toBe('6432');
+    expect(env.get('COMPOSE_PROFILES')).toBe('licensed,pgbouncer');
+    expect(addTuning(env, { memoryBytes: 8 * GB, cpus: 4 }, true)).toEqual([]);
   });
 });

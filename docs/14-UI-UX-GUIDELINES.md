@@ -94,7 +94,7 @@ Every screen is one of these patterns. Do not invent new layouts without updatin
 - **Search** (debounced 300 ms, searches title/search fields, highlights matches).
 - **Filter bar**: quick filter chips + "More filters" panel; active filters shown as removable chips; "Clear all".
 - **Table**: sortable columns, resizable/reorderable/hideable columns (persisted per user), sticky header and first column, row hover actions (View, Edit, ⋯), checkbox selection with bulk action bar, column totals for money, status badges, relative dates with exact on hover.
-- Pagination with page size (25/50/100) and "x–y of N"; or infinite scroll for logs.
+- Pagination with page size (25/50/100) and "x–y of N"; or infinite scroll for logs. When the API stops counting (`meta.totalCapped`, P9-09) the grid shows "N+ records" and "Page 3 of 200+", and Next stays enabled.
 - Alternate views where useful: kanban (CRM leads), calendar (dues, site visits), grid (unit availability).
 - States: skeleton rows while loading, empty state with illustration + explanation + primary action ("No bookings yet — Create booking"), "No results for filters" with clear-filters button, error state with retry.
 - Row click → detail page; Ctrl/Cmd-click → new tab.

@@ -29,6 +29,13 @@
       "when": 1796800000000,
       "tag": "0003_fund_books",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1799100000000,
+      "tag": "0004_ledger_daily",
+      "breakpoints": true
     }
   ]
 }

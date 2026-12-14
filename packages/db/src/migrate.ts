@@ -32,6 +32,24 @@ export interface RunMigrationsOptions {
   core?: boolean;
 }
 
+/**
+ * List search under row-level security (P9-09). PostgreSQL evaluates a condition before the RLS
+ * policy only when its function is LEAKPROOF; `ILIKE` (`texticlike`) is not marked so, which
+ * keeps the trigram search indexes unused and every `?q=` search a scan of the whole table
+ * (2 s on 2.5M vouchers). `texticlike` has no side effects and its only errors come from the
+ * pattern, never from row data, so marking it leaks nothing. A catalog flag is not in a
+ * `pg_dump`, so this runs on every migration (restores included). Needs a superuser — the
+ * runtime's migration role is one; elsewhere search still works, unindexed.
+ */
+export async function allowIndexedSearch(client: pg.Client): Promise<boolean> {
+  const { rows } = await client.query<{ rolsuper: boolean }>(
+    'select rolsuper from pg_roles where rolname = current_user',
+  );
+  if (!rows[0]?.rolsuper) return false;
+  await client.query('alter function pg_catalog.texticlike(text, text) leakproof');
+  return true;
+}
+
 export function journalTable(key: string): string {
   return `__migrations_${key}`;
 }
@@ -63,6 +81,7 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<stri
           migrationsTable: journalTable(key),
         });
       }
+      if (options.core !== false) await allowIndexedSearch(client);
     } finally {
       await client.query('select pg_advisory_unlock($1::bigint)', [MIGRATION_LOCK_KEY]);
     }

@@ -138,7 +138,7 @@ In addition to role-level SoD rules (§2.7), record-level checks:
 
 ## 4. Data protection
 - TLS everywhere (Caddy auto HTTPS on VPS).
-- The app connects to PostgreSQL as `nexus_api`: not a table owner, not a superuser, `NOBYPASSRLS`, no DDL rights — so tenant RLS always applies and a compromised app can't alter the schema (06 §1).
+- The app connects to PostgreSQL as `nexus_api`: not a table owner, not a superuser, `NOBYPASSRLS`, no DDL rights — so tenant RLS always applies and a compromised app can't alter the schema (06 §1). The migration runner marks `texticlike` (`ILIKE`) LEAKPROOF so search indexes work under RLS (P9-09). This lets PostgreSQL test the pattern before the tenant policy. That is safe: the function has no side effects, and its only errors come from the pattern the user typed, never from row data.
 - Secrets (SMTP, SMS, SSLCommerz) encrypted at rest with AES-256-GCM using a key from env/volume (`APP_ENC_KEY`), not in DB.
   - **Built (P1-10), decided 2026-12-04:** no separate `APP_ENC_KEY` — the key is derived from the installation's `AUTH_SECRET_KEY` (HMAC, purpose `nexus:integrations:v1`), so there is one secret to keep. Provider secrets are sealed with the tenant and provider id as additional data (a value copied to another provider does not open), are **write-only** in the API (only "saved: yes/no"), are masked in provider answers and errors, and appear in the audit log only as a fingerprint (`redactColumns`). The worker needs the same `AUTH_SECRET_KEY` to deliver.
 - PII (NID, phone) masked wherever the role's field access is `mask` (§2.4).
