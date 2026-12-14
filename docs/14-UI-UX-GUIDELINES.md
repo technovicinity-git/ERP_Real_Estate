@@ -21,7 +21,7 @@ This document is binding. A task that adds or changes a screen is not done until
 ## 2. Design system (lives in `packages/ui`)
 
 ### 2.1 Tokens (CSS variables, light + dark)
-Implemented in `packages/ui/src/styles/tokens.css` (values) and `theme.css` (Tailwind utilities), shipped as `@nexus/ui/styles.css`. Each semantic and status colour has four tokens: `--x` (solid fill/graphic), `--x-foreground` (text on solid), `--x-subtle` (badge background), `--x-subtle-foreground` (text on subtle) → utilities `bg-status-sold-subtle text-status-sold-subtle-foreground`, etc. Radii are utilities `rounded-control` (6) / `rounded-card` (10) / `rounded-dialog` (14); elevation `shadow-1..3`; density-aware sizes `h-row`, `h-control`, `h-control-sm`; type size 13 = `text-label`. **Every text/background pair is tested for WCAG AA in light and dark** (`packages/ui/test/unit/tokens.test.ts`) — change a colour, run the tests. Review them in Storybook → Foundations/Tokens.
+Implemented in `packages/ui/src/styles/tokens.css` (values) and `theme.css` (Tailwind utilities), shipped as `@nexus/ui/styles.css`. Each semantic and status colour has four tokens: `--x` (solid fill/graphic), `--x-foreground` (text on solid), `--x-subtle` (badge background), `--x-subtle-foreground` (text on subtle) → utilities `bg-status-sold-subtle text-status-sold-subtle-foreground`, etc. Radii are utilities `rounded-control` (6) / `rounded-card` (10) / `rounded-dialog` (14); elevation `shadow-1..3`; density-aware sizes `h-row`, `h-control`, `h-control-sm`; type size 13 = `text-label`. **Every text/background pair is tested for WCAG AA in light and dark** (`packages/ui/test/unit/tokens.test.ts`) — change a colour, run the tests. Review them in Storybook → Foundations/Tokens. The solid semantic colours also read as text on their own tints up to 15 % (`bg-warning/10 text-warning`), so they are darker than the usual Tailwind shades (P9-12).
 | Group | Tokens |
 |---|---|
 | Color – brand | `--primary`, `--primary-foreground`, `--accent` (configurable per client via settings: logo color) |
@@ -195,6 +195,8 @@ Microcopy rules: sentence case, verbs on buttons ("Receive payment", not "Submit
 - Number format option: international (1,250,000) or South-Asian (12,50,000) — default South-Asian for BDT.
 - Dates: `dd MMM yyyy` default (01 Dec 2026); Bangla month names in BN.
 - Name fields support both EN and BN where relevant (customer, project, unit).
+- One Bangla term per business term: `packages/i18n/glossary.json` (tested against every message). A new term goes into the glossary with its first message.
+- Native-speaker review: `pnpm --filter @nexus/i18n review:export [file.csv] [--since <tag>]` → the reviewer fills "Bangla (corrected)" → `review:import file.csv` (refuses the whole file if a row loses a placeholder). Help guides (`apps/erp-web/content/help/bn`) are reviewed as files.
 
 ## 8. Accessibility (WCAG 2.2 AA)
 - Contrast ≥ 4.5:1 text, 3:1 UI components; status never by color alone (icon/text too).
@@ -202,6 +204,8 @@ Microcopy rules: sentence case, verbs on buttons ("Receive payment", not "Submit
 - Semantic HTML, ARIA only where needed; form errors linked via `aria-describedby`; live regions for toasts.
 - Hit targets ≥ 24×24 px (44 px on touch).
 - Automated checks with axe in Playwright on every page pattern.
+- **UX sweep (P9-12)**: `apps/erp-web/e2e/sweep.spec.ts` visits every page in EN and BN on a laptop and a phone: one h1, `lang`, axe in light and dark, no translation key as text, a translated title, no sideways scroll, no console errors. A new page fails the suite until it is swept or named with a reason.
+- A sideways scroller is `relative`, so screen-reader-only text inside it (positioned absolutely) stays inside and does not widen the page.
 - A container that scrolls sideways (a wide table on a tablet) is a focusable region (`tabIndex={0}`, `role="region"`, labelled by its heading) so it can be scrolled by keyboard (axe `scrollable-region-focusable`).
 
 ## 9. Performance UX
@@ -209,6 +213,7 @@ Microcopy rules: sentence case, verbs on buttons ("Receive payment", not "Submit
 - Skeletons matching final layout (no spinners for page loads); optimistic updates for low-risk actions (comments, favorites, status chips); never optimistic for money postings.
 - Virtualized tables > 100 rows; debounced search; cached metadata.
 - Budgets: LCP < 2.0 s, INP < 200 ms, CLS < 0.1 on a mid-range laptop over 10 Mbps.
+- **Checked by `apps/erp-web/e2e/vitals.spec.ts` (P9-12)**: sign-in, home, unit availability, sale 360°, a record list, receive payment and a report, on the production build with 10 Mbps / 40 ms and a 2× slower CPU, cold cache; also ≤ 600 KB of JavaScript per first load. At P9-12: LCP 0.3–1.3 s, INP ≤ 56 ms, CLS ≤ 0.003, ≈ 450 KB.
 
 ## 10. Help & onboarding
 - First-login checklist for admins (company setup, users, opening balances, first project, number series check).
@@ -280,7 +285,7 @@ A module screen is **complete** only when all applicable items are done:
 - [ ] Keyboard-only walkthrough works
 - [ ] Tested in EN and BN, light and dark, 1366×768 and tablet width
 - [ ] Screenshots (EN + BN) attached to PR
-- [ ] No console errors/warnings; Lighthouse/axe not regressed
+- [ ] No console errors/warnings; axe and Web Vitals not regressed (`e2e/sweep.spec.ts`, `e2e/vitals.spec.ts` pass)
 
 ## 14. Process
 - **Design first for complex screens**: low-fidelity wireframe reviewed before coding: availability grid, booking wizard, sale 360°, receive payment, voucher entry, payroll run, Studio designers (form, workflow, report, print template), and the group-housing screens (BOQ & budget editor, joint account dashboard, execution task board, replacement wizard, lottery draw, member portal).

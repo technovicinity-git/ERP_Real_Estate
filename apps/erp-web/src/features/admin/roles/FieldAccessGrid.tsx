@@ -71,7 +71,7 @@ export function FieldAccessGrid({
             {label(e.label)}{' '}
             <span className="font-mono text-xs text-muted-foreground">{e.key}</span>
           </h3>
-          <div className="overflow-x-auto rounded-card border">
+          <div className="relative overflow-x-auto rounded-card border">
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b bg-surface-muted text-xs text-muted-foreground">

@@ -36,7 +36,7 @@ export function AlertsPage() {
         {alerts.data?.length === 0 ? (
           <EmptyState title={t('cp.alerts.empty')} description={t('cp.alerts.emptyHint')} />
         ) : (
-          <div className="overflow-x-auto rounded-card border">
+          <div className="relative overflow-x-auto rounded-card border">
             <Table>
               <TableHeader>
                 <TableRow>

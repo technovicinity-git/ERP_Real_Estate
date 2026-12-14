@@ -123,7 +123,7 @@ const transaction = {
     ro('amount', 'money', t('Amount', 'অঙ্ক')),
     ro('status', 'select', t('Status', 'অবস্থা'), { options: TX_STATUS }),
     ro('error', 'text', t('Why', 'কারণ')),
-    ro('collection_no', 'text', t('Money receipt', 'মানি রিসিপ্ট')),
+    ro('collection_no', 'text', t('Money receipt', 'মানি রিসিট')),
     ro('bank_tran_id', 'text', t('Bank transaction id', 'ব্যাংক লেনদেন আইডি')),
     ro('card_type', 'text', t('Paid by', 'পরিশোধের মাধ্যম')),
     ro('store_amount', 'money', t('Store gets (after charges)', 'স্টোর পাবে (চার্জ বাদে)')),

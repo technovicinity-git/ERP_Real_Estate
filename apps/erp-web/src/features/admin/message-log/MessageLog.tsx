@@ -110,7 +110,7 @@ export function MessageLog() {
       <QueryState isPending={log.isPending} error={log.error} onRetry={() => void log.refetch()}>
         {items.length ? (
           <>
-            <div className="overflow-x-auto rounded-card border bg-surface">
+            <div className="relative overflow-x-auto rounded-card border bg-surface">
               <Table aria-label={t('admin.messageLog.title')}>
                 <TableHeader>
                   <TableRow>

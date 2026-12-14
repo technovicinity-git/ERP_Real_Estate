@@ -142,7 +142,7 @@ export function FormPreview({
         </label>
       </div>
       <p className="text-xs text-muted-foreground">{t('cp.studio.kit.sample')}</p>
-      <div className="overflow-x-auto rounded-card border bg-muted/30 p-3">
+      <div className="relative overflow-x-auto rounded-card border bg-muted/30 p-3">
         <div
           data-testid="form-preview"
           lang={locale}

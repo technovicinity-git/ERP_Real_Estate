@@ -103,7 +103,7 @@ export function MonitoringPage() {
                 description={t('cp.monitoring.emptyHint')}
               />
             ) : (
-              <div className="overflow-x-auto rounded-card border">
+              <div className="relative overflow-x-auto rounded-card border">
                 <Table>
                   <TableHeader>
                     <TableRow>

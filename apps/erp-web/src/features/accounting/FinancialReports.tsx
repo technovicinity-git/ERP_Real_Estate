@@ -379,7 +379,7 @@ function Balance({ value }: { value: string }) {
 function Frame({ children, label }: { children: ReactNode; label: string }) {
   return (
     <div
-      className="overflow-x-auto rounded-card border"
+      className="relative overflow-x-auto rounded-card border"
       role="region"
       aria-label={label}
       // A scrollable region must be reachable by keyboard (axe scrollable-region-focusable);

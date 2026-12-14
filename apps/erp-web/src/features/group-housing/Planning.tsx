@@ -116,12 +116,21 @@ export function Loading() {
   );
 }
 
-export function Failed({ error, retry }: { error: unknown; retry: () => void }) {
+/** The page's error state; `headingLevel` 2 when it shows below the page title. */
+export function Failed({
+  error,
+  retry,
+  headingLevel = 1,
+}: {
+  error: unknown;
+  retry: () => void;
+  headingLevel?: 1 | 2;
+}) {
   const { t } = useI18n();
   const denied = isApiError(error) && error.code === 'FORBIDDEN';
   return (
     <EmptyState
-      headingLevel={1}
+      headingLevel={headingLevel}
       title={
         denied
           ? t('gh.fund.noAccess')
@@ -349,7 +358,7 @@ export function PlanningPage({ projectId }: { projectId: string }) {
             // A scrollable region must be reachable by keyboard (axe scrollable-region-focusable).
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            className="overflow-x-auto rounded-card border"
+            className="relative overflow-x-auto rounded-card border"
           >
             <table className="w-full text-sm">
               <thead className="bg-muted/40 text-start text-xs text-muted-foreground">
@@ -818,7 +827,7 @@ function Timeline({ projectId, milestones }: { projectId: string; milestones: Mi
           // A scrollable region must be reachable by keyboard (axe scrollable-region-focusable).
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
-          className="overflow-x-auto rounded-card border"
+          className="relative overflow-x-auto rounded-card border"
         >
           <table className="text-xs">
             <caption className="sr-only">{t('gh.plan.timeline')}</caption>
@@ -1093,7 +1102,7 @@ function Editor({ p }: { p: PlanVersionDetail }) {
           {t('gh.boq.phoneHint')}
         </InlineAlert>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-[14rem_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <nav aria-label={t('gh.boq.categories')} className="flex flex-col gap-1">
           <label className="lg:hidden">
             <span className="sr-only">{t('gh.boq.categories')}</span>
@@ -1349,7 +1358,7 @@ function BoqLines({
           // A scrollable region must be reachable by keyboard (axe scrollable-region-focusable).
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
-          className="overflow-x-auto rounded-card border"
+          className="relative overflow-x-auto rounded-card border"
         >
           <table className="w-full text-sm">
             <caption className="sr-only">{t('gh.boq.caption')}</caption>
@@ -1553,7 +1562,7 @@ function BudgetTable({ plan, canEdit }: { plan: PlanVersionDetail; canEdit: bool
             // A scrollable region must be reachable by keyboard (axe scrollable-region-focusable).
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            className="overflow-x-auto rounded-card border"
+            className="relative overflow-x-auto rounded-card border"
           >
             <table className="w-full text-sm">
               <caption className="sr-only">{t('gh.plan.budgetByCategory')}</caption>

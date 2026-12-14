@@ -665,6 +665,7 @@ function QuickFilter({
           title={title}
           search={(q) => lookupSearch(field.lookup!.entity, q)}
           onChange={(v) => onChange(v)}
+          ariaLabel={name}
           labels={{ ...formLabels, selectPlaceholder: name }}
         />
       </div>

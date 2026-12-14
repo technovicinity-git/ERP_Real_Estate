@@ -122,7 +122,7 @@ function InstancesTab({ clientId, canWrite }: { clientId: string; canWrite: bool
         {list.data?.length === 0 ? (
           <EmptyState title={t('cp.instances.empty')} description={t('cp.instances.emptyHint')} />
         ) : (
-          <div className="overflow-x-auto rounded-card border">
+          <div className="relative overflow-x-auto rounded-card border">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -280,7 +280,7 @@ function SubscriptionsTab({ clientId, canWrite }: { clientId: string; canWrite: 
             description={t('cp.subscriptions.emptyHint')}
           />
         ) : (
-          <div className="overflow-x-auto rounded-card border">
+          <div className="relative overflow-x-auto rounded-card border">
             <Table>
               <TableHeader>
                 <TableRow>

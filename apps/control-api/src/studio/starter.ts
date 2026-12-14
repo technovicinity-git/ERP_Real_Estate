@@ -119,7 +119,7 @@ const collectionOfficer = role(
   { en: 'Collection officer', bn: 'আদায় কর্মকর্তা' },
   {
     en: 'Money receipts, cheques and dues follow-up; asks for waivers.',
-    bn: 'মানি রিসিপ্ট, চেক ও বকেয়া আদায়; মওকুফের অনুরোধ করেন।',
+    bn: 'মানি রিসিট, চেক ও বকেয়া আদায়; মওকুফের অনুরোধ করেন।',
   },
   grants(
     'company',

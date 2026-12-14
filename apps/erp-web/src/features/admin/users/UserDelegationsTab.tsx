@@ -88,7 +88,7 @@ export function UserDelegationsTab({ user }: { user: AdminUserDetail }) {
           <CardContent>
             <ErrorAlert error={revoke.error} />
             {list.data?.items.length ? (
-              <div className="overflow-x-auto">
+              <div className="relative overflow-x-auto">
                 <Table aria-label={t('admin.delegate.title')}>
                   <TableHeader>
                     <TableRow>

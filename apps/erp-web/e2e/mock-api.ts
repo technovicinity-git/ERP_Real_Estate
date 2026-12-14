@@ -9,6 +9,7 @@ import { FakeNotifications } from '../test/fixtures/notifications';
 import { MockAccounting } from './mock-accounting';
 import { MockAdmin } from './mock-admin';
 import { MockBd } from './mock-bd';
+import { MockCatalog } from './mock-catalog';
 import { MockCrm } from './mock-crm';
 import { MockGroupHousing } from './mock-group-housing';
 import { memberMe } from './mock-group-portal';
@@ -74,6 +75,8 @@ export class MockApi {
   readonly payments = new MockPayments();
   /** Group housing lands, members and Groups (P5b-02/03). */
   groupHousing = new MockGroupHousing();
+  /** Real metadata for any other entity, empty lists (the UX sweep turns it on). */
+  readonly catalog = new MockCatalog();
   /** Sign-ins resolve users and permissions through `admin` (admin specs turn it on). */
   useAdminModel = false;
 
@@ -127,8 +130,11 @@ export class MockApi {
     };
   }
 
-  async handle(route: Route) {
-    const request = route.request();
+  async handle(original: Route) {
+    const request = original.request();
+    // UX sweep: a 404 from a hand-written mock for metadata it doesn't cover falls back to the
+    // real metadata (mock-catalog.ts).
+    const route = this.catalog.on ? this.catalog.fallback(original) : original;
     const url = new URL(request.url());
     const path = url.pathname.replace(/^\/api\/v1/, '');
     const key = `${request.method()} ${path}`;

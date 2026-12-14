@@ -66,7 +66,7 @@ export function ReleasesPage() {
         {releases.data?.length === 0 ? (
           <EmptyState title={t('cp.releases.empty')} description={t('cp.releases.emptyHint')} />
         ) : (
-          <div className="overflow-x-auto rounded-card border">
+          <div className="relative overflow-x-auto rounded-card border">
             <Table>
               <TableHeader>
                 <TableRow>

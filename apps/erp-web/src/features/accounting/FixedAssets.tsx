@@ -120,7 +120,7 @@ export function FixedAssets() {
                 <h2 id="assets-register" className="text-base font-semibold">
                   {t('acc.assets.register')}
                 </h2>
-                <div className="overflow-x-auto rounded-card border">
+                <div className="relative overflow-x-auto rounded-card border">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -209,7 +209,7 @@ export function FixedAssets() {
               {data.runs.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t('acc.assets.noRuns')}</p>
               ) : (
-                <div className="overflow-x-auto rounded-card border">
+                <div className="relative overflow-x-auto rounded-card border">
                   <Table>
                     <TableHeader>
                       <TableRow>

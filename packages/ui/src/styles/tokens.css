@@ -24,12 +24,14 @@
   --ring: #2563eb;
 
   /* Semantic: solid (fills, icons), -foreground (text on solid), -subtle (badge background),
-     -subtle-foreground (text on subtle). */
-  --success: #15803d;
+     -subtle-foreground (text on subtle). Solid colours also read as text on their own tints up
+     to 15% (`bg-success/15 text-success`): ≥ 4.5:1 there, so they are darker than Tailwind's
+     600/700 shades (P9-12 sweep). */
+  --success: #13733a;
   --success-foreground: #ffffff;
   --success-subtle: #dcfce7;
   --success-subtle-foreground: #14532d;
-  --warning: #b45309;
+  --warning: #9a4508;
   --warning-foreground: #ffffff;
   --warning-subtle: #fef3c7;
   --warning-subtle-foreground: #78350f;

@@ -157,7 +157,7 @@ export const account = {
 const VOUCHER_TYPE_OPTIONS = [
   { value: 'journal', label: t('Journal voucher', 'জার্নাল ভাউচার') },
   { value: 'payment', label: t('Payment voucher', 'পেমেন্ট ভাউচার') },
-  { value: 'receipt', label: t('Receipt voucher', 'রিসিপ্ট ভাউচার') },
+  { value: 'receipt', label: t('Receipt voucher', 'রসিদ ভাউচার') },
   { value: 'contra', label: t('Contra voucher', 'কন্ট্রা ভাউচার') },
   { value: 'debit_note', label: t('Debit note', 'ডেবিট নোট') },
   { value: 'credit_note', label: t('Credit note', 'ক্রেডিট নোট') },

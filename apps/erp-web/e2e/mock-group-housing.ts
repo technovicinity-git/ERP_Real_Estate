@@ -175,6 +175,82 @@ export class MockGroupHousing {
     return this;
   }
 
+  /** A confirmed sale of the first available unit to the first member (detail screens). */
+  withSale() {
+    if (!this.units.length) this.generate(10, 2);
+    const unit = this.units.find((u) => u.status === 'available')!;
+    return this.recordSale({
+      unitIds: [unit.id],
+      memberId: this.members[0]!.id,
+      saleDate: '2026-12-01',
+      unitPrice: '2500000',
+    }).id;
+  }
+
+  /** The land made into a project (detail screens). */
+  withProject() {
+    this.createProject({ code: 'GVP', name: 'Green Valley Project', landIds: [LAND_ID] });
+    return PROJECT_ID;
+  }
+
+  private createProject(b: { code: string; name: string; landIds: string[] }) {
+    const lands = b.landIds.includes(LAND_ID) ? this.unassigned().lands : [];
+    for (const l of lands) l.status = 'in_project';
+    if (lands.length) this.land['project_id'] = PROJECT_ID;
+    this.project = {
+      project: {
+        id: PROJECT_ID,
+        code: b.code,
+        name: b.name,
+        nameBn: null,
+        status: 'planning',
+        fundBook: { id: this.nextId(), code: `${b.code}-JA`, name: `${b.name} joint account` },
+      },
+      lands,
+      groups: [],
+      pendingGroups: [],
+      roster: { total: 0, active: 0, units: 0 },
+      requirementId: null,
+      committees: [],
+    };
+    return this.project;
+  }
+
+  private recordSale(b: {
+    unitIds: string[];
+    memberId: string;
+    saleDate: string;
+    unitPrice: string;
+  }) {
+    const m = this.members.find((x) => x.id === b.memberId)!;
+    const picked = this.units.filter((u) => b.unitIds.includes(u.id));
+    for (const u of picked) this.sell(u, m);
+    const price = unitSalePrice(b.unitPrice, picked.length);
+    const sale: UnitSaleDetail = {
+      id: this.nextId(),
+      docNo: `LUS-${String(this.sales.length + 1).padStart(5, '0')}`,
+      version: 1,
+      saleDate: b.saleDate,
+      status: 'confirmed',
+      land: { id: LAND_ID, docNo: String(this.land['doc_no']), name: String(this.land['name']) },
+      member: { id: m.id, memberNo: m.memberNo, name: m.name, phone: m.phone },
+      group: null,
+      units: picked.map((u) => ({ id: u.id, code: u.code })),
+      unitPrice: new Decimal(b.unitPrice).toFixed(2),
+      price,
+      landCost: '0.00',
+      collected: '0.00',
+      due: price,
+      voucher: { id: this.nextId(), docNo: 'JV-2026-00031' },
+      cancelledOn: null,
+      cancelReason: null,
+      notes: null,
+      payments: [],
+    };
+    this.sales.push(sale);
+    return sale;
+  }
+
   private sell(u: Unit, m: MemberSummary) {
     u.status = 'sold';
     u.member = { id: m.id, memberNo: m.memberNo, name: m.name };
@@ -307,36 +383,12 @@ export class MockGroupHousing {
         saleDate: string;
         unitPrice: string;
       };
-      const m = this.members.find((x) => x.id === b.memberId)!;
       const picked = this.units.filter((u) => b.unitIds.includes(u.id));
       if (picked.some((u) => u.status !== 'available'))
         return error(route, 422, 'BUSINESS_RULE', 'A unit was taken meanwhile', {
           rule: 'unit_unavailable',
         });
-      for (const u of picked) this.sell(u, m);
-      const price = unitSalePrice(b.unitPrice, picked.length);
-      const sale: UnitSaleDetail = {
-        id: this.nextId(),
-        docNo: `LUS-${String(this.sales.length + 1).padStart(5, '0')}`,
-        version: 1,
-        saleDate: b.saleDate,
-        status: 'confirmed',
-        land: { id: LAND_ID, docNo: String(this.land['doc_no']), name: String(this.land['name']) },
-        member: { id: m.id, memberNo: m.memberNo, name: m.name, phone: m.phone },
-        group: null,
-        units: picked.map((u) => ({ id: u.id, code: u.code })),
-        unitPrice: new Decimal(b.unitPrice).toFixed(2),
-        price,
-        landCost: '0.00',
-        collected: '0.00',
-        due: price,
-        voucher: { id: this.nextId(), docNo: 'JV-2026-00031' },
-        cancelledOn: null,
-        cancelReason: null,
-        notes: null,
-        payments: [],
-      };
-      this.sales.push(sale);
+      const sale = this.recordSale(b);
       return json(route, 201, { sale });
     }
     const one = /^\/group-housing\/unit-sales\/([0-9a-f-]{36})(\/.*)?$/.exec(path);
@@ -393,27 +445,11 @@ export class MockGroupHousing {
       });
     if (path === '/group-housing/projects' && method === 'POST') {
       this.calls.push({ action: 'project', body });
-      const b = body as { code: string; name: string; landIds: string[] };
-      const lands = b.landIds.includes(LAND_ID) ? this.unassigned().lands : [];
-      for (const l of lands) l.status = 'in_project';
-      if (lands.length) this.land['project_id'] = PROJECT_ID;
-      this.project = {
-        project: {
-          id: PROJECT_ID,
-          code: b.code,
-          name: b.name,
-          nameBn: null,
-          status: 'planning',
-          fundBook: { id: this.nextId(), code: `${b.code}-JA`, name: `${b.name} joint account` },
-        },
-        lands,
-        groups: [],
-        pendingGroups: [],
-        roster: { total: 0, active: 0, units: 0 },
-        requirementId: null,
-        committees: [],
-      };
-      return json(route, 201, this.project);
+      return json(
+        route,
+        201,
+        this.createProject(body as { code: string; name: string; landIds: string[] }),
+      );
     }
     if (path === `/group-housing/projects/${PROJECT_ID}` && this.project)
       return json(route, 200, this.project);

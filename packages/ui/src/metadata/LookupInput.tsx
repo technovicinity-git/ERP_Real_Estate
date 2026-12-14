@@ -30,6 +30,9 @@ export interface LookupInputProps {
   disabled?: boolean;
   invalid?: boolean;
   describedBy?: string | undefined;
+  /** Accessible name when no <label> points at `id` (e.g. a list filter). A combobox is not
+   *  named by its text, so without one screen readers announce an unnamed button. */
+  ariaLabel?: string;
 }
 
 export function LookupInput({
@@ -42,6 +45,7 @@ export function LookupInput({
   disabled,
   invalid,
   describedBy,
+  ariaLabel,
 }: LookupInputProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -83,6 +87,7 @@ export function LookupInput({
             aria-expanded={open}
             aria-invalid={invalid || undefined}
             aria-describedby={describedBy}
+            aria-label={ariaLabel}
             disabled={disabled}
             className={cn(
               'w-full min-w-0 flex-1 justify-between font-normal',

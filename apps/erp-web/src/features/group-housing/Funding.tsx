@@ -718,7 +718,7 @@ export function CollectionGridPage({ projectId }: { projectId: string }) {
       {grid.isPending ? (
         <Loading />
       ) : grid.error || !grid.data ? (
-        <Failed error={grid.error} retry={() => void grid.refetch()} />
+        <Failed error={grid.error} retry={() => void grid.refetch()} headingLevel={2} />
       ) : grid.data.rows.length === 0 ? (
         <EmptyState title={t('gh.fund.gridEmpty')} description={t('gh.fund.noPlan')} />
       ) : (
@@ -866,7 +866,7 @@ export function MemberLedgerPage({ projectId, rosterId }: { projectId: string; r
             // A scrollable region must be reachable by keyboard (axe scrollable-region-focusable).
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            className="overflow-x-auto rounded-card border"
+            className="relative overflow-x-auto rounded-card border"
           >
             <table className="w-full text-sm">
               <thead className="bg-muted/40 text-xs text-muted-foreground">

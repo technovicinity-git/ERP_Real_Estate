@@ -402,7 +402,7 @@ function ViewPreview({ view, live }: { view: View; live: Parameters<typeof field
         {t('cp.studio.form.preview')}
       </h3>
       <p className="text-xs text-muted-foreground">{t('cp.studio.kit.sample')}</p>
-      <div className="overflow-x-auto rounded-card border">
+      <div className="relative overflow-x-auto rounded-card border">
         <Table>
           <TableHeader>
             <TableRow>

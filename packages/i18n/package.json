@@ -19,7 +19,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
-    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\""
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
+    "review:export": "node scripts/review.mjs export",
+    "review:import": "node scripts/review.mjs import"
   },
   "devDependencies": {
     "@testing-library/react": "16.3.3",

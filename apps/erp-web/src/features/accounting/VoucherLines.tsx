@@ -258,7 +258,7 @@ export function VoucherLines({
         <h3 id={`${id}-h`} className="text-sm font-semibold">
           {t('acc.lines.title')}
         </h3>
-        <div className="hidden overflow-x-auto rounded-card border md:block">
+        <div className="relative hidden overflow-x-auto rounded-card border md:block">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-start">
               <tr>
@@ -348,7 +348,7 @@ export function VoucherLines({
           {t('acc.lines.keys')}
         </p>
       </div>
-      <div className="overflow-x-auto rounded-card border">
+      <div className="relative overflow-x-auto rounded-card border">
         <table
           ref={gridRef}
           className="w-full min-w-[56rem] text-sm"

@@ -96,7 +96,7 @@ function block(b: Block, key: string, skipTitle: boolean): ReactNode {
       return (
         // Wide tables scroll inside their own box, never the page (14 §8 phones).
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region (axe scrollable-region-focusable)
-        <div key={key} className="overflow-x-auto rounded-card border" tabIndex={0}>
+        <div key={key} className="relative overflow-x-auto rounded-card border" tabIndex={0}>
           <table className="w-full border-collapse text-sm">
             <thead className="bg-muted/50">
               <tr>
@@ -127,7 +127,7 @@ function block(b: Block, key: string, skipTitle: boolean): ReactNode {
           key={key}
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region (axe scrollable-region-focusable)
           tabIndex={0}
-          className="overflow-x-auto rounded-card bg-muted px-4 py-3 font-mono text-sm"
+          className="relative overflow-x-auto rounded-card bg-muted px-4 py-3 font-mono text-sm"
         >
           <code>{b.text}</code>
         </pre>

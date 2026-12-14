@@ -161,6 +161,21 @@ export class MockAccounting {
     if (this.fundBooks.claims(path)) return this.fundBooks.handle(route, method, path, body, query);
     if (this.periodEnd.claims(path)) return this.periodEnd.handle(route, method, path, body, query);
     if (path === '/accounting/accounts') return this.json(route, 200, { items: ACCOUNTS });
+    if (path === '/accounting/mappings' && method === 'GET') {
+      // The REAL declarations of the accounting manifest; the bank one mapped, the rest open.
+      const bank = ACCOUNTS.find((a) => a.code === '1111');
+      return this.json(route, 200, {
+        items: (accounting.accountMappings ?? []).map((d, i) => ({
+          key: d.key,
+          module: 'accounting',
+          label: d.label,
+          accountType: d.accountType ?? null,
+          mappingId: d.key === 'acc.bank' ? uuid(0xa900 + i) : null,
+          accountId: d.key === 'acc.bank' ? (bank?.id ?? null) : null,
+          version: d.key === 'acc.bank' ? 1 : null,
+        })),
+      });
+    }
     if (path === '/meta/entities/accounting.voucher') {
       return this.json(route, 200, {
         entity: VOUCHER,
