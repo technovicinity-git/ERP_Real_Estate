@@ -21,6 +21,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
+import { AppError } from '@nexus/contracts';
 import { type JwsHeader, type PublicKeySet, signJws, verifyJws } from '@nexus/licensing';
 
 export const SIGNING_PURPOSES = ['license', 'package', 'plugin', 'release'] as const;
@@ -42,7 +43,15 @@ export interface SigningKeyProvider {
   keys(): SigningKeyInfo[];
 }
 
-export class SigningError extends Error {}
+/**
+ * A missing or unknown signing key. An API error (409 INVALID_STATE) so the console shows what to
+ * do (e.g. `run signing:new-key -- --purpose release`) instead of a bare server error.
+ */
+export class SigningError extends AppError {
+  constructor(message: string) {
+    super('INVALID_STATE', message);
+  }
+}
 
 const KID = /^[a-z]+-\d{8}-[0-9a-f]{6}$/;
 

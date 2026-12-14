@@ -4,6 +4,9 @@
 // latest stable release, low disk, one open alert per rule, releases signed with the release key,
 // and Studio validating against the snapshot of the instance's runtime version.
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { canonicalJson, type HeartbeatRequest, verifyRelease } from '@nexus/licensing';
 import { sql } from 'drizzle-orm';
@@ -12,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CATALOG_MANIFESTS } from '../../src/catalog/manifests.js';
 import { RELEASE_JWS_TYPE } from '../../src/releases/service.js';
+import { generateSigningKey } from '../../src/signing/keyring.js';
 import { type Browser, buildApp, signedIn, startWorld, type World } from '../support/world.js';
 
 let world: World;
@@ -163,6 +167,29 @@ describe('disk, users and version drift', () => {
     await heartbeat({ diskFreeMb: 5_000, diskTotalMb: 10_000, namedUsers: 8 });
     await evaluate();
     expect(await openKinds()).toEqual([]);
+  });
+
+  it('publishing without a release signing key says which key to create (409, not a 500)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexus-signing-'));
+    generateSigningKey(dir, 'license');
+    const noReleaseKey = await buildApp(world, { signingDir: dir });
+    const browser = await signedIn(world, noReleaseKey, 'owner', 'keyless.owner@vendor.test');
+    const created = await browser.post('/releases', {
+      version: '0.9.1',
+      channel: 'beta',
+      changelog: 'Without a release key',
+      imageDigests: { 'erp-api': `sha256:${'e'.repeat(64)}` },
+      manifests: CATALOG_MANIFESTS,
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = (created.body as { release: { id: string } }).release.id;
+    const published = await browser.post(`/releases/${id}/publish`, {});
+    expect(published.status).toBe(409);
+    const { error } = published.body as { error: { code: string; message: string } };
+    expect(error.code).toBe('INVALID_STATE');
+    expect(error.message).toContain('signing:new-key -- --purpose release');
+    // Remove the draft again so the version checks below see the same releases as before.
+    await world.owner.db.execute(sql`delete from releases where id = ${id}`);
   });
 
   it('reminds when an instance is more than 2 minor versions behind the latest stable', async () => {
