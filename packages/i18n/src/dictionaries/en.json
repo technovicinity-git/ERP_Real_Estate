@@ -5039,5 +5039,18 @@
   "setup.company.email": "E-mail",
   "setup.company.regNoInvalid": "Use digits and dashes only",
   "setup.company.emailInvalid": "Enter an e-mail address like name@example.com",
-  "setup.company.line1Required": "Enter the address before the other address details"
+  "setup.company.line1Required": "Enter the address before the other address details",
+  "shell.account.help": "Help",
+  "shell.account.helpScreen": "Help for this screen",
+  "help.title": "Help",
+  "help.description": "Guides for everyday work and for administrators, in your language.",
+  "help.search": "Find a guide",
+  "help.searchPlaceholder": "e.g. cheque, booking, roles",
+  "help.noMatch": "No guide matches",
+  "help.noMatchDescription": "Try another word, or clear the search to see every guide.",
+  "help.clearSearch": "Clear search",
+  "help.part.user": "User guide",
+  "help.part.admin": "Admin guide",
+  "help.onThisPage": "On this page",
+  "help.notTranslated": "This guide is not in Bangla yet, so it is shown in English."
 }

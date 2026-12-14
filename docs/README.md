@@ -34,6 +34,7 @@ Everything a client sees (modules, forms, fields, workflows, print templates, re
 | 12 | `12-BUILD-PLAN.md` | Phased, agent-sized tasks with acceptance criteria |
 | 13 | `13-GLOSSARY.md` | Terms used across the docs |
 | 14 | `14-UI-UX-GUIDELINES.md` | Design system, screen patterns, UX rules, production feature checklist |
+| — | `guides/implementation-playbook.md` | How our team takes a client from contract to go-live (scoping, instance, Studio, data, training, UAT, go-live, hypercare). Client-facing user and admin guides are in the app (`apps/erp-web/content/help`) |
 
 ## Key decisions (summary)
 

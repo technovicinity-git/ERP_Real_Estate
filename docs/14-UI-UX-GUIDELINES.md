@@ -212,7 +212,7 @@ Microcopy rules: sentence case, verbs on buttons ("Receive payment", not "Submit
 
 ## 10. Help & onboarding
 - First-login checklist for admins (company setup, users, opening balances, first project, number series check).
-- Contextual help: field help text (metadata), "?" popovers, link to user guide section per screen.
+- Contextual help: field help text (metadata), "?" popovers, link to user guide section per screen. **Built (P9-11):** the user and admin guides are in the app at `/help` (EN/BN, `apps/erp-web/content/help`); the account menu's *Help for this screen* opens the guide section mapped to the current route (`features/help/guides.ts` `SCREEN_HELP`, longest path prefix wins). A new screen adds its route there and a `## Title {#id}` section in both languages.
 - Keyboard shortcuts sheet (`?`). One list (`features/shell/shortcuts.ts`) drives both the handler and the sheet:
 
 | Keys | Action |

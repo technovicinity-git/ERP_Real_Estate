@@ -5039,5 +5039,18 @@
   "setup.company.email": "ই-মেইল",
   "setup.company.regNoInvalid": "শুধু অঙ্ক ও ড্যাশ দিন",
   "setup.company.emailInvalid": "name@example.com এর মতো ই-মেইল দিন",
-  "setup.company.line1Required": "ঠিকানার অন্য তথ্যের আগে ঠিকানা দিন"
+  "setup.company.line1Required": "ঠিকানার অন্য তথ্যের আগে ঠিকানা দিন",
+  "shell.account.help": "সহায়তা",
+  "shell.account.helpScreen": "এই পাতার সহায়তা",
+  "help.title": "সহায়তা",
+  "help.description": "দৈনন্দিন কাজ ও অ্যাডমিনদের জন্য নির্দেশিকা, আপনার ভাষায়।",
+  "help.search": "নির্দেশিকা খুঁজুন",
+  "help.searchPlaceholder": "যেমন চেক, বুকিং, রোল",
+  "help.noMatch": "কোনো নির্দেশিকা মেলেনি",
+  "help.noMatchDescription": "অন্য শব্দ দিয়ে খুঁজুন, অথবা সব নির্দেশিকা দেখতে খোঁজ মুছুন।",
+  "help.clearSearch": "খোঁজ মুছুন",
+  "help.part.user": "ব্যবহারকারী নির্দেশিকা",
+  "help.part.admin": "অ্যাডমিন নির্দেশিকা",
+  "help.onThisPage": "এই পাতায়",
+  "help.notTranslated": "এই নির্দেশিকা এখনো বাংলায় নেই, তাই ইংরেজিতে দেখানো হচ্ছে।"
 }

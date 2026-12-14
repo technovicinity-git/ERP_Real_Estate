@@ -1,11 +1,15 @@
 'use client';
-// Account menu (14 §3.1 topbar): who is signed in, security, change password, sign out.
+// Account menu (14 §3.1 topbar): who is signed in, security, change password, help (the guide
+// section for this screen, and all guides — P9-11), sign out.
 import { useLogout, useMe } from '@nexus/api-client';
 import { useI18n } from '@nexus/i18n/react';
 import { useStoreApis } from '@nexus/stores';
 import { Button, Popover, PopoverContent, PopoverTrigger, Skeleton } from '@nexus/ui';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useId, useState } from 'react';
+
+import { helpForPath } from '../help/guides';
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -21,6 +25,8 @@ export function UserMenu() {
   const { session } = useStoreApis();
   const [open, setOpen] = useState(false);
   const headingId = useId();
+  const pathname = usePathname();
+  const screenHelp = helpForPath(pathname);
 
   if (!me.data) return <Skeleton aria-hidden="true" className="size-control rounded-full" />;
   const { user } = me.data;
@@ -67,6 +73,18 @@ export function UserMenu() {
           <Button asChild variant="ghost" size="sm" className="justify-start">
             <Link href="/change-password" onClick={() => setOpen(false)}>
               {t('shell.account.changePassword')}
+            </Link>
+          </Button>
+          {screenHelp ? (
+            <Button asChild variant="ghost" size="sm" className="justify-start">
+              <Link href={screenHelp} onClick={() => setOpen(false)}>
+                {t('shell.account.helpScreen')}
+              </Link>
+            </Button>
+          ) : null}
+          <Button asChild variant="ghost" size="sm" className="justify-start">
+            <Link href="/help" onClick={() => setOpen(false)}>
+              {t('shell.account.help')}
             </Link>
           </Button>
           <Button
