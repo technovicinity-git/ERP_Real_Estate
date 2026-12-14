@@ -34,6 +34,8 @@ Everything a client sees (modules, forms, fields, workflows, print templates, re
 | 12 | `12-BUILD-PLAN.md` | Phased, agent-sized tasks with acceptance criteria |
 | 13 | `13-GLOSSARY.md` | Terms used across the docs |
 | 14 | `14-UI-UX-GUIDELINES.md` | Design system, screen patterns, UX rules, production feature checklist |
+| — | `guides/developer-guide.md` | Developer setup and reference: first-time setup of both products, every .env variable, accounts and how each is created, signing keys, tests, releases, troubleshooting |
+| — | `guides/owner-guide.md` | Owner and vendor staff: owner panel page by page, roles, delivering to a new client step by step, changes after go-live, releases, the client server tool, running the control plane, custody of accounts and keys, checklists |
 | — | `guides/usability-testing.md` | Usability sessions before a pilot goes live: personas, scripted task cards, success and time targets (task success ≥ 90 %, receive payment < 30 s, create booking < 4 min), scoring, findings and results sheet |
 | — | `guides/implementation-playbook.md` | How our team takes a client from contract to go-live (scoping, instance, Studio, data, training, UAT, go-live, hypercare). Client-facing user and admin guides are in the app (`apps/erp-web/content/help`) |
 
