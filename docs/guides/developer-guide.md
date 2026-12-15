@@ -126,6 +126,7 @@ Open http://localhost:8080 and sign in as `admin`. This builds the same images a
 | `pnpm dev:reset` | Stop **and delete all local data**. Needed after changing `POSTGRES_*` / `APP_DB_PASSWORD` |
 | `pnpm dev:ps` / `dev:logs` | Status / follow the logs |
 | `pnpm build` | Build everything (cached by Turborepo) |
+| `pnpm start` | Build if needed, then run the built apps (erp-api, erp-web, erp-worker, control-api, control-web; not the licence agent). No reload: rebuild after a change. Keep `NODE_ENV` unset in `.env` locally, or the APIs behave like a client server (licence required, development secret refused) |
 | `pnpm --filter @nexus/erp-api db:migrate` | Apply new runtime migrations after a pull |
 | `pnpm --filter @nexus/control-api db:migrate` | Apply new control-plane migrations after a pull |
 | `pnpm --filter @nexus/erp-api meta:apply` | Re-apply module metadata to the local database |
