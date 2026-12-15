@@ -10,6 +10,7 @@ import {
   Decimal,
   type GroupPreview,
   type GroupProjectDetail,
+  type GroupProjectSummary,
   type LandSummary,
   type LandUnit,
   type MemberSummary,
@@ -186,6 +187,9 @@ export class MockGroupHousing {
       unitPrice: '2500000',
     }).id;
   }
+
+  /** More group projects in the list (tests of the project picker). */
+  extraProjects: GroupProjectSummary[] = [];
 
   /** The land made into a project (detail screens). */
   withProject() {
@@ -432,16 +436,19 @@ export class MockGroupHousing {
     if (path === '/group-housing/unassigned') return json(route, 200, this.unassigned());
     if (path === '/group-housing/projects' && method === 'GET')
       return json(route, 200, {
-        items: this.project
-          ? [
-              {
-                ...this.project.project,
-                lands: this.project.lands.length,
-                groups: this.project.groups.length,
-                roster: this.project.roster.active,
-              },
-            ]
-          : [],
+        items: [
+          ...(this.project
+            ? [
+                {
+                  ...this.project.project,
+                  lands: this.project.lands.length,
+                  groups: this.project.groups.length,
+                  roster: this.project.roster.active,
+                },
+              ]
+            : []),
+          ...this.extraProjects,
+        ],
       });
     if (path === '/group-housing/projects' && method === 'POST') {
       this.calls.push({ action: 'project', body });

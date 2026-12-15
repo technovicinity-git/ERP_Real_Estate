@@ -15,6 +15,7 @@ import {
   allowConsoleError,
   expect,
   expectNoA11yViolations,
+  NOT_FOUND_LOAD,
   ready,
   screenshot,
   test,
@@ -610,5 +611,62 @@ test.describe('group housing overview in Bangla', () => {
     await expect(page.getByText('আয়ের পদ্ধতি: বিক্রয়ে', { exact: false })).toBeVisible();
     await expectNoA11yViolations(page);
     await screenshot(page, 'gh-reports-bn');
+  });
+});
+
+test.describe('group project picker', () => {
+  test.beforeEach(({ api }) => {
+    api.me = meFixture({ permissions: PLANNING });
+    api.groupHousing = new MockGroupHousing();
+    const summary = (id: string, code: string, name: string, nameBn: string | null) => ({
+      id,
+      code,
+      name,
+      nameBn,
+      status: 'under_construction',
+      fundBook: null,
+      lands: 1,
+      groups: 1,
+      roster: 4,
+    });
+    api.groupHousing.extraProjects = [
+      summary(PLAN_PROJECT_ID, 'LVT', 'Lake View Tower', 'লেক ভিউ টাওয়ার'),
+      summary(ALLOC_PROJECT_ID, 'RBG', 'River Bank Group Project', null),
+    ];
+  });
+
+  test('a section asks once, the tabs switch project on the same tab, then it opens the last one', async ({
+    page,
+  }) => {
+    test.skip(test.info().project.name !== 'desktop', 'One layout is enough for the picker');
+    // The mocks have joint-account figures for one project only; the other answers 404.
+    allowConsoleError(page, NOT_FOUND_LOAD);
+    // Nothing chosen yet: the projects as cards, and a search.
+    await page.goto('/group-housing/funding');
+    await ready(page);
+    await expect(page.getByRole('link', { name: /LVT · Lake View Tower/ })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Project' }).click();
+    await page.getByPlaceholder('Search by code or name').fill('টাওয়ার');
+    await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['LVTLake View Tower']);
+    await expectNoA11yViolations(page);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(`/group-housing/funding/${PLAN_PROJECT_ID}`);
+    await expect(
+      page.getByRole('heading', { name: 'Joint account · Lake View Tower' }),
+    ).toBeVisible();
+
+    // The tabs' picker: another project, still the joint account tab.
+    await page.getByRole('combobox', { name: 'Project: LVT · Lake View Tower' }).click();
+    await page
+      .getByRole('listbox')
+      .getByRole('option', { name: /River Bank/ })
+      .click();
+    await expect(page).toHaveURL(`/group-housing/funding/${ALLOC_PROJECT_ID}`);
+    await page.goBack();
+    await expect(page).toHaveURL(`/group-housing/funding/${PLAN_PROJECT_ID}`);
+
+    // Back to the section from the menu: straight to the last project.
+    await page.goto('/group-housing/planning');
+    await expect(page).toHaveURL(`/group-housing/planning/${PLAN_PROJECT_ID}`);
   });
 });

@@ -121,6 +121,15 @@ export { MoneyText, type MoneyTextProps } from './composites/MoneyText.js';
 export { OfflineBanner, type OfflineBannerProps } from './composites/OfflineBanner.js';
 export { PageHeader, type PageHeaderProps } from './composites/PageHeader.js';
 export { PasswordInput, type PasswordInputProps } from './composites/PasswordInput.js';
+export {
+  ProjectPicker,
+  type ProjectPickerLabels,
+  type ProjectPickerOption,
+  type ProjectPickerProps,
+  projectMatches,
+  RECENT_FROM,
+  RECENT_SHOWN,
+} from './composites/ProjectPicker.js';
 export { QrCode, type QrCodeProps } from './composites/QrCode.js';
 export { SaveBar, type SaveBarProps, useUnsavedChangesPrompt } from './composites/SaveBar.js';
 export { StatCard, type StatCardComparison, type StatCardProps } from './composites/StatCard.js';

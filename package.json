@@ -12,6 +12,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
+    "start": "turbo run start --filter=!@nexus/agent",
     "typecheck": "turbo run typecheck typecheck:root",
     "lint": "turbo run lint lint:root",
     "test": "turbo run test test:root",

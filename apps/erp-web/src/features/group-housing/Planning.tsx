@@ -66,6 +66,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 
+import { ProjectChoicePicker, useProjectChoice } from '../projects/project-choice';
+
 export const CATEGORY: Record<BoqCategory, MessageKey> = {
   piling: 'gh.cat.piling',
   structure: 'gh.cat.structure',
@@ -198,13 +200,36 @@ const PICKER: Record<ProjectSection, { title: MessageKey; help: MessageKey }> = 
 /** The group projects, each opening the section (one card per project). */
 export function ProjectPicker({ section }: { section: ProjectSection }) {
   const { t } = useI18n();
+  const router = useRouter();
   const projects = useGroupProjects();
-  if (projects.isPending) return <Loading />;
+  const href = (id: string) => `/group-housing/${section}/${id}`;
+  // Only looks: choosing where to go is not a visit (the project page records it).
+  const choice = useProjectChoice(projects.data, { scopeKey: 'gh', record: false, hrefFor: href });
+  const only = projects.data?.length === 1 ? projects.data[0]!.id : null;
+  const target = choice.ready ? (choice.source === 'recent' ? choice.projectId : only) : null;
+  useEffect(() => {
+    if (target) router.replace(href(target));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- href is derived from section
+  }, [target, router, section]);
+  if (projects.isPending || (projects.data?.length && !choice.ready) || target) return <Loading />;
   if (projects.error)
     return <Failed error={projects.error} retry={() => void projects.refetch()} />;
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title={t(PICKER[section].title)} description={t(PICKER[section].help)} />
+      <PageHeader
+        title={t(PICKER[section].title)}
+        description={t(PICKER[section].help)}
+        {...(projects.data.length > 1
+          ? {
+              actions: (
+                <ProjectChoicePicker
+                  projects={projects.data}
+                  choice={{ ...choice, projectId: null }}
+                />
+              ),
+            }
+          : {})}
+      />
       {projects.data.length === 0 ? (
         <EmptyState
           title={t('gh.project.empty')}
@@ -252,6 +277,14 @@ export function ProjectTabs({
   current: 'project' | ProjectSection;
 }) {
   const { t } = useI18n();
+  const canList = useCan('gh.project.read');
+  const projects = useGroupProjects({ enabled: canList });
+  const choice = useProjectChoice(projects.data, {
+    linked: projectId,
+    scopeKey: 'gh',
+    hrefFor: (id) =>
+      current === 'project' ? `/group-housing/projects/${id}` : `/group-housing/${current}/${id}`,
+  });
   const tabs = [
     ['planning', 'gh.pick.planning', 'gh.plan.read'],
     ['funding', 'gh.pick.funding', 'gh.deposit.read'],
@@ -267,35 +300,40 @@ export function ProjectTabs({
     'gh.allocation.read': useCan('gh.allocation.read'),
   };
   return (
-    <nav aria-label={t('gh.pick.sections')} className="flex flex-wrap gap-1 border-b">
-      <Link
-        href={`/group-housing/projects/${projectId}`}
-        aria-current={current === 'project' ? 'page' : undefined}
-        className={
-          current === 'project'
-            ? 'border-b-2 border-primary px-3 py-2 text-sm font-medium'
-            : 'px-3 py-2 text-sm text-muted-foreground hover:text-foreground'
-        }
-      >
-        {t('gh.pick.project')}
-      </Link>
-      {tabs
-        .filter(([, , perm]) => can[perm])
-        .map(([key, label]) => (
-          <Link
-            key={key}
-            href={`/group-housing/${key}/${projectId}`}
-            aria-current={current === key ? 'page' : undefined}
-            className={
-              current === key
-                ? 'border-b-2 border-primary px-3 py-2 text-sm font-medium'
-                : 'px-3 py-2 text-sm text-muted-foreground hover:text-foreground'
-            }
-          >
-            {t(label)}
-          </Link>
-        ))}
-    </nav>
+    <div className="flex flex-wrap items-end justify-between gap-2 border-b">
+      <nav aria-label={t('gh.pick.sections')} className="flex flex-wrap gap-1">
+        <Link
+          href={`/group-housing/projects/${projectId}`}
+          aria-current={current === 'project' ? 'page' : undefined}
+          className={
+            current === 'project'
+              ? 'border-b-2 border-primary px-3 py-2 text-sm font-medium'
+              : 'px-3 py-2 text-sm text-muted-foreground hover:text-foreground'
+          }
+        >
+          {t('gh.pick.project')}
+        </Link>
+        {tabs
+          .filter(([, , perm]) => can[perm])
+          .map(([key, label]) => (
+            <Link
+              key={key}
+              href={`/group-housing/${key}/${projectId}`}
+              aria-current={current === key ? 'page' : undefined}
+              className={
+                current === key
+                  ? 'border-b-2 border-primary px-3 py-2 text-sm font-medium'
+                  : 'px-3 py-2 text-sm text-muted-foreground hover:text-foreground'
+              }
+            >
+              {t(label)}
+            </Link>
+          ))}
+      </nav>
+      {projects.data && projects.data.length > 1 ? (
+        <ProjectChoicePicker projects={projects.data} choice={choice} className="mb-1" />
+      ) : null}
+    </div>
   );
 }
 

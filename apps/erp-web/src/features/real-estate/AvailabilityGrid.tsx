@@ -32,6 +32,7 @@ import {
   StatusBadge,
 } from '@nexus/ui';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   type KeyboardEvent,
   useCallback,
@@ -44,6 +45,7 @@ import {
 } from 'react';
 
 import { adminErrorMessage } from '../admin/common';
+import { ProjectChoicePicker, useProjectChoice } from '../projects/project-choice';
 import { useOnline } from '../shell/use-online';
 import {
   activeFilterCount,
@@ -126,8 +128,17 @@ export function AvailabilityGrid({
 }: AvailabilityGridProps) {
   const { t, locale } = useI18n();
   const projects = useRealEstateProjects();
-  const [picked, setPicked] = useState<string | null>(linked ?? null);
-  const projectId = picked ?? projects.data?.[0]?.id ?? null;
+  const pathname = usePathname();
+  // The deep link `/real-estate/projects/:id/availability` keeps its form when switching.
+  const onProjectRoute = /^\/real-estate\/projects\/[^/]+\/availability/.test(pathname);
+  const choice = useProjectChoice(projects.data, {
+    linked,
+    dropParams: ['building'],
+    ...(onProjectRoute
+      ? { hrefFor: (id: string) => `/real-estate/projects/${id}/availability` }
+      : {}),
+  });
+  const projectId = choice.projectId;
   const grid = useAvailability(projectId);
   const online = useOnline();
   const phone = useMediaQuery('(max-width: 767px)');
@@ -200,7 +211,8 @@ export function AvailabilityGrid({
     />
   ) : null;
 
-  if (projects.isPending) return <GridSkeleton title={t('re.grid.title')} />;
+  if (projects.isPending || (projects.data?.length && !choice.ready))
+    return <GridSkeleton title={t('re.grid.title')} />;
   if (projects.error)
     return (
       <ErrorState
@@ -235,25 +247,18 @@ export function AvailabilityGrid({
         description={updated ? t('re.grid.updated', { time: updated }) : t('re.grid.description')}
         actions={
           <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <label className="sr-only" htmlFor={`${filterId}-project`}>
-              {t('re.grid.project')}
-            </label>
-            <NativeSelect
+            <ProjectChoicePicker
               id={`${filterId}-project`}
-              className="w-56"
-              value={projectId ?? ''}
-              onChange={(e) => {
-                setPicked(e.target.value);
-                setBuildingId(null);
-                setSelected(null);
+              projects={projects.data}
+              choice={{
+                ...choice,
+                choose: (id) => {
+                  setBuildingId(null);
+                  setSelected(null);
+                  choice.choose(id);
+                },
               }}
-            >
-              {projects.data.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} · {(locale === 'bn' && p.nameBn) || p.name}
-                </option>
-              ))}
-            </NativeSelect>
+            />
             <Button size="sm" variant="outline" onClick={() => window.print()}>
               {t('re.grid.print')}
             </Button>

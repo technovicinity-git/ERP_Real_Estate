@@ -220,10 +220,11 @@ export function useCancelUnitSale(saleId: string) {
 
 // ---------------------------------------------------------------- group projects (P5b-05)
 
-export function useGroupProjects() {
+export function useGroupProjects(options: { enabled?: boolean } = {}) {
   const http = useHttp();
   return useQuery({
     queryKey: groupHousingKeys.projects(),
+    enabled: options.enabled ?? true,
     queryFn: ({ signal }) =>
       http
         .get('/group-housing/projects', { schema: GroupProjectListResponseSchema, signal })

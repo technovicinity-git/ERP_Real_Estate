@@ -69,6 +69,8 @@ Production settings: [`docs/10-DEPLOYMENT-DEVOPS.md §3.1`](docs/10-DEPLOYMENT-D
 ```sh
 pnpm install          # install all workspace dependencies
 pnpm build            # build every package (Turborepo, cached)
+pnpm dev              # every app in watch mode (hot reload)
+pnpm start            # build if needed, then run the built apps (no reload; like a server)
 pnpm lint             # ESLint across the workspace
 pnpm typecheck        # tsc --noEmit across the workspace
 pnpm test             # Vitest in every package + workspace contract tests
